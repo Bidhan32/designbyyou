@@ -32,6 +32,12 @@ test("zero-credit runway fitting supports uploads, retries and weekly looks whil
       },
       "middlewares/authMiddleware.js":{protect:(req,res,next)=>{req.user={id:owner,role:"creator"};next();},authorize:()=>pass,requireVerifiedEmail:pass},
     }});
+    app.use(express.json());
+    // Exercise billing separately from the upload burst limiter in this fixture.
+    app.post("/billing/:id",(req,res)=>{
+      req.user={id:owner,role:"creator"};
+      return loader.load("routes/creatorRunwayRoutes.js").startWeekly(req,res);
+    });
     app.use(loader.load("routes/creatorRunwayRoutes.js"));
     app.get("/job/:jobId",(req,res)=>{req.user={id:owner,role:"creator"};return loader.load("controllers/creators/creatorVirtualTryOnController.js").status(req,res);});
     server=app.listen(0,"127.0.0.1"); await once(server,"listening");
@@ -126,6 +132,28 @@ test("zero-credit runway fitting supports uploads, retries and weekly looks whil
     assert.equal((await fetch(root+"/garments/"+rack[0].id,{method:"DELETE"})).status,204);
     assert.equal((await fetch(root+"/garments/"+rack[0].id)).status,404);
     assert.equal((await uploadGarments(10,1)).status,200);
+    // Deleting a saved look does not return its free slot. Simulate nine other
+    // fittings this week, plus one from the prior week.
+    await db.query("DELETE FROM creator_virtual_tryon_jobs WHERE id=$1",[generated.id]);
+    await db.query(`INSERT INTO runway_free_fittings SELECT $1,date_trunc('week',now() AT TIME ZONE 'UTC')::date,gen_random_uuid() FROM generate_series(1,9)`,[owner]);
+    await db.query("INSERT INTO runway_free_fittings VALUES($1,date_trunc('week',now() AT TIME ZONE 'UTC')::date-7,gen_random_uuid())",[owner]);
+    assert.equal((await (await fetch(root+"/allowance")).json()).remaining,0);
+    const fit=(index,paid)=>fetch(root+"/billing/"+rack[index].id,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({photo_id:id,confirm_five_credits:paid})});
+    assert.equal((await (await fit(1,false)).json()).code,"RUNWAY_CONFIRM_COST");
+    assert.equal((await fit(1,true)).status,402);
+    assert.equal(submissions,1);
+    await db.query("UPDATE free_ai_credit_months SET allocated=allowance-5 WHERE user_id=$1",[owner]);
+    const paid=await (await fit(1,true)).json();
+    assert.equal(paid.data.status,"processing");
+    assert.equal(await balance(),0);
+    await db.query("UPDATE creator_virtual_tryon_jobs SET status='failed' WHERE id=$1",[paid.data.id]);
+    assert.equal(await balance(),5);
+    const next=await (await fit(2,true)).json();
+    const saved=await (await fetch(root+"/job/"+next.data.id)).json();
+    assert.equal(Number(saved.data.credits_used),5);
+    assert.equal(await balance(),0);
+    assert.equal((await (await fit(2,false)).json()).reused,true);
+
   } finally {
     if(server){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
     await sandbox.dispose();

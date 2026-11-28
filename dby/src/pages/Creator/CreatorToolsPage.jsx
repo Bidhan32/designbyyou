@@ -1,3 +1,4 @@
+import { backgroundRemovalPricing } from "../../components/backgroundRemovalPricing";
 "use strict";
 
 /**
@@ -242,7 +243,7 @@ const TOOLS = Object.freeze([
 
     description:
 
-      "Remove an image background with AI, compare results and download a transparent PNG.",
+      `Download a transparent PNG. ${backgroundRemovalPricing}`,
 
     outcome: "Photo → Transparent PNG",
 

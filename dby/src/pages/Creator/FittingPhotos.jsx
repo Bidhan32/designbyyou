@@ -1,3 +1,4 @@
+import { backgroundRemovalPricing } from "../../components/backgroundRemovalPricing";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Check, ImagePlus, X } from "lucide-react";
@@ -127,7 +128,7 @@ export default function FittingPhotos({ onChange, onSaved, onBusy, embedded }) {
   return <Container className="upload-studio photo-studio">
     {!isEmbedded && <Link to="/creator/profile" className="studio-back">Back to profile</Link>}
     <header className="studio-heading"><Heading>Private fitting <em>photos</em></Heading>
-      <p>Choose a full-body photo with your head and shoes in frame. You can switch between saved photos in your fitting room.</p></header>
+      <p>Choose a full-body photo with your head and shoes visible. For a cleaner silhouette, use a photo with its background removed. <Link to="/creator/tools/background-remover" target="_blank" rel="noopener" className="runway-remover-link" aria-label="Background Remover (opens in a new tab)">Background Remover</Link> · {backgroundRemovalPricing}</p></header>
     <div className="photo-workspace">
       <figure className="pose-guide"><span className="pg-frame"><img src="/images/runway/navy-tee.webp" alt="Full-body example with head and shoes in frame"/>
         <i className="pg-line pg-head" aria-hidden="true"><b>Head</b></i><i className="pg-line pg-feet" aria-hidden="true"><b>Shoes</b></i></span>
@@ -168,7 +169,7 @@ export default function FittingPhotos({ onChange, onSaved, onBusy, embedded }) {
             {busy ? "Saving…" : failed.length ? "Retry "+queue.length+(queue.length===1?" photo":" photos") : queue.length ? `Save ${queue.length} ${queue.length===1?"photo":"photos"}` : "Save photos"}
           </button>
         </fieldset>}
-        <p className="studio-note">Runway fitting is free. Choose an outfit from the rack to try it on with zero AI credits. Removing a photo also removes its runway lineup, but generated images stay in your private try-on history.</p>
+        <p className="studio-note">Photo uploads are free. Your first 10 new runway fittings each week are free, then each additional fitting costs 5 AI credits. Removing a photo also removes its runway lineup, but generated images stay in your private try-on history.</p>
         {formError && <p role="alert">{formError}</p>}
         {failed.map(q=><p role="alert" key={q.id}>Photo {savedCount+queue.indexOf(q)+1}: {q.error}</p>)}
         {progress && <p role="status">{progress}</p>}

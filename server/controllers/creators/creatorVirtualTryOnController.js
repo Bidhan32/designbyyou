@@ -9,7 +9,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 const CATEGORIES = new Set(["auto", "tops", "bottoms", "one-pieces"]);
 const MODES = new Set(["performance", "balanced", "quality"]);
 const PHOTO_TYPES = new Set(["auto", "flat-lay", "model"]);
-const FIELDS = `id,category,mode,garment_photo_type,status,output_public_id,
+const FIELDS = `id,weekly_runway,category,mode,garment_photo_type,status,output_public_id,
   credits_used,error_message,created_at,updated_at,completed_at`;
 
 function error(res, status, code, message) {
@@ -25,7 +25,7 @@ function dailyLimit() {
 }
 const saveFailures = new Set(["Generated image could not be saved.", "Result saving timed out."]);
 function canRetrySave(job) {
-  return job.status === "failed" && saveFailures.has(job.error_message);
+  return !job.weekly_runway && job.status === "failed" && saveFailures.has(job.error_message);
 }
 function safeJob(row) {
   return {
@@ -104,22 +104,26 @@ exports.start = async (req, res) => {
         if (req.weeklyRunway) return res.status(202).json({active_job_id:active.rows[0].id});
         return error(res, 429, "ACTIVE_JOB_EXISTS", "Wait for your active Virtual Try-On to finish.");
       }
-      const quota = await client.query(`SELECT COUNT(*)::int AS n FROM public.creator_virtual_tryon_jobs
-        WHERE creator_id=$1 AND weekly_runway=$2 AND (NOT weekly_runway OR status<>'failed')
-          AND created_at >= NOW() - INTERVAL '24 hours'`, [id, weekly]);
-      const limit = req.weeklyRunway ? Math.max(req.weeklyLineupSize, dailyLimit()) : dailyLimit();
-      if (quota.rows[0].n >= limit) {
-        await client.query("ROLLBACK"); txOpen = false;
-        return error(res, 429, "DAILY_LIMIT_REACHED", `Your test limit is ${limit} generations per rolling 24 hours.`);
+      if (!weekly) {
+        const quota = await client.query(`SELECT COUNT(*)::int AS n FROM public.creator_virtual_tryon_jobs
+          WHERE creator_id=$1 AND weekly_runway=$2 AND (NOT weekly_runway OR status<>'failed')
+            AND created_at >= NOW() - INTERVAL '24 hours'`, [id, weekly]);
+        const limit = dailyLimit();
+        if (quota.rows[0].n >= limit) {
+          await client.query("ROLLBACK"); txOpen = false;
+          return error(res, 429, "DAILY_LIMIT_REACHED", `Your test limit is ${limit} generations per rolling 24 hours.`);
+        }
       }
       const inserted = await client.query(`INSERT INTO public.creator_virtual_tryon_jobs (creator_id,request_key,category,mode,garment_photo_type,provider,model_name,weekly_runway)
         VALUES ($1,$2,$3,$4,$5,'fal',$6,$7) RETURNING ${FIELDS}`, [id, requestKey, category, mode, garmentPhotoType, tryOn.FAL_MODEL,req.weeklyRunway === true]);
       job = inserted.rows[0];
+      if (weekly) await client.query("SELECT reserve_runway_fitting($1,$2,$3)", [id,job.id,req.runwayPaidConfirmed === true]);
     }
     await client.query("COMMIT"); txOpen = false;
   } catch (err) {
     if (txOpen && client) await client.query("ROLLBACK").catch(() => {});
     console.error("[CreatorTryOn] Database submission:", err.code || err.message);
+    if (err.code === "DB405") return error(res, 409, "RUNWAY_CONFIRM_COST", err.message);
     if (err.code === "DB402") return error(res, 402, "INSUFFICIENT_AI_CREDITS", err.message);
     return error(res, 500, "DATABASE_ERROR", "Could not prepare the Virtual Try-On request.");
   } finally { client?.release(); }

@@ -1,3 +1,4 @@
+import { backgroundRemovalPricing } from "./backgroundRemovalPricing";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { destinations, prepareHandoff, toolPath } from "./toolHandoff";
@@ -31,6 +32,7 @@ export default function ToolHandoffAction({ options, owner, aiOnly = false }) {
       </select>
       <button type="button" className="rounded-md border border-line px-3 py-2" disabled={busy || !destination} onClick={open}>{busy ? "Preparing image…" : "Open tool"}</button>
     </div>
+    {destination === "background-remover" && <p role="status" className="mt-2 text-sm text-muted">{backgroundRemovalPricing}</p>}
     {error && <p role="alert">{error}</p>}
   </details>;
 }

@@ -1,6 +1,7 @@
+import { backgroundRemovalPricing } from "../../components/backgroundRemovalPricing";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowUpRight, Check, Images } from "lucide-react";
+import { ArrowUpRight, Check, Images, Lightbulb, Sparkles } from "lucide-react";
 import API from "../../api/axios";
 import FittingPhotos from "./FittingPhotos";
 import PrivateImage from "./PrivateImage";
@@ -11,8 +12,10 @@ const featuredTools = [
   { name: "Sketch to Image", slug: "sketch-to-image", image: "sketch-to-image", action: "Bring a sketch to life" },
   { name: "Virtual Try-On", slug: "virtual-try-on", image: "virtual-tryon", action: "Try an outfit" },
 ];
+const fitMessages = ["Reading your pose…", "Matching the fabric…", "Draping the garment…", "Adding the final touches…"];
 
 export default function MyRunway() {
+  const [remaining,setRemaining]=useState(null);
   const [photos,setPhotos]=useState([]);
   const [photoId,setPhotoId]=useState("");
   const [looks,setLooks]=useState([]);
@@ -31,6 +34,13 @@ export default function MyRunway() {
   const [savingRack,setSavingRack]=useState(false);
   const [rackError,setRackError]=useState("");
   const [photoBusy,setPhotoBusy]=useState(false);
+  // Credit prompt, explicit retry and progress copy
+  const [costFor,setCostFor]=useState(null);
+  const [confirmedFor,setConfirmedFor]=useState(null);
+  const [retryFor,setRetryFor]=useState(null);
+  const [tick,setTick]=useState(0);
+
+
   async function uploadGarments(event){
     const files=Array.from(event.target.files);
     event.target.value="";
@@ -87,22 +97,35 @@ export default function MyRunway() {
     if(!selected || !photoId || !loaded || manage)return;
     const look=looks.find(l=>l.id===selected && l.photo_id===photoId);
     if(!look)return;
+    if(costFor===look.id)return; // waiting for the person to decide about credits
     const controller=new AbortController();
     const options={signal:controller.signal,timeout:90000};
     let timer;
-    function reveal(url){
-      if(controller.signal.aborted)return;
-      setResult({url,photoId});
+    async function reveal(url){
+      const preview=new Image();
+      preview.src=url;
+      try {
+        await preview.decode();
+        if(controller.signal.aborted)return;
+        setResult({url,photoId,lookId:look.id});
+      } catch {
+        if(controller.signal.aborted)return;
+        setError("Your fitting is ready, but the image could not load. Retry to reopen it.");
+      }
       setWaiting(false);
     }
-    if(look.image_url && Date.now()-look.receivedAt<600000){reveal(look.image_url);return;}
+    if(look.image_url && Date.now()-look.receivedAt<600000){
+      setWaiting(true);
+      reveal(look.image_url);
+      return ()=>controller.abort();
+    }
     setWaiting(true);
     async function run(jobId,blocked=false){
       if(controller.signal.aborted)return;
       try {
         const {data:reply}=jobId
           ? await API.get("/creators/ai/virtual-try-on/"+jobId,options)
-          : await API.post(root+"/weekly/"+look.id,{photo_id:photoId,retry:look.status==="failed" || attempt>0},options);
+          : await API.post(root+"/weekly/"+look.id,{photo_id:photoId,confirm_five_credits:confirmedFor===look.id,retry:look.status==="failed" || retryFor===look.id},options);
         if(controller.signal.aborted)return;
         if(reply.active_job_id){
           timer=setTimeout(()=>run(reply.active_job_id,true),1800);
@@ -112,8 +135,9 @@ export default function MyRunway() {
         if(blocked && ["completed","failed"].includes(job.status)){
           timer=setTimeout(()=>run(null),0);
         }else if(job.status==="completed"){
-          reveal(job.image_url);
+          if(!job.image_url) throw new Error("Your fitting preview is unavailable. Try again.");
           setLooks(items=>items.map(item=>item.id===look.id ? {...item,status:"completed",job_id:job.id,image_url:job.image_url,receivedAt:Date.now()} : item));
+          setRetryFor(null);setConfirmedFor(null);
         }else if(job.status==="failed"){
           throw new Error(job.error_message || "Could not prepare this fitting.");
         }else{
@@ -121,6 +145,10 @@ export default function MyRunway() {
         }
       }catch(err){
         if(controller.signal.aborted)return;
+        if(err.response?.data?.code==="RUNWAY_CONFIRM_COST"){
+          setRemaining(0);setWaiting(false);setCostFor(look.id);
+          return;
+        }
         setError(err.response?.data?.message || err.message || "Could not prepare this fitting.");
         setWaiting(false);
       }
@@ -129,16 +157,37 @@ export default function MyRunway() {
     if(existing) run(existing);
     else timer=setTimeout(()=>run(null),220);
     return ()=>{controller.abort();clearTimeout(timer);};
-  },[selected,photoId,looks,manage,loaded,attempt]);
-  function selectLook(id){
-    if(id===selected && !waiting)retry(n=>n+1);
-    setSelected(id);setError("");setOriginal(false);
-    if(!photo)setManage(true);
-  }
+  },[selected,photoId,looks,manage,loaded,attempt,costFor,confirmedFor,retryFor]);
+  useEffect(()=>{
+    const controller=new AbortController();
+    API.get(root+"/allowance",{signal:controller.signal}).then(({data})=>setRemaining(data.remaining)).catch(()=>{});
+    return ()=>controller.abort();
+  },[waiting,revision,manage]);
+  useEffect(()=>{
+    if(!waiting){setTick(0);return;}
+    if(tick>=fitMessages.length-1)return;
+    const t=setTimeout(()=>setTick(n=>n+1),1700);
+    return ()=>clearTimeout(t);
+  },[waiting,tick]);
+
   const current=result?.photoId===photoId ? result : null;
   const showing=!!current && !original;
+  const selectedLook=looks.find(l=>l.id===selected);
   const stepsDone=[!!photo,looks.length>0,!!current];
   const activeStep=stepsDone.indexOf(false);
+  const fitMessage=fitMessages[Math.min(tick,fitMessages.length-1)];
+
+  function selectLook(id){
+    if(id===selected){
+      if(waiting || costFor)return;
+      if(current?.lookId===id && !error){setOriginal(o=>!o);return;} // tap the worn garment again to peek at the original
+      setError("");setRetryFor(id);retry(n=>n+1);
+      return;
+    }
+    setSelected(id);setError("");setOriginal(false);
+    setCostFor(null);setConfirmedFor(null);setRetryFor(null);
+    if(!photo)setManage(true);
+  }
   return <section className="my-runway" aria-label="Private fitting room">
     <span className="runway-aurora" aria-hidden="true"/>
     <div className="runway-layout">
@@ -154,37 +203,52 @@ export default function MyRunway() {
         </nav>
       </header>
       {!manage && <ol className="runway-steps" aria-label="How it works">{["Add your photo","Fill your rack","Try it on"].map((label,i)=>
-        <li key={label} data-done={stepsDone[i]} data-active={i===activeStep}><span className="step-dot">{stepsDone[i]?<Check size={13} aria-hidden="true"/>:i+1}</span>{label}</li>)}</ol>}
+        <li key={label} style={{"--i":i}} data-done={stepsDone[i]} data-active={i===activeStep}><span className="step-dot">{stepsDone[i]?<Check size={13} aria-hidden="true"/>:i+1}</span>{label}</li>)}</ol>}
       <div className="fitting-room">
         {manage ? <><button className="room-action" disabled={photoBusy} onClick={()=>setManage(false)}>{photoBusy?"Saving photos…":"Back to fitting room"}</button>
           <FittingPhotos embedded onBusy={setPhotoBusy} onSaved={id=>{setPhotoId(id);setManage(false);}} onChange={()=>refresh(n=>n+1)}/></> :
           <div className="fitting-layout">
-            <div className="fitting-mirror" data-waiting={waiting} data-showing={showing}>
+            <div className="runway-stage" data-waiting={waiting} data-showing={showing}>
               <span className="mirror-spot" aria-hidden="true"/>
               <PrivateImage path={photo ? root+"/photos/"+photo.id+"/file" : null} fallback={photo?.url || "/images/runway/navy-tee.webp"} alt={photo?"Original fitting photo":"Sample runway model"}/>
-              {showing && <img key={current.url} className="fitting-reveal" src={current.url} alt="Your photo wearing the selected garment"/>}
-              {showing && <span key={"sparkle-"+current.url} className="sparkles" aria-hidden="true">{Array.from({length:10},(_,i)=><i key={i} style={{"--a":i}}/>)}</span>}
+              {current && <img hidden={!showing} key={current.url} className="fitting-reveal" src={current.url} alt="Your photo wearing the selected garment"/>}
+              {current && <span hidden={!showing} key={"sparkle-"+current.url} className="sparkles" aria-hidden="true">{Array.from({length:12},(_,i)=><i key={i} style={{"--a":i}}/>)}</span>}
               {waiting && <span className="mirror-scan" aria-hidden="true"/>}
+              {waiting && <span className="stage-caption" aria-hidden="true" key={fitMessage}>{fitMessage}</span>}
+              {waiting && selectedLook && <span className="garment-chip" aria-hidden="true"><PrivateImage path={root+"/garments/"+selectedLook.id} alt=""/></span>}
               <span className="mirror-floor" aria-hidden="true"/>
+              {costFor && <div className="runway-cost" role="alertdialog" aria-labelledby="cost-title" aria-describedby="cost-desc">
+                <Sparkles size={22} aria-hidden="true"/>
+                <h3 id="cost-title">Free fittings used</h3>
+                <p id="cost-desc">You have used your 10 free fittings this week. This fitting costs 5 AI credits.</p>
+                <div>
+                  <button type="button" className="cost-yes" onClick={()=>{setConfirmedFor(costFor);setCostFor(null);}}>Use 5 credits</button>
+                  <button type="button" autoFocus onClick={()=>{setCostFor(null);setSelected(null);}}>Not now</button>
+                </div>
+              </div>}
               <div className="mirror-actions">
-                <button className={photo?"":"nudge"} onClick={()=>{setSelected(null);setWaiting(false);setError("");setManage(true);}}><Images size={15}/>{photo?"Manage photos":"Add your photo"}</button>
+                <button className={photo?"":"nudge"} onClick={()=>{setSelected(null);setWaiting(false);setError("");setCostFor(null);setManage(true);}}><Images size={15}/>{photo?"Manage photos":"Add your photo"}</button>
                 {current && <button onClick={()=>setOriginal(!original)}>{original?"Show fitting":"Show original"}</button>}
               </div>
             </div>
             <div className="garment-selection">
               <h2>Your clothing <em>rack</em></h2>
-              <p>{looks.length?"Tap a garment to try it on.":"Upload clothing images to fill your private rack."} For a cleaner fit, use garment photos with the background removed.</p>
+              <p className="rack-hint">{looks.length?"Tap a garment to try it on. Tap it again to compare with your original.":"Upload clothing images to fill your private rack."}</p>
+              <div className="allowance" role="group" aria-label="Free fittings this week">
+                <span className="allow-bar" aria-hidden="true">{Array.from({length:10},(_,i)=><i key={i} style={{"--i":i}} data-on={remaining===null || i<remaining}/>)}</span>
+                <span className="allow-text">{remaining===null?"10 free fittings each week":`${remaining} of 10 free fittings left`}<small>Resets Monday (UTC). Extra fittings cost 5 AI credits.</small></span>
+              </div>
               <div className="rack-controls">
                 <label className="room-action">Add garments
                   <input type="file" multiple accept="image/jpeg,image/png,image/webp" aria-label="Upload garments" disabled={savingRack || (loaded && looks.length>=10)} onChange={uploadGarments}/>
                 </label>
                 <span className="rack-count">{savingRack?"Saving…":looks.length+" / 10"}</span>
                 <span className="rack-meter" aria-hidden="true"><i style={{width:looks.length*10+"%"}}/></span>
-                {!!looks.length && <button type="button" disabled={savingRack} onClick={()=>{setEditingRack(!editingRack);setSelected(null);setWaiting(false);}}>{editingRack?"Done":"Edit rack"}</button>}
+                {!!looks.length && <button type="button" disabled={savingRack} onClick={()=>{setEditingRack(!editingRack);setSelected(null);setWaiting(false);setCostFor(null);}}>{editingRack?"Done":"Edit rack"}</button>}
               </div>
               {rackLoadError && <p role="alert">{rackLoadError} <button onClick={()=>refresh(n=>n+1)}>Reload rack</button></p>}
               {rackError && <p role="alert">{rackError}</p>}
-              {photos.length>1 && <label>Fitting photo <select value={photoId} onChange={e=>{setSelected(null);setWaiting(false);setPhotoId(e.target.value);}}>{photos.map(p=><option key={p.id} value={p.id}>Photo {p.slot}</option>)}</select></label>}
+              {photos.length>1 && <label className="photo-pick">Fitting photo <select value={photoId} onChange={e=>{setSelected(null);setWaiting(false);setCostFor(null);setPhotoId(e.target.value);}}>{photos.map(p=><option key={p.id} value={p.id}>Photo {p.slot}</option>)}</select></label>}
               <div className="garment-rail" data-editing={editingRack} aria-label="Your uploaded garments">{looks.map((l,i)=>
                 <button key={l.id} type="button" style={{"--i":i}} disabled={editingRack && savingRack} data-fitting={waiting && selected===l.id} aria-label={(editingRack?"Remove garment ":"Try on garment ")+(i+1)} aria-pressed={selected===l.id} onClick={()=>editingRack?removeGarment(l.id):selectLook(l.id)}>
                   <span className="rack-hanger" aria-hidden="true">
@@ -193,11 +257,12 @@ export default function MyRunway() {
                   </span>
                   {editingRack && <span className="rack-name">Remove</span>}
                 </button>)}</div>
-              <p role="status" className="rack-status" data-busy={waiting}>{waiting ? "Preparing your fitting…" : !loaded && !rackLoadError ? "Loading the rack…" : current && !original ? "Your fitting is ready." : ""}</p>
+              <p role="status" className="rack-status" data-busy={waiting}>{waiting ? fitMessage : !loaded && !rackLoadError ? "Loading the rack…" : current && !original ? "Your fitting is ready." : ""}</p>
+              <p className="runway-tip"><Lightbulb size={15} aria-hidden="true"/><span>Garments look best with the background removed. <Link to="/creator/tools/background-remover" target="_blank" rel="noopener" className="runway-remover-link" aria-label="Background Remover (opens in a new tab)">Background Remover</Link> · {backgroundRemovalPricing}</span></p>
             </div>
           </div>}
         {photoLoadError && !manage && <p role="alert">{photoLoadError} <button onClick={()=>refresh(n=>n+1)}>Reload photos</button></p>}
-        {error && <p role="alert">{error} <button onClick={()=>{setError("");retry(n=>n+1);refresh(n=>n+1);}}>Retry</button></p>}
+        {error && <p role="alert">{error} <button onClick={()=>{setError("");setRetryFor(selected);retry(n=>n+1);refresh(n=>n+1);}}>Retry</button></p>}
       </div>
       {!manage && <section className="runway-tools" aria-labelledby="runway-tools-title">
         <h2 id="runway-tools-title">Make it <em>yours</em></h2>

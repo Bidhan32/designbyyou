@@ -1,3 +1,4 @@
+import { backgroundRemovalPricing } from "../../components/backgroundRemovalPricing";
 import { useToolHandoff } from "../../components/toolHandoff";
 import ToolBookingAction from "../../components/ToolBookingAction";
 import CreatorCreditBalance from "../../components/CreatorCreditBalance";
@@ -121,6 +122,15 @@ export default function CreatorBackgroundRemover() {
   const [error, setError] = useState("");
   const [slider, setSlider] = useState(50);
   const [view, setView] = useState("compare");
+  const [remaining,setRemaining] = useState(null);
+  useEffect(()=>{
+    if(processing) return;
+    const controller = new AbortController();
+    API.get(ENDPOINT+"/allowance",{signal:controller.signal}).then(({data})=>{
+      if(!controller.signal.aborted) setRemaining(data.remaining);
+    }).catch(()=>{});
+    return ()=>controller.abort();
+  },[processing]);
   const [usage, setUsage] = useState(null);
 
   useEffect(() => {
@@ -198,6 +208,7 @@ export default function CreatorBackgroundRemover() {
       form.append("image", file, file.name);
 
       // Let Axios/browser set the multipart boundary automatically.
+      if (remaining === 0) form.append("confirm_five_credits","true");
       form.append("request_key", crypto.randomUUID());
       const response = await API.post(ENDPOINT, form, {
         signal: controller.signal,
@@ -216,6 +227,7 @@ export default function CreatorBackgroundRemover() {
       setView("compare");
     } catch (caught) {
       if (caught?.code !== "ERR_CANCELED" && caught?.name !== "CanceledError") {
+        if (caught.response?.data?.code === "CONFIRM_REMOVAL_COST") setRemaining(0);
         const isInvalidResponse = [
           "Invalid background",
           "The server",
@@ -270,7 +282,7 @@ export default function CreatorBackgroundRemover() {
           <h1 className="mt-4 max-w-3xl font-sans text-4xl leading-tight sm:text-5xl lg:text-6xl">
             Background <span className="italic text-action">Remover</span>
           </h1>
-            <CreatorCreditBalance refreshKey={processing} costLabel="10 credits per image" />
+            <CreatorCreditBalance refreshKey={processing} costLabel={`${backgroundRemovalPricing} ${remaining===null?"":`${remaining} free left today. `}Resets at midnight UTC.`} />
           <p className="mt-4 max-w-xl text-sm leading-7 text-muted sm:text-base">
             Turn fashion photographs, accessories and creative assets into
             clean, transparent PNGs in a few clicks.
@@ -395,7 +407,7 @@ export default function CreatorBackgroundRemover() {
               </>
             ) : (
               <>
-                <Scissors size={17} /> Remove background{" "}
+                <Scissors size={17} /> {remaining===0?"Remove background for 5 credits":"Remove background"}{" "}
                 <ArrowRight size={16} />
               </>
             )}

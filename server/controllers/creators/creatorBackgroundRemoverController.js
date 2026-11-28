@@ -387,7 +387,7 @@ async function removeCreatorImageBackground(req, res, next) {
     const preparedImage = await preprocessImage(req.file);
 
     const result = await generateTemporaryImage(creatorId, "background_remover", req.body?.request_key,
-      () => removeBackground(preparedImage.dataUri));
+      () => removeBackground(preparedImage.dataUri), req.body?.confirm_five_credits === "true");
 
     const usage = incrementUsage(creatorId);
 
@@ -452,6 +452,7 @@ async function removeCreatorImageBackground(req, res, next) {
       );
     }
 
+    if (error.code === "CONFIRM_REMOVAL_COST") return res.status(409).json({code:error.code,message:error.message});
     return next(error);
   }
 }

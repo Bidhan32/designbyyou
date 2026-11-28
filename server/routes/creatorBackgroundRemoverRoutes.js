@@ -552,6 +552,12 @@ router.use((req, res, next) => {
  * =========================================================
  */
 
+router.get("/background-remove/allowance",async(req,res)=>{
+  const db = require("../config/db");
+  const {rows:[allowance]} = await db.query("SELECT background_removals_remaining($1) AS remaining",[req.user.id]);
+  res.json(allowance);
+});
+
 router.post(
   "/background-remove",
 

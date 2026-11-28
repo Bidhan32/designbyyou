@@ -167,6 +167,10 @@ const weeklyPairs = `WITH collection AS (
   FROM collection d LEFT JOIN poses p ON true
   LEFT JOIN creator_runway_looks l ON l.photo_id=p.id AND l.source='weekly' AND l.project_id=d.id::text AND l.version='1'
   LEFT JOIN creator_virtual_tryon_jobs j ON j.creator_id=$1 AND j.request_key=l.request_key`;
+router.get("/allowance",async(req,res)=>{
+  const {rows:[allowance]}=await db.query("SELECT runway_remaining($1) AS remaining",[req.user.id]);
+  res.json(allowance);
+});
 router.get("/weekly",async(req,res)=>{
   const photo=req.query.photo_id || null;
   if(photo && !uuid.test(photo))return res.sendStatus(400);
@@ -212,7 +216,7 @@ async function startWeekly(req,res){
   req.files={person_image:[{buffer:picture,mimetype:"image/webp"}],
     garment_image:[{buffer:garment,mimetype:"image/webp"}]};
   req.weeklyRunway=true;
-  req.weeklyLineupSize=10;
+  req.runwayPaidConfirmed=req.body?.confirm_five_credits===true;
   req.body={mode:"performance",action:"try_on",request_key:keys[0].request_key};
   return require("../controllers/creators/creatorVirtualTryOnController").start(req,res);
 }
