@@ -1,5 +1,5 @@
 import { backgroundRemovalPricing } from "../../components/backgroundRemovalPricing";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowUpRight, Check, Images, Lightbulb, Sparkles } from "lucide-react";
 import API from "../../api/axios";
@@ -7,6 +7,7 @@ import ProjectFronts from "./ProjectFronts";
 import FittingPhotos from "./FittingPhotos";
 import PrivateImage from "./PrivateImage";
 import "./MyRunway.css";
+import "./RunwayRack.css";
 
 const root = "/creators/runway";
 const featuredTools = [
@@ -14,8 +15,16 @@ const featuredTools = [
   { name: "Virtual Try-On", slug: "virtual-try-on", image: "virtual-tryon", action: "Try an outfit" },
 ];
 const fitMessages = ["Reading your pose…", "Matching the fabric…", "Draping the garment…", "Adding the final touches…"];
+const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+function centerItem(el) {
+  const rail=el.parentElement;
+  const item=el.getBoundingClientRect(), bounds=rail.getBoundingClientRect();
+  rail.scrollBy({left:item.left-bounds.left+(item.width-bounds.width)/2,behavior:reducedMotion()?"instant":"smooth"});
+}
 
 export default function MyRunway() {
+  const [revision,refresh]=useState(0);
+  const reloadRack=useCallback(()=>refresh(n=>n+1),[]);
   const [remaining,setRemaining]=useState(null);
   const [photos,setPhotos]=useState([]);
   const [photoId,setPhotoId]=useState("");
@@ -24,10 +33,8 @@ export default function MyRunway() {
   const visibleLooks=projectsOnly ? looks.filter(look=>look.from_project) : looks;
   const [selected,setSelected]=useState(null);
   const [result,setResult]=useState(null);
-  const reloadRack=useCallback(()=>refresh(n=>n+1),[]);
   const uploadCount=looks.filter(look=>!look.from_project).length;
   const [manage,setManage]=useState(false);
-  const [revision,refresh]=useState(0);
   const [error,setError]=useState("");
   const [waiting,setWaiting]=useState(false);
   const [attempt,retry]=useState(0);
@@ -38,12 +45,14 @@ export default function MyRunway() {
   const [savingRack,setSavingRack]=useState(false);
   const [rackError,setRackError]=useState("");
   const [photoBusy,setPhotoBusy]=useState(false);
-  // Credit prompt, explicit retry and progress copy
+  // Credit prompt, explicit retry, progress copy and hold-to-compare
   const [costFor,setCostFor]=useState(null);
   const [confirmedFor,setConfirmedFor]=useState(null);
   const [retryFor,setRetryFor]=useState(null);
   const [tick,setTick]=useState(0);
-
+  const [peek,setPeek]=useState(false);
+  const tiltFrame=useRef(0);
+  useEffect(()=>()=>cancelAnimationFrame(tiltFrame.current),[]);
 
   async function uploadGarments(event){
     const files=Array.from(event.target.files);
@@ -71,7 +80,8 @@ export default function MyRunway() {
       await API.delete(root+"/garments/"+id);
       if(uploadCount===1)setEditingRack(false);
       setLooks(items=>items.filter(item=>item.id!==id));
-      if(selected===id)setSelected(null);
+      if(selected===id){setSelected(null);setWaiting(false);}
+      setResult(r=>r?.lookId===id ? null : r); // don't keep showing a garment that no longer exists
     }catch{setRackError("Could not remove this garment. Try again.");}
     finally{setSavingRack(false);}
   }
@@ -100,7 +110,9 @@ export default function MyRunway() {
   },[photoId,revision,manage]);
 
   useEffect(()=>{
-    if(!selected || !photoId || !loaded || manage)return;
+    // Nothing selected (or on the photo screen) means nothing can be "preparing"
+    if(!selected || manage){setWaiting(false);return;}
+    if(!photoId || !loaded)return;
     const look=looks.find(l=>l.id===selected && l.photo_id===photoId);
     if(!look)return;
     if(costFor===look.id)return; // waiting for the person to decide about credits
@@ -165,6 +177,7 @@ export default function MyRunway() {
     return ()=>{controller.abort();clearTimeout(timer);};
   },[selected,photoId,looks,manage,loaded,attempt,costFor,confirmedFor,retryFor]);
   useEffect(()=>{
+    if(waiting)return;
     const controller=new AbortController();
     API.get(root+"/allowance",{signal:controller.signal}).then(({data})=>setRemaining(data.remaining)).catch(()=>{});
     return ()=>controller.abort();
@@ -177,9 +190,11 @@ export default function MyRunway() {
   },[waiting,tick]);
 
   const current=result?.photoId===photoId ? result : null;
-  const showing=!!current;
+  const hasResult=!!current;
+  useEffect(()=>{if(!hasResult)setPeek(false);},[hasResult]);
+  const showing=hasResult;
   const selectedLook=looks.find(l=>l.id===selected);
-  const stepsDone=[!!photo,looks.length>0,!!current];
+  const stepsDone=[!!photo,looks.length>0,hasResult];
   const activeStep=stepsDone.indexOf(false);
   const fitMessage=fitMessages[Math.min(tick,fitMessages.length-1)];
 
@@ -193,6 +208,28 @@ export default function MyRunway() {
     setSelected(id);setError("");
     setCostFor(null);setConfirmedFor(null);setRetryFor(null);
     if(!photo)setManage(true);
+  }
+  // Mouse-only 3D tilt: the garment leans toward the pointer
+  function tilt(e){
+    if(e.pointerType!=="mouse" || reducedMotion())return;
+    const el=e.currentTarget,{clientX,clientY}=e;
+    cancelAnimationFrame(tiltFrame.current);
+    tiltFrame.current=requestAnimationFrame(()=>{
+      const r=el.getBoundingClientRect();
+      el.style.setProperty("--ry",(((clientX-r.left)/r.width-.5)*18).toFixed(1)+"deg");
+      el.style.setProperty("--rx",(((clientY-r.top)/r.height-.5)*-14).toFixed(1)+"deg");
+    });
+  }
+  function untilt(e){cancelAnimationFrame(tiltFrame.current);e.currentTarget.style.removeProperty("--rx");e.currentTarget.style.removeProperty("--ry");}
+  // Arrow keys move between garments like a toolbar
+  function railKeys(e){
+    if(!["ArrowRight","ArrowLeft","Home","End"].includes(e.key))return;
+    const items=[...e.currentTarget.querySelectorAll("button:not(:disabled)")];
+    const i=items.indexOf(document.activeElement);
+    if(i<0)return;
+    e.preventDefault();
+    const next=e.key==="Home"?0:e.key==="End"?items.length-1:(i+(e.key==="ArrowRight"?1:-1)+items.length)%items.length;
+    items[next].focus({preventScroll:true});centerItem(items[next]);
   }
   return <section className="my-runway" aria-label="Private fitting room">
     <span className="runway-aurora" aria-hidden="true"/>
@@ -214,13 +251,14 @@ export default function MyRunway() {
         {manage ? <><button className="room-action" disabled={photoBusy} onClick={()=>setManage(false)}>{photoBusy?"Saving photos…":"Back to fitting room"}</button>
           <FittingPhotos embedded onBusy={setPhotoBusy} onSaved={id=>{setPhotoId(id);setManage(false);}} onChange={()=>refresh(n=>n+1)}/></> :
           <div className="fitting-layout">
-            <div className="runway-stage" data-waiting={waiting} data-showing={showing}>
+            <div className="runway-stage" data-waiting={waiting} data-showing={showing} data-peek={peek}>
               <span className="mirror-spot" aria-hidden="true"/>
               <PrivateImage path={photo ? root+"/photos/"+photo.id+"/file" : null} fallback={photo?.url || "/images/runway/navy-tee.webp"} alt={photo?"Original fitting photo":"Sample runway model"}/>
-              {current && <img hidden={!showing} key={current.url} className="fitting-reveal" src={current.url} alt="Your photo wearing the selected garment"/>}
-              {current && <span hidden={!showing} key={"sparkle-"+current.url} className="sparkles" aria-hidden="true">{Array.from({length:12},(_,i)=><i key={i} style={{"--a":i}}/>)}</span>}
+              {current && <img key={current.url} className="fitting-reveal" src={current.url} alt="Your photo wearing the selected garment"/>}
+              {current && <span key={"sparkle-"+current.url} className="sparkles" aria-hidden="true">{Array.from({length:12},(_,i)=><i key={i} style={{"--a":i}}/>)}</span>}
               {waiting && <span className="mirror-scan" aria-hidden="true"/>}
               {waiting && <span className="stage-caption" aria-hidden="true" key={fitMessage}>{fitMessage}</span>}
+              {peek && !waiting && <span className="stage-caption" aria-hidden="true" key="peek">Original</span>}
               {waiting && selectedLook && <span className="garment-chip" aria-hidden="true"><PrivateImage path={root+"/garments/"+selectedLook.id} alt=""/></span>}
               <span className="mirror-floor" aria-hidden="true"/>
               {costFor && <div className="runway-cost" role="alertdialog" aria-labelledby="cost-title" aria-describedby="cost-desc">
@@ -234,6 +272,10 @@ export default function MyRunway() {
               </div>}
               <div className="mirror-actions">
                 <button className={photo?"":"nudge"} onClick={()=>{setSelected(null);setWaiting(false);setError("");setCostFor(null);setManage(true);}}><Images size={15}/>{photo?"Manage photos":"Add your photo"}</button>
+                {current && <button type="button" className="mirror-compare" aria-label="Hold to compare with your original photo"
+                  onPointerDown={()=>setPeek(true)} onPointerUp={()=>setPeek(false)} onPointerLeave={()=>setPeek(false)} onPointerCancel={()=>setPeek(false)} onBlur={()=>setPeek(false)}
+                  onKeyDown={e=>{if(e.key===" "||e.key==="Enter"){e.preventDefault();setPeek(true);}}} onKeyUp={e=>{if(e.key===" "||e.key==="Enter")setPeek(false);}}
+                  onContextMenu={e=>e.preventDefault()}>Hold to compare</button>}
               </div>
             </div>
             <div className="garment-selection">
@@ -257,8 +299,11 @@ export default function MyRunway() {
               {rackError && <p role="alert">{rackError}</p>}
               {photos.length>1 && <label className="photo-pick">Fitting photo <select value={photoId} onChange={e=>{setSelected(null);setWaiting(false);setCostFor(null);setPhotoId(e.target.value);}}>{photos.map(p=><option key={p.id} value={p.id}>Photo {p.slot}</option>)}</select></label>}
               {projectsOnly && loaded && !visibleLooks.length && <p className="rack-hint">No saved 3D garment fronts on your rack yet. <Link to="/creator/projects/editor">Open Fashion Editor projects</Link></p>}
-              <div className="garment-rail" data-editing={editingRack} aria-label={projectsOnly?"Fashion Editor project garments":"Project garments and uploads"}>{visibleLooks.map((l,i)=>
-                <button key={l.id} type="button" style={{"--i":i}} disabled={editingRack && (savingRack || l.from_project)} data-fitting={waiting && selected===l.id} aria-label={l.from_project ? "Project garment: "+l.title : (editingRack?"Remove garment ":"Try on garment ")+(i+1)} aria-pressed={selected===l.id} onClick={()=>editingRack?removeGarment(l.id):selectLook(l.id)}>
+              <div className="garment-rail" data-editing={editingRack} onKeyDown={railKeys} aria-label={projectsOnly?"Fashion Editor project garments":"Project garments and uploads"}>{visibleLooks.map((l,i)=>
+                <button key={l.id} type="button" style={{"--i":i}} data-label={l.from_project ? l.title : "Try on"} disabled={editingRack && (savingRack || l.from_project)} data-fitting={waiting && selected===l.id}
+                  aria-label={l.from_project ? "Project garment: "+l.title : (editingRack?"Remove garment ":"Try on garment ")+(i+1)} aria-pressed={selected===l.id}
+                  onPointerMove={tilt} onPointerLeave={untilt}
+                  onClick={e=>{ if(editingRack){removeGarment(l.id);return;} selectLook(l.id); centerItem(e.currentTarget); }}>
                   <span className="rack-hanger" aria-hidden="true">
                     <span className="hanger-hook"/><span className="hanger-wood"/>
                     <span className="rack-image"><PrivateImage path={root+"/garments/"+l.id} alt=""/></span>

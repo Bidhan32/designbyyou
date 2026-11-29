@@ -84,7 +84,7 @@ async function fetchJson(path, options = {}, maxBytes = 30 * 1024 * 1024) {
   return { data, credits: Number(response.headers.get("x-fashn-credits-used")) || null };
 }
 
-async function prepareImage(file, kind) {
+async function prepareImage(file, kind, weekly = false) {
   if (!file || !Buffer.isBuffer(file.buffer) || file.buffer.length < 32 || file.buffer.length > MAX_SOURCE || !MIME.has(file.mimetype)) {
     throw new TryOnServiceError(`Upload a valid JPG, PNG or WebP ${kind} image (12 MB maximum).`, 400, "INVALID_IMAGE");
   }
@@ -94,9 +94,12 @@ async function prepareImage(file, kind) {
     if (!FORMATS.has(meta.format) || !meta.width || !meta.height || meta.width < 128 || meta.height < 128 || meta.width > 9000 || meta.height > 9000) {
       throw new Error("Invalid image metadata");
     }
-    const processed = await image.rotate().flatten({ background: "#ffffff" })
-      .resize({ width: 1280, height: 1600, fit: "inside", withoutEnlargement: true })
-      .jpeg({ quality: 83, mozjpeg: true }).toBuffer();
+    const normalized = image.rotate().flatten({ background: "#ffffff" })
+      .resize({ width: 1280, height: 1600, fit: "inside", withoutEnlargement: true });
+    let processed = await normalized.jpeg({ quality: 83, mozjpeg: !weekly }).toBuffer();
+    if (weekly && processed.length > 5 * 1024 * 1024) {
+      processed = await normalized.jpeg({ quality: 83, mozjpeg: true }).toBuffer();
+    }
     if (processed.length > 5 * 1024 * 1024) {
       throw new Error("Image too large after optimization");
     }
@@ -156,7 +159,7 @@ function decodeOutput(output) {
 async function savePrivateResult(outputDataUri, creatorId, jobId, weekly = false) {
   const buffer = decodeOutput(outputDataUri);
   const jpeg = await sharp(buffer, { limitInputPixels: 32_000_000 })
-    .rotate().jpeg({ quality: 90, mozjpeg: true }).toBuffer();
+    .rotate().jpeg({ quality: 90, mozjpeg: !weekly }).toBuffer();
   return new Promise((resolve, reject) => {
     const uploader = cloudinary.uploader.upload_stream({
       // The callback settles our promise. Disable the SDK's second rejection path.

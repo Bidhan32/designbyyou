@@ -80,8 +80,8 @@ exports.start = async (req, res) => {
   let personDataUri, garmentDataUri;
   try {
     [personDataUri, garmentDataUri] = await Promise.all([
-      tryOn.prepareImage(personFile, "person"),
-      tryOn.prepareImage(garmentFile, "garment"),
+      tryOn.prepareImage(personFile, "person", weekly),
+      tryOn.prepareImage(garmentFile, "garment", weekly),
     ]);
   } catch (err) {
     return error(res, err.status || 400, err.code || "INVALID_IMAGES", err.message);
