@@ -134,6 +134,7 @@ const PHOTOS = Object.freeze({
   // NEW: Multi-View Generator
 
   multiView: `${IMAGE_ROOT}/multi-view-generator.webp?v=20261020`,
+  imageTo3D: `${IMAGE_ROOT}/image-to-3d.webp`,
 
   edit: `${IMAGE_ROOT}/image-editor.webp`,
 
@@ -153,8 +154,8 @@ const TOOLS = Object.freeze([
     outcome: "Photo to 3D model",
     categories: ["ai", "image"],
     icon: Images,
-    image: PHOTOS.multiView,
-    imageAlt: "Garment shown from multiple angles",
+    image: PHOTOS.imageTo3D,
+    imageAlt: "An orange bomber jacket photo beside its 3D model with a wireframe sleeve",
     path: "/creator/tools/image-to-3d",
     available: true,
   },
