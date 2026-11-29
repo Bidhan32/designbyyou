@@ -37,7 +37,7 @@ const AdminLayout = () => {
     const pageName = location.pathname.split('/').pop().replace(/-/g, ' ');
 
     return (
-        <div className="flex bg-surface h-screen overflow-hidden relative">
+        <div className="flex bg-surface h-dvh overflow-hidden relative">
             <AdminVerification />
             {/* Overlay for mobile */}
             {isSidebarOpen && (

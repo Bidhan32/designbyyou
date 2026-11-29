@@ -1021,7 +1021,7 @@ function DesignerNavbar({ user, logout }) {
               
             </div>
 
-            <div className="min-w-0">
+            <div className="hidden min-w-0 min-[360px]:block">
               <span
                 className="block truncate font-serif text-[14px] font-light tracking-normal text-ink xl:text-base xl:tracking-normal 2xl:text-lg"
               >

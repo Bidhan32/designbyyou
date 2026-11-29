@@ -1,8 +1,9 @@
 import { backgroundRemovalPricing } from "../../components/backgroundRemovalPricing";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowUpRight, Check, Images, Lightbulb, Sparkles } from "lucide-react";
 import API from "../../api/axios";
+import ProjectFronts from "./ProjectFronts";
 import FittingPhotos from "./FittingPhotos";
 import PrivateImage from "./PrivateImage";
 import "./MyRunway.css";
@@ -19,9 +20,12 @@ export default function MyRunway() {
   const [photos,setPhotos]=useState([]);
   const [photoId,setPhotoId]=useState("");
   const [looks,setLooks]=useState([]);
+  const [projectsOnly,setProjectsOnly]=useState(false);
+  const visibleLooks=projectsOnly ? looks.filter(look=>look.from_project) : looks;
   const [selected,setSelected]=useState(null);
   const [result,setResult]=useState(null);
-  const [original,setOriginal]=useState(false);
+  const reloadRack=useCallback(()=>refresh(n=>n+1),[]);
+  const uploadCount=looks.filter(look=>!look.from_project).length;
   const [manage,setManage]=useState(false);
   const [revision,refresh]=useState(0);
   const [error,setError]=useState("");
@@ -46,8 +50,8 @@ export default function MyRunway() {
     event.target.value="";
     if(!files.length)return;
     setRackError("");
-    if(files.length>10-looks.length || files.some(file=>file.size>8*1024*1024)){
-      setRackError(`Your rack has ${10-looks.length} available slots. Choose images up to 8 MB each.`);
+    if(files.length>10-uploadCount || files.some(file=>file.size>8*1024*1024)){
+      setRackError(`Your rack has ${10-uploadCount} available slots. Choose images up to 8 MB each.`);
       return;
     }
     const form=new FormData();
@@ -55,6 +59,8 @@ export default function MyRunway() {
     setSavingRack(true);
     try{
       await API.post(root+"/garments",form,{timeout:120000});
+      setProjectsOnly(false);
+      setEditingRack(false);
       refresh(n=>n+1);
     }catch(err){setRackError(err.response?.data?.message || "Could not save your garments. Try uploading again.");}
     finally{setSavingRack(false);}
@@ -63,9 +69,9 @@ export default function MyRunway() {
     setSavingRack(true);setRackError("");
     try{
       await API.delete(root+"/garments/"+id);
-      if(looks.length===1)setEditingRack(false);
+      if(uploadCount===1)setEditingRack(false);
       setLooks(items=>items.filter(item=>item.id!==id));
-      setResult(null);
+      if(selected===id)setSelected(null);
     }catch{setRackError("Could not remove this garment. Try again.");}
     finally{setSavingRack(false);}
   }
@@ -171,7 +177,7 @@ export default function MyRunway() {
   },[waiting,tick]);
 
   const current=result?.photoId===photoId ? result : null;
-  const showing=!!current && !original;
+  const showing=!!current;
   const selectedLook=looks.find(l=>l.id===selected);
   const stepsDone=[!!photo,looks.length>0,!!current];
   const activeStep=stepsDone.indexOf(false);
@@ -180,11 +186,11 @@ export default function MyRunway() {
   function selectLook(id){
     if(id===selected){
       if(waiting || costFor)return;
-      if(current?.lookId===id && !error){setOriginal(o=>!o);return;} // tap the worn garment again to peek at the original
+      if(current?.lookId===id && !error)return;
       setError("");setRetryFor(id);retry(n=>n+1);
       return;
     }
-    setSelected(id);setError("");setOriginal(false);
+    setSelected(id);setError("");
     setCostFor(null);setConfirmedFor(null);setRetryFor(null);
     if(!photo)setManage(true);
   }
@@ -228,36 +234,38 @@ export default function MyRunway() {
               </div>}
               <div className="mirror-actions">
                 <button className={photo?"":"nudge"} onClick={()=>{setSelected(null);setWaiting(false);setError("");setCostFor(null);setManage(true);}}><Images size={15}/>{photo?"Manage photos":"Add your photo"}</button>
-                {current && <button onClick={()=>setOriginal(!original)}>{original?"Show fitting":"Show original"}</button>}
               </div>
             </div>
             <div className="garment-selection">
               <h2>Your clothing <em>rack</em></h2>
-              <p className="rack-hint">{looks.length?"Tap a garment to try it on. Tap it again to compare with your original.":"Upload clothing images to fill your private rack."}</p>
+              <p className="rack-hint">{looks.length?"Tap a garment to try it on. Your saved 3D project fronts appear here automatically.":"Save a 3D garment in My Projects or upload a clothing image."}</p>
               <div className="allowance" role="group" aria-label="Free fittings this week">
                 <span className="allow-bar" aria-hidden="true">{Array.from({length:10},(_,i)=><i key={i} style={{"--i":i}} data-on={remaining===null || i<remaining}/>)}</span>
                 <span className="allow-text">{remaining===null?"10 free fittings each week":`${remaining} of 10 free fittings left`}<small>Resets Monday (UTC). Extra fittings cost 5 AI credits.</small></span>
               </div>
               <div className="rack-controls">
-                <label className="room-action">Add garments
-                  <input type="file" multiple accept="image/jpeg,image/png,image/webp" aria-label="Upload garments" disabled={savingRack || (loaded && looks.length>=10)} onChange={uploadGarments}/>
+                <button type="button" className="room-action rack-project-choice" aria-pressed={projectsOnly} onClick={()=>{setProjectsOnly(value=>!value);setEditingRack(false);}}>From My Projects</button>
+                <label className="room-action">Upload garments
+                  <input type="file" multiple accept="image/jpeg,image/png,image/webp" aria-label="Upload garments" disabled={savingRack || (loaded && uploadCount>=10)} onChange={uploadGarments}/>
                 </label>
-                <span className="rack-count">{savingRack?"Saving…":looks.length+" / 10"}</span>
-                <span className="rack-meter" aria-hidden="true"><i style={{width:looks.length*10+"%"}}/></span>
-                {!!looks.length && <button type="button" disabled={savingRack} onClick={()=>{setEditingRack(!editingRack);setSelected(null);setWaiting(false);setCostFor(null);}}>{editingRack?"Done":"Edit rack"}</button>}
+                <span className="rack-count">{savingRack?"Saving…":uploadCount+" / 10 uploads"}</span>
+                <span className="rack-meter" aria-hidden="true"><i style={{width:uploadCount*10+"%"}}/></span>
+                {!!uploadCount && !projectsOnly && <button type="button" disabled={savingRack} onClick={()=>{setEditingRack(!editingRack);setSelected(null);setWaiting(false);setCostFor(null);}}>{editingRack?"Done":"Edit uploads"}</button>}
               </div>
+              <ProjectFronts onSaved={reloadRack}/>
               {rackLoadError && <p role="alert">{rackLoadError} <button onClick={()=>refresh(n=>n+1)}>Reload rack</button></p>}
               {rackError && <p role="alert">{rackError}</p>}
               {photos.length>1 && <label className="photo-pick">Fitting photo <select value={photoId} onChange={e=>{setSelected(null);setWaiting(false);setCostFor(null);setPhotoId(e.target.value);}}>{photos.map(p=><option key={p.id} value={p.id}>Photo {p.slot}</option>)}</select></label>}
-              <div className="garment-rail" data-editing={editingRack} aria-label="Your uploaded garments">{looks.map((l,i)=>
-                <button key={l.id} type="button" style={{"--i":i}} disabled={editingRack && savingRack} data-fitting={waiting && selected===l.id} aria-label={(editingRack?"Remove garment ":"Try on garment ")+(i+1)} aria-pressed={selected===l.id} onClick={()=>editingRack?removeGarment(l.id):selectLook(l.id)}>
+              {projectsOnly && loaded && !visibleLooks.length && <p className="rack-hint">No saved 3D garment fronts on your rack yet. <Link to="/creator/projects/editor">Open Fashion Editor projects</Link></p>}
+              <div className="garment-rail" data-editing={editingRack} aria-label={projectsOnly?"Fashion Editor project garments":"Project garments and uploads"}>{visibleLooks.map((l,i)=>
+                <button key={l.id} type="button" style={{"--i":i}} disabled={editingRack && (savingRack || l.from_project)} data-fitting={waiting && selected===l.id} aria-label={l.from_project ? "Project garment: "+l.title : (editingRack?"Remove garment ":"Try on garment ")+(i+1)} aria-pressed={selected===l.id} onClick={()=>editingRack?removeGarment(l.id):selectLook(l.id)}>
                   <span className="rack-hanger" aria-hidden="true">
                     <span className="hanger-hook"/><span className="hanger-wood"/>
                     <span className="rack-image"><PrivateImage path={root+"/garments/"+l.id} alt=""/></span>
                   </span>
-                  {editingRack && <span className="rack-name">Remove</span>}
+                  {editingRack && <span className="rack-name">{l.from_project?"My Projects":"Remove"}</span>}
                 </button>)}</div>
-              <p role="status" className="rack-status" data-busy={waiting}>{waiting ? fitMessage : !loaded && !rackLoadError ? "Loading the rack…" : current && !original ? "Your fitting is ready." : ""}</p>
+              <p role="status" className="rack-status" data-busy={waiting}>{waiting ? fitMessage : !loaded && !rackLoadError ? "Loading the rack…" : current ? "Your fitting is ready." : ""}</p>
               <p className="runway-tip"><Lightbulb size={15} aria-hidden="true"/><span>Garments look best with the background removed. <Link to="/creator/tools/background-remover" target="_blank" rel="noopener" className="runway-remover-link" aria-label="Background Remover (opens in a new tab)">Background Remover</Link> · {backgroundRemovalPricing}</span></p>
             </div>
           </div>}

@@ -153,7 +153,8 @@
 .rack-controls input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 .rack-controls label:focus-within { outline: 2px solid var(--accent); }
 .rack-controls label:has(input:disabled) { opacity: .55; }
-.rack-controls>button { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 10px 4px; text-decoration: underline; text-underline-offset: 4px; }
+.rack-project-choice[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+.rack-controls>button:not(.room-action) { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 10px 4px; text-decoration: underline; text-underline-offset: 4px; }
 .rack-count { font-size: .85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .rack-meter { width: 64px; height: 4px; border-radius: 4px; background: var(--rule); overflow: hidden; }
 .rack-meter i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--brass), var(--accent)); transition: width .6s cubic-bezier(.2, .8, .2, 1); }

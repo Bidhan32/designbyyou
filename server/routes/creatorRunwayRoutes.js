@@ -156,12 +156,52 @@ router.delete("/garments/:id",mutations,async(req,res)=>{
   const result=await db.query("DELETE FROM creator_runway_garments WHERE creator_id=$1 AND id=$2",[req.user.id,req.params.id]);
   res.sendStatus(result.rowCount?204:404);
 });
+const projectFrontJoin = `FROM runway_project_garments p JOIN creator_runway_project_fronts f
+  USING (project_id,object_key,appearance) WHERE p.owner_id=$1`;
+router.get("/pending-project-fronts",async(req,res)=>{
+  const {rows}=await db.query(`SELECT p.project_id,p.object_key,p.appearance,p.model
+    FROM runway_project_garments p LEFT JOIN creator_runway_project_fronts f USING(project_id,object_key,appearance)
+    WHERE p.owner_id=$1 AND f.id IS NULL ORDER BY p.project_id DESC,p.object_key`,[req.user.id]);
+  res.json(rows);
+});
+router.get("/project-front-data",async(req,res)=>{
+  const {rows}=await db.query(`SELECT model,colours,artwork FROM runway_project_garments
+    WHERE owner_id=$1 AND project_id::text=$2 AND object_key=$3 AND appearance=$4`,
+    [req.user.id,req.query.project_id,req.query.object_key,req.query.appearance]);
+  if(!rows.length)return res.sendStatus(404);
+  res.json(rows[0]);
+});
+const frontUpload=multer({limits:{files:1,fileSize:8*1024*1024,fields:3}}).single("image");
+const frontWrites=rateLimit({windowMs:60000,limit:120,keyGenerator:req=>String(req.user.id)});
+router.post("/project-fronts",frontWrites,frontUpload,async(req,res)=>{
+  if(!req.file)return res.sendStatus(400);
+  let image,thumbnail;
+  try{
+    image=await preparePhoto(req.file);
+    thumbnail=await sharp(image).resize({width:240,height:320,fit:"inside"}).webp().toBuffer();
+  }catch{return res.status(400).json({message:"Unreadable garment front."});}
+  const result=await db.query(`INSERT INTO creator_runway_project_fronts(project_id,object_key,appearance,image,thumbnail)
+    SELECT project_id,object_key,appearance,$5,$6 FROM runway_project_garments
+    WHERE owner_id=$1 AND project_id::text=$2 AND object_key=$3 AND appearance=$4
+    ON CONFLICT(project_id,object_key) DO UPDATE SET
+      id=CASE WHEN creator_runway_project_fronts.appearance=EXCLUDED.appearance THEN creator_runway_project_fronts.id ELSE gen_random_uuid() END,
+      appearance=EXCLUDED.appearance,image=EXCLUDED.image,thumbnail=EXCLUDED.thumbnail`,
+    [req.user.id,req.body.project_id,req.body.object_key,req.body.appearance,image,thumbnail]);
+  res.sendStatus(result.rowCount?201:404);
+});
+async function garmentFile(owner,id,thumbnail=false){
+  const field=thumbnail?"thumbnail":"image";
+  const {rows}=await db.query(`SELECT ${field} AS bytes FROM creator_runway_garments WHERE creator_id=$1 AND id=$2
+    UNION ALL SELECT f.${field} AS bytes ${projectFrontJoin} AND f.id=$2`,[owner,id]);
+  return rows[0]?.bytes;
+}
 const weeklyPairs = `WITH collection AS (
-  SELECT id, title, slot FROM creator_runway_garments WHERE creator_id=$1
+  SELECT id, title, slot, false AS from_project FROM creator_runway_garments WHERE creator_id=$1
+  UNION ALL SELECT f.id,p.title,0,true ${projectFrontJoin}
 ), poses AS (
   SELECT id
   FROM creator_runway_photos WHERE creator_id=$1 AND ($2::uuid IS NULL OR id=$2) ORDER BY slot LIMIT 1
-) SELECT d.id,d.title,p.id AS photo_id,j.id AS job_id,j.status,j.output_public_id,
+) SELECT d.id,d.title,d.from_project,p.id AS photo_id,j.id AS job_id,j.status,j.output_public_id,
     CASE WHEN j.status='failed' AND j.error_message='Runway fitting is temporarily unavailable. No AI credits are required.'
       THEN j.error_message ELSE l.process_error END AS process_error
   FROM collection d LEFT JOIN poses p ON true
@@ -174,13 +214,13 @@ router.get("/allowance",async(req,res)=>{
 router.get("/weekly",async(req,res)=>{
   const photo=req.query.photo_id || null;
   if(photo && !uuid.test(photo))return res.sendStatus(400);
-  const {rows}=await db.query(weeklyPairs+" ORDER BY d.slot",[req.user.id,photo]);
+  const {rows}=await db.query(weeklyPairs+" ORDER BY d.slot,d.title,d.id",[req.user.id,photo]);
   res.json(rows.map(({output_public_id,...row})=>({...row,needs_framing:Boolean(output_public_id && !output_public_id.endsWith("_framed_cutout") && !output_public_id.endsWith("_fitting")),image_url:signedResultUrls(output_public_id).image_url})));
 });
 router.get("/garments/:id",async(req,res)=>{
   const id=req.params.id;
   if(!uuid.test(id))return res.sendStatus(404);
-  const image=(await db.query("SELECT thumbnail FROM creator_runway_garments WHERE id=$1 AND creator_id=$2",[id,req.user.id])).rows[0]?.thumbnail;
+  const image=await garmentFile(req.user.id,id,true);
   if(!image)return res.sendStatus(404);
   res.vary("Authorization").set("Cache-Control","private, max-age=86400").type("image/webp").send(image);
 });
@@ -206,11 +246,10 @@ async function startWeekly(req,res){
     VALUES ($1,'weekly',$2,'1',now()) ON CONFLICT(photo_id,source,project_id,version) DO UPDATE
     SET process_after=coalesce(l.process_after,now()),request_key=CASE WHEN $3::boolean AND EXISTS(SELECT 1 FROM creator_virtual_tryon_jobs WHERE creator_id=$4 AND request_key=l.request_key AND status='failed')
       THEN gen_random_uuid() ELSE l.request_key END RETURNING request_key`,[pair.photo_id,pair.id,req.body?.retry===true,owner]);
-  const [garmentResult,picture]=await Promise.all([
-    db.query("SELECT image FROM creator_runway_garments WHERE id=$1 AND creator_id=$2",[pair.id,owner]),
+  const [garment,picture]=await Promise.all([
+    garmentFile(owner,pair.id),
     fittingFile(owner,pair.photo_id)
   ]);
-  const garment=garmentResult.rows[0]?.image;
   if(!garment) return res.status(409).json({message:"The weekly collection changed."});
   if(!picture) return res.status(502).json({message:"Could not open the fitting photo."});
   req.files={person_image:[{buffer:picture,mimetype:"image/webp"}],

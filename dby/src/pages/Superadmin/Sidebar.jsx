@@ -20,7 +20,6 @@ const Sidebar = ({ closeSidebar }) => {
         { name: 'Overview', path: '/superadmin/dashboard', icon: <LayoutDashboard size={18} /> },
         { name: 'Designer approvals', path: '/superadmin/designer-approvals', icon: <ShieldCheck size={16} /> },
         { name: 'Finance', path: '/superadmin/finance', icon: <Wallet size={16} /> },
-        { name: 'Weekly runway', path: '/superadmin/weekly-runway', icon: <LayoutDashboard size={16} /> },
         { name: 'Activity', path: '/superadmin/activity', icon: <History size={16} /> },
         { name: 'User Directory', path: '/superadmin/users', icon: <Users size={18} /> },
         { name: 'System Settings', path: '/superadmin/settings', icon: <Settings size={18} /> },
@@ -35,7 +34,7 @@ const Sidebar = ({ closeSidebar }) => {
     };
 
     return (
-        <div className="h-full flex flex-col bg-surface text-ink border-r border-line">
+        <div className="h-full flex flex-col bg-surface text-ink border-r border-line [@media(max-height:500px)]:overflow-y-auto">
             {/* Fixed Header in Sidebar */}
             <div className="p-4 flex-shrink-0">
                 <div className="flex items-center gap-3 mb-6">
@@ -53,7 +52,7 @@ const Sidebar = ({ closeSidebar }) => {
             </div>
 
             {/* Scrollable Navigation Area */}
-            <nav className="flex-1 px-4 space-y-1.5 overflow-y-auto custom-scrollbar-dark py-2">
+            <nav className="flex-1 px-4 space-y-1.5 overflow-y-auto custom-scrollbar-dark py-2 [@media(max-height:500px)]:flex-none [@media(max-height:500px)]:overflow-visible">
                 <p className="px-4 text-[10px] uppercase tracking-normal text-muted font-bold mb-4">
                     Management
                 </p>

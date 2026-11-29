@@ -712,7 +712,7 @@ export default function CreatorLayout() {
       return undefined;
     }
 
-    const desktop = window.matchMedia('(min-width: 1024px)');
+    const desktop = window.matchMedia('(min-width: 1280px)');
     const closeOnDesktop = () => { if (desktop.matches) setMobileMenuOpen(false); };
     closeOnDesktop();
     desktop.addEventListener('change', closeOnDesktop);
@@ -825,7 +825,7 @@ export default function CreatorLayout() {
             </div>
 
             <div
-              className="min-w-0 leading-tight"
+              className="hidden min-w-0 leading-tight min-[420px]:block"
             >
               <span
                 className="block truncate font-serif text-sm tracking-normal text-ink transition group-hover:text-action"
@@ -847,7 +847,7 @@ export default function CreatorLayout() {
 
           <nav
             aria-label="Creator navigation"
-            className="hidden items-center gap-1 rounded-full border border-line bg-subtle p-1 dark:bg-surface lg:flex"
+            className="hidden items-center gap-1 rounded-full border border-line bg-subtle p-1 dark:bg-surface xl:flex"
           >
             {CREATOR_NAVIGATION.map((item) => {
               const Icon = item.icon;
@@ -934,7 +934,7 @@ export default function CreatorLayout() {
 
           <div
             ref={dropdownRef}
-            className="relative hidden shrink-0 items-center gap-2 lg:flex"
+            className="relative hidden shrink-0 items-center gap-2 xl:flex"
           >
             {/* New Commission */}
 
@@ -1271,7 +1271,7 @@ export default function CreatorLayout() {
           ===============================================*/}
 
           <div
-            className="flex shrink-0 items-center gap-2 lg:hidden"
+            className="flex shrink-0 items-center gap-2 xl:hidden"
           >
             {/* Mobile Reward Points */}
 
@@ -1337,7 +1337,7 @@ export default function CreatorLayout() {
 
       {mobileMenuOpen && (
         <div
-          className="fixed inset-0 z-[45] lg:hidden"
+          className="fixed inset-0 z-[45] xl:hidden"
         >
           {/* Backdrop */}
 

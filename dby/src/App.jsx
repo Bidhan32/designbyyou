@@ -107,7 +107,6 @@ const SuperAdminDashboard = lazy(() => import("./pages/Superadmin/SuperadminDash
 const UserManagement = lazy(() => import("./pages/Superadmin/UserManagement"));
 
 const DesignerApprovals = lazy(() => import("./pages/Superadmin/DesignerApprovals"));
-const WeeklyRunway = lazy(() => import("./pages/Superadmin/WeeklyRunway"));
 const AdminFinance = lazy(() => import("./pages/Superadmin/AdminFinance"));
 const AdminActivity = lazy(() => import("./pages/Superadmin/AuditLog"));
 
@@ -455,7 +454,6 @@ Normal admins, creators and designers cannot enter.
                   <Route path="dashboard" element={<SuperAdminDashboard />} />
 
                   <Route path="users" element={<UserManagement />} />
-                  <Route path="weekly-runway" element={<WeeklyRunway />} />
                   <Route path="finance" element={<AdminFinance />} />
                   <Route path="activity" element={<AdminActivity />} />
 

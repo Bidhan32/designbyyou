@@ -154,6 +154,35 @@ test("zero-credit runway fitting supports uploads, retries and weekly looks whil
     assert.equal(await balance(),0);
     assert.equal((await (await fit(2,false)).json()).reused,true);
 
+    const design={objects:{shirt:{metadata:{clothingTemplateId:"tshirt",clothingColours:{frontBody:"#abcdef"}}}}};
+    const insertProject=async user=>(await db.query("INSERT INTO editor_projects(owner_id,title,project_data) VALUES($1,'Shirt',$2) RETURNING id",[user,design])).rows[0].id;
+    const project=await insertProject(owner);
+    const foreignProject=await insertProject(other);
+    const pending=async()=>(await fetch(root+"/pending-project-fronts")).json();
+    const [front]=await pending();
+    assert.deepEqual((await pending()).map(item=>item.project_id),[project]);
+    const getFront=fields=>fetch(root+"/project-front-data?"+new URLSearchParams(fields));
+    assert.equal((await (await getFront(front)).json()).colours.frontBody,"#abcdef");
+    assert.equal((await getFront({...front,project_id:foreignProject})).status,404);
+    async function storeFront(fields){
+      const form=new FormData();
+      for(const key of ["project_id","object_key","appearance"])form.append(key,fields[key]);
+      form.append("image",new Blob([image],{type:"image/png"}),"front.png");
+      return fetch(root+"/project-fronts",{method:"POST",body:form});
+    }
+    assert.equal((await storeFront({...front,project_id:foreignProject})).status,404);
+    assert.equal((await storeFront(front)).status,201);
+    assert.deepEqual(await pending(),[]);
+    const projectLooks=async()=>(await (await fetch(root+"/weekly")).json()).filter(item=>item.from_project);
+    const [projectLook]=await projectLooks();
+    assert.equal((await fetch(root+"/garments/"+projectLook.id)).status,200);
+    assert.equal((await (await fetch(root+"/billing/"+projectLook.id,{method:"POST"})).json()).code,"RUNWAY_CONFIRM_COST");
+    await db.query("UPDATE editor_projects SET project_data=jsonb_set(project_data,'{objects,shirt,metadata,clothingColours,frontBody}',to_jsonb('red'::text)) WHERE id=$1",[project]);
+    assert.deepEqual(await projectLooks(),[]);
+    assert.equal((await storeFront(front)).status,404);
+    assert.equal((await storeFront((await pending())[0])).status,201);
+    assert.notEqual((await projectLooks())[0].id,projectLook.id);
+
   } finally {
     if(server){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
     await sandbox.dispose();

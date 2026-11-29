@@ -453,6 +453,21 @@ class ViewerErrorBoundary extends Component {
  *  onArtworkChange(regionId, stack, label)
  *  onArtworkUpload(regionId, type, file)
  */
+export function GarmentFrontSnapshot({ modelUrl, templateId, colours, artwork, ready, failed, background }) {
+  const regions = useMemo(() => getClothingTemplateColourRegions(templateId), [templateId]);
+  return (
+          <ViewerErrorBoundary onError={failed}>
+            <Canvas dpr={1} frameloop="demand" camera={{ position: CAMERAS.front, fov: 40 }} gl={{ antialias: true }}>
+              {background && <color attach="background" args={[background]} />}
+              <ambientLight intensity={1.4}/><hemisphereLight args={["#ffffff", "#475569", 1.4]}/>
+              <directionalLight position={[4, 6, 6]} intensity={2.5}/><directionalLight position={[-5, 2, -4]} intensity={1.5}/>
+              <Suspense fallback={null}><Model modelUrl={modelUrl} templateId={templateId} regions={regions}
+                colours={colours} artwork={artwork} wireframe={false} selectedRegions={[]} onSnapshot={ready} onError={failed}/></Suspense>
+            </Canvas>
+          </ViewerErrorBoundary>
+  );
+}
+
 export default function Garment3DViewer({
   templateId = "tshirt", colours = {}, artwork = {}, artworkLayers = {},
   onColourChange = null, onMultiRegionColourChange = null,
@@ -1080,15 +1095,7 @@ export default function Garment3DViewer({
         {onUndo && <button type="button" aria-label="Undo" title="Undo" className={BTN} disabled={!canUndo || historyBusy} onClick={onUndo}><Undo2 size={16}/></button>}
         {onRedo && <button type="button" aria-label="Redo" title="Redo" className={BTN} disabled={!canRedo || historyBusy} onClick={onRedo}><Redo2 size={16}/></button>}
         {canTryOn && supported && <TryOnButton className={BTN} renderSnapshot={(ready, failed) => (
-          <ViewerErrorBoundary onError={failed}>
-            <Canvas dpr={1} frameloop="demand" camera={{ position: CAMERAS.front, fov: 40 }} gl={{ antialias: true }}>
-              <color attach="background" args={["#fafafa"]} />
-              <ambientLight intensity={1.4}/><hemisphereLight args={["#ffffff", "#475569", 1.4]}/>
-              <directionalLight position={[4, 6, 6]} intensity={2.5}/><directionalLight position={[-5, 2, -4]} intensity={1.5}/>
-              <Suspense fallback={null}><Model modelUrl={resolvedModelUrl} templateId={templateId} regions={regions}
-                colours={resolvedColours} artwork={artwork} wireframe={false} selectedRegions={[]} onSnapshot={ready} onError={failed}/></Suspense>
-            </Canvas>
-          </ViewerErrorBoundary>
+          <GarmentFrontSnapshot modelUrl={resolvedModelUrl} templateId={templateId} colours={resolvedColours} artwork={artwork} ready={ready} failed={failed} background="#fafafa" />
         )} />}
         <button type="button" className={BTN} onClick={scrollToArtwork}>Add artwork</button>
         <button type="button" aria-pressed={wireframe} className={BTN} onClick={() => setWireframe((old) => !old)}>Wireframe {wireframe ? "On" : "Off"}</button>
