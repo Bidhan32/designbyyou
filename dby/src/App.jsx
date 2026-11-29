@@ -137,7 +137,6 @@ const ProfileView = lazy(() => import("./pages/Designer/DesignerProfileView"));
 
 const OrderHistoryPage = lazy(() => import("./pages/Designer/OrderHistoryPage"));
 
-const DesignerOrders = lazy(() => import("./pages/Designer/DesignerOrders"));
 
 const DesignerBookingDetail = lazy(() => import("./pages/Designer/DesignerBookingDetail"));
 
@@ -557,7 +556,7 @@ Normal admins, creators and designers cannot enter.
                   <Route path="designs" element={<DesignGallery audience="designer" />} />
                   <Route path="explore" element={<DesignerMarketplace />} />
 
-                  <Route path="orders" element={<DesignerOrders />} />
+                  <Route path="orders" element={<Navigate to="/designer/bookings" replace />} />
 
                   <Route
                     path="showcase/:slug"

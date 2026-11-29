@@ -47,7 +47,7 @@ const DesignDetail = () => {
                 {error || "Masterpiece not found."}
             </h2>
             <button 
-                onClick={() => navigate('/designer/marketplace')} 
+                onClick={() => navigate('/designer/explore')}
                 className="text-action underline uppercase text-xs tracking-widest cursor-pointer hover:text-ink transition-colors"
             >
                 Return to Collection

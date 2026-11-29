@@ -29,6 +29,7 @@ const currency = value => value.toLocaleString("en-US", { style: "currency", cur
 
 export default function DesignerDashboard() {
     const { user } = useAuth();
+    const [attempt, setAttempt] = useState(0);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
 
@@ -50,36 +51,34 @@ export default function DesignerDashboard() {
                 setError('');
 
                 // 🚀 HIGH-PERFORMANCE DATA SYNC: Fetch all 3 backend pillars simultaneously
-                const [walletRes, ledgerRes, bookingsRes] = await Promise.allSettled([
+                const [walletRes, ledgerRes, bookingsRes] = await Promise.all([
                     API.get('/designer-finance/wallet'),
-                    API.get('/designer-finance/ledger'),
+                    API.get('/designer-finance/ledger', { params: { type: 'escrow_release', limit: 5 } }),
                     API.get('/p2p-bookings/pipeline')
                 ]);
 
                 if (!isMounted) return;
 
-                // Extract data safely, falling back to empty states if an endpoint fails
-                const wallet = walletRes.status === 'fulfilled' ? walletRes.value.data.data : { available_balance: 0 };
-                const ledger = ledgerRes.status === 'fulfilled' ? ledgerRes.value.data.data : [];
-                const bookings = bookingsRes.status === 'fulfilled' ? bookingsRes.value.data.data : [];
+                const wallet = walletRes.data.data;
+                const ledger = ledgerRes.data.data;
+                const bookings = bookingsRes.data.data;
 
                 // 🧮 CALCULATE LIVE METRICS
                 const activeCount = bookings.filter(b => ['accepted', 'progress', 'review_prototype', 'final_production', 'review_final', 'review'].includes(b.status)).length;
                 const completedCount = bookings.filter(b => ['completed', 'delivered'].includes(b.status)).length;
-                const totalRevenue = ledger.reduce((sum, tx) => sum + safeFloat(tx.gross_amount), 0);
 
                 // Format Ledger History for the UI Signals
                 const formattedSignals = ledger.slice(0, 5).map(tx => ({
                     id: tx.transaction_id || tx.id || Math.random().toString(),
                     description: `Booking Earnings: ${tx.sender_name || 'Client'}`,
-                    amount: tx.gross_amount,
+                    amount: tx.net_amount,
                     date: tx.created_at,
                     type: 'credit'
                 }));
 
                 setStats({
                     clearedCapital: safeFloat(wallet.available_balance),
-                    totalEarnings: totalRevenue,
+                    totalEarnings: Number(wallet.lifetime_earnings),
                     activeCommissions: activeCount,
                     settledClearances: completedCount,
                     recentSignals: formattedSignals
@@ -87,7 +86,7 @@ export default function DesignerDashboard() {
 
             } catch (err) {
                 console.error("Dashboard Matrix Sync Error:", err);
-                if (isMounted) setError("Failed to synchronize live database metrics.");
+                if (isMounted) setError("Could not load your dashboard.");
             } finally {
                 if (isMounted) setLoading(false);
             }
@@ -95,7 +94,7 @@ export default function DesignerDashboard() {
 
         fetchDynamicDashboard();
         return () => { isMounted = false; };
-    }, []);
+    }, [attempt]);
 
     // Extract the dynamic rank based on the current completed stats
     const currentRank = getDesignerRank(stats.settledClearances);
@@ -105,9 +104,9 @@ export default function DesignerDashboard() {
 
             <header className="border-b border-line pb-4">
                 <h1 className="text-2xl font-semibold">Designer workspace</h1>
-                <p className="mt-1 text-sm text-muted">{user?.full_name} · {currentRank}</p>
+                <p className="mt-1 text-sm text-muted">{user?.full_name} · {!loading && !error && currentRank}</p>
             </header>
-            {error && <p role="alert" className="rounded-md border border-line p-3">{error}</p>}
+            {error && <p role="alert" className="rounded-md border border-line p-3">{error} <button type="button" className="underline" onClick={() => setAttempt(n => n + 1)}>Retry</button></p>}
             <dl className="divide-y divide-line rounded-md border border-line bg-surface px-4">
                 {[
                     ["Available earnings", currency(stats.clearedCapital)],
@@ -116,7 +115,7 @@ export default function DesignerDashboard() {
                     ["Completed bookings", stats.settledClearances],
                     ["Next rank", stats.settledClearances < 50 ? [5, 20, 50].find(goal => goal > stats.settledClearances) + " completed bookings" : "Highest rank"],
                     ["Rating", user?.avg_rating == null ? "No ratings yet" : safeFloat(user.avg_rating).toFixed(1) + " / 5"],
-                ].map(([label, value]) => <div key={label} className="flex justify-between gap-3 py-2 text-sm"><dt>{label}</dt><dd className="font-mono tabular-nums">{loading ? "…" : value}</dd></div>)}
+                ].map(([label, value]) => <div key={label} className="flex justify-between gap-3 py-2 text-sm"><dt>{label}</dt><dd className="font-mono tabular-nums">{loading ? "Loading" : error ? "Unavailable" : value}</dd></div>)}
             </dl>
             {/* OPERATIONAL SPLITS */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
@@ -177,7 +176,7 @@ export default function DesignerDashboard() {
                                     </div>
                                 ))}
                             </div>
-                        ) : stats.recentSignals.length === 0 ? (
+                        ) : error ? <p className="text-sm text-muted">Activity unavailable.</p> : stats.recentSignals.length === 0 ? (
                             <div className="flex flex-col items-center justify-center h-full min-h-[250px] border border-line rounded-md bg-canvas dark:bg-surface space-y-5 p-4 transition-colors duration-300">
                                 <div className="w-16 h-16 rounded-full bg-surface flex items-center justify-center border border-line transition-colors">
                                     <ShieldCheck size={28} className="text-muted" />
