@@ -712,7 +712,7 @@ export default function CreatorLayout() {
       return undefined;
     }
 
-    const desktop = window.matchMedia('(min-width: 1280px)');
+    const desktop = window.matchMedia('(min-width: 1024px)');
     const closeOnDesktop = () => { if (desktop.matches) setMobileMenuOpen(false); };
     closeOnDesktop();
     desktop.addEventListener('change', closeOnDesktop);
@@ -807,7 +807,7 @@ export default function CreatorLayout() {
         className="sticky top-0 z-50 border-b border-line bg-subtle transition-colors duration-300"
       >
         <div
-          className="mx-auto flex h-20 w-full max-w-[1800px] items-center justify-between gap-4 px-4 sm:px-6 md:px-8 lg:px-10 xl:px-12"
+          className="mx-auto flex h-20 w-full max-w-[1800px] items-center justify-between gap-4 px-4 sm:px-6 md:px-8 lg:px-4 xl:px-8"
         >
           {/*===============================================
           Brand
@@ -825,7 +825,7 @@ export default function CreatorLayout() {
             </div>
 
             <div
-              className="hidden min-w-0 leading-tight min-[420px]:block"
+              className="hidden min-w-0 leading-tight min-[420px]:max-lg:block xl:block"
             >
               <span
                 className="block truncate font-serif text-sm tracking-normal text-ink transition group-hover:text-action"
@@ -847,7 +847,7 @@ export default function CreatorLayout() {
 
           <nav
             aria-label="Creator navigation"
-            className="hidden items-center gap-1 rounded-full border border-line bg-subtle p-1 dark:bg-surface xl:flex"
+            className="hidden items-center gap-1 rounded-full border border-line bg-subtle p-1 dark:bg-surface lg:flex"
           >
             {CREATOR_NAVIGATION.map((item) => {
               const Icon = item.icon;
@@ -858,7 +858,7 @@ export default function CreatorLayout() {
                     key={item.path}
                     aria-disabled="true"
                     title={`${item.description} ${item.status || ""}`.trim()}
-                    className="group relative flex cursor-not-allowed items-center gap-2 rounded-md border border-line bg-subtle px-3.5 py-2.5 text-xs font-semibold tracking-normal text-muted opacity-80 xl:px-5 xl:text-xs xl:tracking-normal"
+                    className="group relative flex cursor-not-allowed items-center gap-1.5 whitespace-nowrap rounded-md border border-line bg-subtle px-2 py-2.5 text-xs font-semibold tracking-normal text-muted opacity-80 xl:px-3 2xl:px-5 xl:text-xs xl:tracking-normal"
                   >
                     <Icon
                       size={12}
@@ -887,7 +887,7 @@ export default function CreatorLayout() {
                   to={item.path}
                   title={item.description}
                   className={`
-                    flex items-center gap-2 rounded-md border px-3.5 py-2.5 text-xs font-semibold tracking-normal transition-all duration-200 xl:px-5 xl:text-xs xl:tracking-normal
+                    flex items-center gap-1.5 whitespace-nowrap rounded-md border px-2 py-2.5 text-xs font-semibold tracking-normal transition-all duration-200 xl:px-3 2xl:px-5 xl:text-xs xl:tracking-normal
 
                     ${
                       active && sketchStudio
@@ -934,12 +934,13 @@ export default function CreatorLayout() {
 
           <div
             ref={dropdownRef}
-            className="relative hidden shrink-0 items-center gap-2 xl:flex"
+            className="relative hidden shrink-0 items-center gap-2 lg:flex"
           >
             {/* New Commission */}
 
             <Link
               to="/creator/bookings/new"
+              aria-label="New booking"
               className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-action px-4 text-xs font-semibold tracking-normal text-on-action transition hover:bg-action hover:text-on-action"
             >
               <Plus size={13} />
@@ -1271,7 +1272,7 @@ export default function CreatorLayout() {
           ===============================================*/}
 
           <div
-            className="flex shrink-0 items-center gap-2 xl:hidden"
+            className="flex shrink-0 items-center gap-2 lg:hidden"
           >
             {/* Mobile Reward Points */}
 
@@ -1337,7 +1338,7 @@ export default function CreatorLayout() {
 
       {mobileMenuOpen && (
         <div
-          className="fixed inset-0 z-[45] xl:hidden"
+          className="fixed inset-0 z-[45] lg:hidden"
         >
           {/* Backdrop */}
 
