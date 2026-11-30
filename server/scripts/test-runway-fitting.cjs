@@ -122,12 +122,11 @@ test("zero-credit runway fitting supports uploads, retries and weekly looks whil
     assert.equal(submissions,1);
     assert.ok(lineup.every(look=>look.photo_id===id));
     assert.equal((await fetch(root+"/photos/"+id+"/file")).status,200);
-    for(let i=0;i<3;i++) assert.equal((await save()).status,201);
     const last=await Promise.all([save(),save()]);
-    assert.deepEqual(last.map(r=>r.status).sort(),[201,409]);
+    assert.deepEqual(last.map(r=>r.status).sort(),[409,409]);
     assert.equal((await save()).status,409);
     assert.equal(await balance(),start);
-    assert.equal((await (await fetch(root+"/photos")).json()).length,5);
+    assert.equal((await (await fetch(root+"/photos")).json()).length,1);
     assert.equal(new Set((await (await fetch(root+"/weekly")).json()).map(l=>l.photo_id)).size,1);
     assert.equal((await fetch(root+"/garments/"+rack[0].id,{method:"DELETE"})).status,204);
     assert.equal((await fetch(root+"/garments/"+rack[0].id)).status,404);
@@ -154,35 +153,23 @@ test("zero-credit runway fitting supports uploads, retries and weekly looks whil
     assert.equal(await balance(),0);
     assert.equal((await (await fit(2,false)).json()).reused,true);
 
-    const design={objects:{shirt:{metadata:{clothingTemplateId:"tshirt",clothingColours:{frontBody:"#abcdef"}}}}};
-    const insertProject=async user=>(await db.query("INSERT INTO editor_projects(owner_id,title,project_data) VALUES($1,'Shirt',$2) RETURNING id",[user,design])).rows[0].id;
-    const project=await insertProject(owner);
-    const foreignProject=await insertProject(other);
-    const pending=async()=>(await fetch(root+"/pending-project-fronts")).json();
-    const [front]=await pending();
-    assert.deepEqual((await pending()).map(item=>item.project_id),[project]);
-    const getFront=fields=>fetch(root+"/project-front-data?"+new URLSearchParams(fields));
-    assert.equal((await (await getFront(front)).json()).colours.frontBody,"#abcdef");
-    assert.equal((await getFront({...front,project_id:foreignProject})).status,404);
-    async function storeFront(fields){
-      const form=new FormData();
-      for(const key of ["project_id","object_key","appearance"])form.append(key,fields[key]);
-      form.append("image",new Blob([image],{type:"image/png"}),"front.png");
-      return fetch(root+"/project-fronts",{method:"POST",body:form});
+    const cover="data:image/png;base64,"+image.toString("base64");
+    const addProject=(user,url)=>db.query("INSERT INTO editor_projects(owner_id,title,project_data,preview_url) VALUES($1,'Saved shirt','{}',$2)",[user,url]);
+    await addProject(owner,cover);
+    await addProject(owner,null);
+    await addProject(other,cover);
+    const addDesign=(user,title,published)=>db.query("INSERT INTO designs(owner_id,sku,slug,title,canvas_state,watermarked_preview_url,is_public,is_published) VALUES($1,$2,$2,$3,'{}',$4,$5,$5)",[user,randomUUID(),title,cover,published]);
+    await addDesign(owner,"Published shirt",true);
+    await addDesign(owner,"Private upload",false);
+    await addDesign(other,"Other creator",true);
+    const library=(await (await fetch(root+"/weekly")).json()).filter(item=>item.from_project);
+    assert.deepEqual(library.map(item=>item.title).sort(),["Private upload","Published shirt","Saved shirt"]);
+    for(const look of library){
+      const response=await fetch(root+"/garments/"+look.id);
+      assert.equal(response.status,200);
+      assert.equal((await sharp(Buffer.from(await response.arrayBuffer())).metadata()).format,"webp");
     }
-    assert.equal((await storeFront({...front,project_id:foreignProject})).status,404);
-    assert.equal((await storeFront(front)).status,201);
-    assert.deepEqual(await pending(),[]);
-    const projectLooks=async()=>(await (await fetch(root+"/weekly")).json()).filter(item=>item.from_project);
-    const [projectLook]=await projectLooks();
-    assert.equal((await fetch(root+"/garments/"+projectLook.id)).status,200);
-    assert.equal((await (await fetch(root+"/billing/"+projectLook.id,{method:"POST"})).json()).code,"RUNWAY_CONFIRM_COST");
-    await db.query("UPDATE editor_projects SET project_data=jsonb_set(project_data,'{objects,shirt,metadata,clothingColours,frontBody}',to_jsonb('red'::text)) WHERE id=$1",[project]);
-    assert.deepEqual(await projectLooks(),[]);
-    assert.equal((await storeFront(front)).status,404);
-    assert.equal((await storeFront((await pending())[0])).status,201);
-    assert.notEqual((await projectLooks())[0].id,projectLook.id);
-
+    assert.equal((await (await fetch(root+"/billing/"+library[0].id,{method:"POST"})).json()).code,"RUNWAY_CONFIRM_COST");
   } finally {
     if(server){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
     await sandbox.dispose();

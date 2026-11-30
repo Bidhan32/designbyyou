@@ -8,7 +8,7 @@ import "./FittingPhotos.css";
 import API from "../../api/axios";
 
 const endpoint = "/creators/runway/photos";
-const MAX = 5;
+const MAX = 1;
 // crypto.randomUUID needs HTTPS and newer browsers, so fall back to a v4-shaped id.
 const uid = () => globalThis.crypto?.randomUUID?.() ||
   "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
@@ -56,6 +56,7 @@ export default function FittingPhotos({ onChange, onSaved, onBusy, embedded }) {
   }
   function ingest(files) {
     if (!files.length || locked) return;
+    if (files.length > 1) { setFormError("Choose just one model photo."); return; }
     const room = MAX - savedCount - queue.length;
     const added = [], issues = [];
     for (const [index,file] of files.entries()) {
@@ -64,7 +65,7 @@ export default function FittingPhotos({ onChange, onSaved, onBusy, embedded }) {
       if (!supported || !file.size || file.size > 12*1024*1024) {
         issues.push("Photo "+(index+1) + ": choose a JPG, PNG or WebP up to 12 MB.");
       } else if (added.length >= room) {
-        issues.push("Photo "+(index+1) + ": all five slots are taken.");
+        issues.push("Photo "+(index+1) + ": remove the current selection first.");
       } else {
         added.push({file, id:uid(), url:URL.createObjectURL(file), state:"queued"});
       }
@@ -127,14 +128,14 @@ export default function FittingPhotos({ onChange, onSaved, onBusy, embedded }) {
   const Heading = isEmbedded ? "h2" : "h1";
   return <Container className="upload-studio photo-studio">
     {!isEmbedded && <Link to="/creator/profile" className="studio-back">Back to profile</Link>}
-    <header className="studio-heading"><Heading>Private fitting <em>photos</em></Heading>
+    <header className="studio-heading"><Heading>Private fitting <em>photo</em></Heading>
       <p>Choose a full-body photo with your head and shoes visible. For a cleaner silhouette, use a photo with its background removed. <Link to="/creator/tools/background-remover" target="_blank" rel="noopener" className="runway-remover-link" aria-label="Background Remover (opens in a new tab)">Background Remover</Link> · {backgroundRemovalPricing}</p></header>
     <div className="photo-workspace">
       <figure className="pose-guide"><span className="pg-frame"><img src="/images/runway/navy-tee.webp" alt="Full-body example with head and shoes in frame"/>
         <i className="pg-line pg-head" aria-hidden="true"><b>Head</b></i><i className="pg-line pg-feet" aria-hidden="true"><b>Shoes</b></i></span>
         <figcaption>Keep your full figure in frame</figcaption></figure>
       <div className="studio-panel">
-        <div className="studio-panel-head"><h3>Your photos</h3><span>{photos ? savedCount+" / "+MAX+" saved" : ""}</span></div>
+        <div className="studio-panel-head"><h3>Your model photo</h3><span>{photos ? savedCount+" / "+MAX+" saved" : ""}</span></div>
         {!photos && !loadError && <p role="status">Loading fitting photos…</p>}
         {loadError && <p role="alert">{loadError} <button type="button" onClick={()=>setAttempt(n=>n+1)}>Retry</button></p>}
         <ol className="ps-slots" aria-label="Photo slots">{Array.from({length:MAX},(_,i)=>{
@@ -161,12 +162,12 @@ export default function FittingPhotos({ onChange, onSaved, onBusy, embedded }) {
           <label className="studio-picker ps-drop" data-drag={dragging} data-full={full}
             onDragOver={e=>{e.preventDefault(); if(!full)setDragging(true);}} onDragLeave={()=>setDragging(false)} onDrop={drop}>
             <ImagePlus size={28} aria-hidden="true"/>
-            <strong>{full?"All five slots are taken":dragging?"Drop to add":queue.length?"Add more photos":"Choose or drop fitting photos"}</strong>
+            <strong>{full?"Model photo selected":dragging?"Drop to add":"Choose or drop one model photo"}</strong>
             <small>JPG, PNG or WebP, up to 12 MB each</small>
-            <input type="file" disabled={full} multiple accept="image/png,image/jpeg,image/webp" aria-label="Choose fitting photos" onChange={choose}/></label>
+            <input type="file" disabled={full} accept="image/png,image/jpeg,image/webp" aria-label="Choose one model photo" onChange={choose}/></label>
           {busy && <div className="ps-progress" aria-hidden="true"><i style={{width:Math.max(8,done/Math.max(queue.length+done,1)*100)+"%"}}/></div>}
           <button type="button" disabled={!queue.length || busy} className="studio-submit ps-save" onClick={save}>
-            {busy ? "Saving…" : failed.length ? "Retry "+queue.length+(queue.length===1?" photo":" photos") : queue.length ? `Save ${queue.length} ${queue.length===1?"photo":"photos"}` : "Save photos"}
+            {busy ? "Saving…" : failed.length ? "Retry "+queue.length+(queue.length===1?" photo":" photos") : queue.length ? `Save ${queue.length} ${queue.length===1?"photo":"photos"}` : "Save photo"}
           </button>
         </fieldset>}
         <p className="studio-note">Photo uploads are free. Your first 10 new runway fittings each week are free, then each additional fitting costs 5 AI credits. Removing a photo also removes its runway lineup, but generated images stay in your private try-on history.</p>

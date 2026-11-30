@@ -32,7 +32,7 @@
 .pg-head { top: 4%; } .pg-feet { bottom: 3%; }
 
 /* Five slots */
-.ps-slots { list-style: none; margin: 0 0 16px; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.ps-slots { list-style: none; margin: 0 0 16px; padding: 0; display: grid; grid-template-columns: minmax(0, 160px); gap: 10px; }
 .ps-slot {
   position: relative; overflow: hidden; aspect-ratio: 3 / 4; border-radius: 12px; display: grid; place-items: center;
   border: 1px solid var(--ps-rule); background: radial-gradient(ellipse at 50% 35%, color-mix(in srgb, var(--ps-paper) 55%, #fff), var(--ps-floor));
@@ -103,7 +103,7 @@
 .photo-studio [role=status] { margin: 10px 0 0; font-size: .85rem; color: var(--ps-muted); }
 
 @media (max-width: 700px) {
-  .ps-slots { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
   .photo-studio .pose-guide { gap: 14px; padding: 10px 14px; text-align: left; }
   .photo-studio .pose-guide img { width: 64px; height: 128px; }
   .photo-studio .pg-frame img { height: 128px; }

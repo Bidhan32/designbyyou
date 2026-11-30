@@ -20,9 +20,9 @@ const photoUrl = (owner,id) => cloud.utils.private_download_url(asset(owner,id),
 });
 const frameRunwayCutout = require("../services/frameRunwayCutout");
 
-const slots = [1,2,3,4,5];
+const limitMessage="Remove your current model photo before uploading another.";
 const photoFields = "id, slot, thumbnail";
-const photos = async owner => (await db.query("SELECT "+photoFields+" FROM creator_runway_photos WHERE creator_id=$1 ORDER BY slot",[owner])).rows;
+const photos = async owner => (await db.query("SELECT "+photoFields+" FROM creator_runway_photos WHERE creator_id=$1 AND active ORDER BY slot",[owner])).rows;
 const present = (owner,p) => ({id:p.id,slot:p.slot,url:p.thumbnail
   ? "data:image/webp;base64,"+p.thumbnail.toString("base64") : photoUrl(owner,p.id)});
 router.get("/photos",async(req,res)=>res.json((await photos(req.user.id)).map(p=>present(req.user.id,p))));
@@ -65,13 +65,13 @@ async function preparePhoto(file) {
 async function savePhoto(req,res) {
   const owner=req.user.id, id=req.body?.photo_id;
   if (!req.file || !uuid.test(id)) return res.status(400).json({message:"Choose a photo and try saving again."});
-  const legacy=req.path==="/photos";
+
   try {
     const used=await photos(owner);
     const saved=used.find(p=>p.id===id);
     if (saved) return res.json(present(owner,saved));
-    if (used.length>=slots.length) throw fail(409,"You have five fitting photos. Remove one to add another.");
-    if (!legacy && req.file.size>maxBytes) throw fail(400,"Choose a photo up to 12 MB.");
+    if (used.length) throw fail(409,limitMessage);
+    if (req.file.size>maxBytes) throw fail(400,"Choose a photo up to 12 MB.");
     const cutout=await preparePhoto(req.file);
     const thumbnail=await sharp(cutout).resize({width:180,height:240,fit:"inside",withoutEnlargement:true}).webp({quality:75}).toBuffer();
     const client=await db.connect();
@@ -79,11 +79,11 @@ async function savePhoto(req,res) {
     try {
       await client.query("BEGIN");
       await client.query("SELECT id FROM users WHERE id=$1 FOR UPDATE",[owner]);
-      const {rows}=await client.query("SELECT "+photoFields+" FROM creator_runway_photos WHERE creator_id=$1",[owner]);
+      const {rows}=await client.query("SELECT "+photoFields+" FROM creator_runway_photos WHERE creator_id=$1 AND active",[owner]);
       result=rows.find(p=>p.id===id);
       if (!result) {
-        const slot=slots.find(n=>!rows.some(p=>p.slot===n));
-        if (!slot) throw fail(409,"All five slots are full. Remove a photo and try again.");
+        if (rows.length) throw fail(409,limitMessage);
+        const slot=1;
         await client.query("INSERT INTO creator_runway_photos(id,creator_id,slot,cutout,thumbnail) VALUES($1,$2,$3,$4,$5)",[id,owner,slot,cutout,thumbnail]);
         result={id,slot,thumbnail};
         created=true;
@@ -156,51 +156,60 @@ router.delete("/garments/:id",mutations,async(req,res)=>{
   const result=await db.query("DELETE FROM creator_runway_garments WHERE creator_id=$1 AND id=$2",[req.user.id,req.params.id]);
   res.sendStatus(result.rowCount?204:404);
 });
-const projectFrontJoin = `FROM runway_project_garments p JOIN creator_runway_project_fronts f
-  USING (project_id,object_key,appearance) WHERE p.owner_id=$1`;
-router.get("/pending-project-fronts",async(req,res)=>{
-  const {rows}=await db.query(`SELECT p.project_id,p.object_key,p.appearance,p.model
-    FROM runway_project_garments p LEFT JOIN creator_runway_project_fronts f USING(project_id,object_key,appearance)
-    WHERE p.owner_id=$1 AND f.id IS NULL ORDER BY p.project_id DESC,p.object_key`,[req.user.id]);
-  res.json(rows);
-});
-router.get("/project-front-data",async(req,res)=>{
-  const {rows}=await db.query(`SELECT model,colours,artwork FROM runway_project_garments
-    WHERE owner_id=$1 AND project_id::text=$2 AND object_key=$3 AND appearance=$4`,
-    [req.user.id,req.query.project_id,req.query.object_key,req.query.appearance]);
-  if(!rows.length)return res.sendStatus(404);
-  res.json(rows[0]);
-});
-const frontUpload=multer({limits:{files:1,fileSize:8*1024*1024,fields:3}}).single("image");
-const frontWrites=rateLimit({windowMs:60000,limit:120,keyGenerator:req=>String(req.user.id)});
-router.post("/project-fronts",frontWrites,frontUpload,async(req,res)=>{
-  if(!req.file)return res.sendStatus(400);
-  let image,thumbnail;
-  try{
-    image=await preparePhoto(req.file);
-    thumbnail=await sharp(image).resize({width:240,height:320,fit:"inside"}).webp().toBuffer();
-  }catch{return res.status(400).json({message:"Unreadable garment front."});}
-  const result=await db.query(`INSERT INTO creator_runway_project_fronts(project_id,object_key,appearance,image,thumbnail)
-    SELECT project_id,object_key,appearance,$5,$6 FROM runway_project_garments
-    WHERE owner_id=$1 AND project_id::text=$2 AND object_key=$3 AND appearance=$4
-    ON CONFLICT(project_id,object_key) DO UPDATE SET
-      id=CASE WHEN creator_runway_project_fronts.appearance=EXCLUDED.appearance THEN creator_runway_project_fronts.id ELSE gen_random_uuid() END,
-      appearance=EXCLUDED.appearance,image=EXCLUDED.image,thumbnail=EXCLUDED.thumbnail`,
-    [req.user.id,req.body.project_id,req.body.object_key,req.body.appearance,image,thumbnail]);
-  res.sendStatus(result.rowCount?201:404);
-});
+const libraryImages = `WITH covers AS (
+  SELECT 'design:' || d.id AS source,d.title,
+    COALESCE(NULLIF(d.watermarked_preview_url,''), gallery.image_url) AS url
+  FROM designs d
+  LEFT JOIN LATERAL (SELECT image_url FROM design_images WHERE design_id=d.id ORDER BY display_order LIMIT 1) gallery ON true
+  WHERE d.owner_id=$1 AND (d.source_type='upload' OR (d.is_public AND d.is_published))
+  UNION ALL
+  SELECT 'project:' || p.id,p.title,p.preview_url FROM editor_projects p
+  WHERE p.owner_id=$1 AND NULLIF(p.preview_url,'') IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM designs d WHERE d.owner_id=p.owner_id AND d.editor_project_id=p.id
+    AND d.is_public AND d.is_published AND d.watermarked_preview_url=p.preview_url)
+) SELECT md5(source || ':' || url)::uuid AS id,title,url FROM covers WHERE NULLIF(url,'') IS NOT NULL`;
+
+async function readCover(url) {
+  const inline = /^data:image\/(?:png|jpeg|webp);base64,([a-zA-Z0-9+/=]+)$/.exec(url);
+  if (inline && inline[1].length <= maxBytes*4/3+4) return Buffer.from(inline[1],"base64");
+  if (/^\/uploads\/(?:[\w-]+\/)*[\w.-]+\.(?:png|jpe?g|webp)$/i.test(url)) {
+    const file=require("node:path").join(process.cwd(),url.slice(1));
+    const fs=require("node:fs/promises");
+    if((await fs.stat(file)).size<=maxBytes)return fs.readFile(file);
+    return null;
+  }
+  const source=new URL(url);
+  if(source.origin!=="https://res.cloudinary.com")return null;
+  const response=await fetch(source,{redirect:"error",signal:AbortSignal.timeout(15000)});
+  if(!response.ok)return null;
+  const chunks=[];
+  let length=0;
+  for await (const chunk of response.body){
+    length+=chunk.length;
+    if(length>maxBytes)return null;
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks,length);
+}
 async function garmentFile(owner,id,thumbnail=false){
   const field=thumbnail?"thumbnail":"image";
-  const {rows}=await db.query(`SELECT ${field} AS bytes FROM creator_runway_garments WHERE creator_id=$1 AND id=$2
-    UNION ALL SELECT f.${field} AS bytes ${projectFrontJoin} AND f.id=$2`,[owner,id]);
-  return rows[0]?.bytes;
+  const {rows:[upload]}=await db.query(`SELECT ${field} AS bytes FROM creator_runway_garments WHERE creator_id=$1 AND id=$2`,[owner,id]);
+  if(upload)return upload.bytes;
+  const {rows:[cover]}=await db.query(`SELECT url FROM (${libraryImages}) images WHERE id=$2`,[owner,id]);
+  if(!cover)return null;
+  try{
+    const bytes=await readCover(cover.url);
+    if(!bytes)return null;
+    const image=await preparePhoto({buffer:bytes});
+    return thumbnail ? await sharp(image).resize(240,320,{fit:"inside",withoutEnlargement:true}).webp().toBuffer() : image;
+  }catch{return null;}
 }
 const weeklyPairs = `WITH collection AS (
   SELECT id, title, slot, false AS from_project FROM creator_runway_garments WHERE creator_id=$1
-  UNION ALL SELECT f.id,p.title,0,true ${projectFrontJoin}
+  UNION ALL SELECT id,title,0,true FROM (${libraryImages}) images
 ), poses AS (
   SELECT id
-  FROM creator_runway_photos WHERE creator_id=$1 AND ($2::uuid IS NULL OR id=$2) ORDER BY slot LIMIT 1
+  FROM creator_runway_photos WHERE creator_id=$1 AND active AND ($2::uuid IS NULL OR id=$2) ORDER BY slot LIMIT 1
 ) SELECT d.id,d.title,d.from_project,p.id AS photo_id,j.id AS job_id,j.status,j.completed_at,j.output_public_id,
     CASE WHEN j.status='failed' AND j.error_message='Runway fitting is temporarily unavailable. No AI credits are required.'
       THEN j.error_message ELSE l.process_error END AS process_error
