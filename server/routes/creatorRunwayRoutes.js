@@ -201,7 +201,7 @@ const weeklyPairs = `WITH collection AS (
 ), poses AS (
   SELECT id
   FROM creator_runway_photos WHERE creator_id=$1 AND ($2::uuid IS NULL OR id=$2) ORDER BY slot LIMIT 1
-) SELECT d.id,d.title,d.from_project,p.id AS photo_id,j.id AS job_id,j.status,j.output_public_id,
+) SELECT d.id,d.title,d.from_project,p.id AS photo_id,j.id AS job_id,j.status,j.completed_at,j.output_public_id,
     CASE WHEN j.status='failed' AND j.error_message='Runway fitting is temporarily unavailable. No AI credits are required.'
       THEN j.error_message ELSE l.process_error END AS process_error
   FROM collection d LEFT JOIN poses p ON true
