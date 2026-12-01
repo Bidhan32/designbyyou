@@ -1,0 +1,71 @@
+"use strict";
+const multer = require("multer");
+const sharp = require("sharp");
+
+const { execFile } = require("node:child_process");
+const { promisify } = require("node:util");
+const { mkdtemp, writeFile, readFile, rm } = require("node:fs/promises");
+const path = require("node:path");
+const os = require("node:os");
+const run = promisify(execFile);
+
+async function decodeHeic(bytes) {
+  const directory = await mkdtemp(path.join(os.tmpdir(),"dby-heic-"));
+  try {
+    const input = path.join(directory,"input.heic");
+    const output = path.join(directory,"output.png");
+    await writeFile(input,bytes);
+    await run("heif-convert",[input,output],{timeout:30000,windowsHide:true});
+    return await readFile(output);
+  } finally {
+    await rm(directory,{recursive:true,force:true});
+  }
+}
+
+const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+
+// Decode the first frame, apply EXIF orientation and keep transparent backgrounds.
+// Bound decoded pixels independently of compressed file size.
+async function normalizeImage(bytes) {
+  if (!bytes.length || bytes.length > MAX_IMAGE_BYTES) throw new Error("Choose an image up to 20 MB.");
+  const options = { limitInputPixels: 100_000_000, failOn: "error", pages: 1 };
+  const convert = input => sharp(input,options).rotate()
+    .resize(2048, 2048, { fit: "inside", withoutEnlargement: true })
+    .webp({ quality: 92 }).toBuffer({ resolveWithObject: true });
+  let result;
+  try {
+    result = await convert(bytes);
+  } catch (error) {
+    const meta = await sharp(bytes,options).metadata();
+    if (meta.format !== "heif" || meta.compression !== "hevc" || (meta.pages || 1) > 1 ||
+        meta.width * meta.height > options.limitInputPixels) throw error;
+    result = await convert(await decodeHeic(bytes));
+  }
+  const {data,info} = result;
+  if (info.width >= 128 && info.height >= 128) return data;
+  return sharp(data).resize(Math.max(128, info.width), Math.max(128, info.height), {
+    fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 }
+  }).webp({ quality: 92 }).toBuffer();
+}
+
+function generationUpload(limits, method, ...fields) {
+  // Busboy signals LIMIT_FILE_SIZE at equality. Allow the exact advertised limit.
+  const parse = multer({limits: {...limits, fileSize: MAX_IMAGE_BYTES + 1}})[method](...fields);
+  return (req, res, next) => parse(req, res, async error => {
+    if (error?.code === "LIMIT_FILE_SIZE") return res.status(413).json({code:"IMAGE_TOO_LARGE",message:"Choose an image up to 20 MB."});
+    if (error) return next(error);
+    const files = req.file ? [req.file] : Object.values(req.files || {}).flat();
+    try {
+      for (const file of files) {
+        file.buffer = await normalizeImage(file.buffer);
+        file.size = file.buffer.length;
+        file.mimetype = "image/webp";
+        file.originalname = "image.webp";
+      }
+    } catch {
+      return res.status(400).json({code:"INVALID_IMAGE_TYPE",message:"This image could not be decoded. Try exporting it as JPG or PNG."});
+    }
+    next();
+  });
+}
+module.exports = { MAX_IMAGE_BYTES, normalizeImage, generationUpload };

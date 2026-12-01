@@ -12,7 +12,8 @@ const router = express.Router();
 router.use(protect, authorize("creator"), requireVerifiedEmail);
 router.use((_req,res,next) => { res.set("Cache-Control","private, no-store"); next(); });
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
-const upload = multer({ limits: { fileSize: 16*1024*1024, fields:1, files:1, parts:3 } }).single("image");
+const { MAX_IMAGE_BYTES: maxBytes, normalizeImage } = require("../middlewares/generationUpload");
+const upload = multer({ limits: { fileSize: maxBytes+1, fields:1, files:1, parts:3 } }).single("image");
 const mutations = rateLimit({ windowMs:60000, limit:20, keyGenerator:req=>String(req.user.id) });
 const asset = (owner,id) => "designbyyou_runway/"+owner+"/"+id;
 const photoUrl = (owner,id) => cloud.utils.private_download_url(asset(owner,id),"webp",{
@@ -43,22 +44,19 @@ router.get("/photos/:id/file",async(req,res)=>{
   res.type("image/webp").send(req.query.frame==="1" ? await frameRunwayCutout(file) : file);
 });
 
-const maxBytes = 12*1024*1024;
+
 const fail = (httpStatus,message) => Object.assign(new Error(message),{httpStatus});
 function readUpload(req,res,next) {
   upload(req,res,err => err ? res.status(400).json({message:err.code==="LIMIT_FILE_SIZE"
-    ? "Choose a photo up to 12 MB." : "Choose one JPG, PNG or WebP photo per upload."}) : next());
+    ? "Choose a photo up to 20 MB." : "Choose one image per upload."}) : next());
 }
 
 async function preparePhoto(file) {
   let input;
   try {
-    const source = sharp(file.buffer,{limitInputPixels:32000000,failOn:"warning"});
-    const metadata = await source.metadata();
-    if (!["jpeg","png","webp"].includes(metadata.format) || (metadata.pages || 1)>1) throw new Error();
-    if (Math.min(metadata.width,metadata.height)<128) throw fail(400,"Choose a fitting photo at least 128 pixels on each side.");
-    input = await source.rotate().resize({width:1200,height:1600,fit:"inside",withoutEnlargement:true}).webp({quality:90}).toBuffer();
-  } catch(err) { if(err.httpStatus)throw err; throw fail(400,"Choose a readable, single-frame JPG, PNG or WebP under 32 megapixels."); }
+    const source = sharp(await normalizeImage(file.buffer));
+    input = await source.resize({width:1200,height:1600,fit:"inside",withoutEnlargement:true}).webp({quality:90}).toBuffer();
+  } catch(err) { if(err.httpStatus)throw err; throw fail(400,"This image could not be decoded. Try exporting it as JPG or PNG."); }
   return input;
 }
 
@@ -71,7 +69,7 @@ async function savePhoto(req,res) {
     const saved=used.find(p=>p.id===id);
     if (saved) return res.json(present(owner,saved));
     if (used.length) throw fail(409,limitMessage);
-    if (req.file.size>maxBytes) throw fail(400,"Choose a photo up to 12 MB.");
+    if (req.file.size>maxBytes) throw fail(400,"Choose a photo up to 20 MB.");
     const cutout=await preparePhoto(req.file);
     const thumbnail=await sharp(cutout).resize({width:180,height:240,fit:"inside",withoutEnlargement:true}).webp({quality:75}).toBuffer();
     const client=await db.connect();
@@ -113,9 +111,9 @@ router.delete("/photos/:id",mutations,async(req,res)=>{
 });
 
 const {createHash}=require("node:crypto");
-const garmentUpload=multer({limits:{files:10,fileSize:8*1024*1024,fields:0}}).array("garments",10);
+const garmentUpload=multer({limits:{files:10,fileSize:maxBytes+1,fields:0}}).array("garments",10);
 router.post("/garments",mutations,(req,res,next)=>garmentUpload(req,res,err=>err
-  ? res.status(400).json({message:"Choose up to 10 garment images, each under 8 MB."}) : next()),async(req,res)=>{
+  ? res.status(400).json({message:"Choose up to 10 garment images, each under 20 MB."}) : next()),async(req,res)=>{
   if(!req.files?.length)return res.status(400).json({message:"Choose at least one garment image."});
   const items=[];
   for(const file of req.files){
@@ -170,9 +168,9 @@ const libraryImages = `WITH covers AS (
 ) SELECT md5(source || ':' || url)::uuid AS id,title,url FROM covers WHERE NULLIF(url,'') IS NOT NULL`;
 
 async function readCover(url) {
-  const inline = /^data:image\/(?:png|jpeg|webp);base64,([a-zA-Z0-9+/=]+)$/.exec(url);
+  const inline = /^data:image\/[a-z0-9.+-]+;base64,([a-zA-Z0-9+/=]+)$/.exec(url);
   if (inline && inline[1].length <= maxBytes*4/3+4) return Buffer.from(inline[1],"base64");
-  if (/^\/uploads\/(?:[\w-]+\/)*[\w.-]+\.(?:png|jpe?g|webp)$/i.test(url)) {
+  if (/^\/uploads\/(?:[\w-]+\/)*[\w.-]+\.(?:png|jpe?g|webp|avif|gif|tiff?|bmp|heic|heif|svg)$/i.test(url)) {
     const file=require("node:path").join(process.cwd(),url.slice(1));
     const fs=require("node:fs/promises");
     if((await fs.stat(file)).size<=maxBytes)return fs.readFile(file);

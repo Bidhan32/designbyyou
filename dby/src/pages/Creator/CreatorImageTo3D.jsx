@@ -1,3 +1,4 @@
+import { useGenerationSelection } from "../../components/generationImage";
 import { Component, Suspense, useEffect, useRef, useState } from "react";
 import { Canvas, useThree } from "@react-three/fiber";
 import { Bounds, OrbitControls, useGLTF } from "@react-three/drei";
@@ -98,9 +99,11 @@ export default function CreatorImageTo3D() {
   const [reload, setReload] = useState(0);
   const key = useRef(null);
   const sending = useRef(false);
-  function choose(candidate) {
+
+  const choose = useGenerationSelection(acceptPrepared,setError);
+  function acceptPrepared(candidate) {
     if (!candidate) return;
-    if (candidate.size > 8 * 1024 * 1024) { setError("Choose an image under 8 MB."); return; }
+    if (candidate.size > 20 * 1024 * 1024) { setError("Choose an image up to 20 MB."); return; }
     key.current = null; setFile(candidate); setError("");
   }
   useToolHandoff(choose);
@@ -161,8 +164,8 @@ export default function CreatorImageTo3D() {
       <form onSubmit={submit} className="studio-panel studio-form">
         <div className="studio-panel-head"><h2>Source image</h2><ImagePlus size={19}/></div>
         <label className="studio-picker">{preview ? <img className="source-preview" src={preview} alt="Selected source"/> : <ImagePlus size={28}/>}
-          <strong>{preview?"Change image":"Choose an image"}</strong><small>JPG, PNG, WebP or AVIF · up to 8 MB</small>
-          <input type="file" aria-label="Source image" disabled={busy} accept=".jpg,.jpeg,.png,.webp,.avif" onChange={e => choose(e.target.files?.[0])}/></label>
+          <strong>{preview?"Change image":"Choose an image"}</strong><small>Image · up to 20 MB</small>
+          <input type="file" aria-label="Source image" disabled={busy} accept="image/*,.heic,.heif,.tif,.tiff,.avif,.bmp" onChange={e => choose(e.target.files?.[0])}/></label>
         {file && <p className="studio-note">{file.name}</p>}
         <p className="studio-note">Use a clear, unobstructed view. The model estimates surfaces hidden in the photo.</p>
         <CreatorCreditBalance refreshKey={jobs[0]?.status} costLabel="10 credits per model · 4 submissions per 24 hours"/>

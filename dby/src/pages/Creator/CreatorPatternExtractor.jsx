@@ -1,3 +1,4 @@
+import { useGenerationSelection } from "../../components/generationImage";
 import { useToolHandoff } from "../../components/toolHandoff";
 import ToolBookingAction from "../../components/ToolBookingAction";
 import CreatorCreditBalance from "../../components/CreatorCreditBalance";
@@ -17,7 +18,7 @@ const JOB_KEY = "dby.pattern-extractor.job-id";
 const ATTEMPT_KEY = "dby.pattern-extractor.pending-attempt";
 const CLEARED_KEY = "dby.pattern-extractor.cleared-job-id";
 const TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
-const MAX_BYTES = 12 * 1024 * 1024;
+const MAX_BYTES = 20 * 1024 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ACTIVE = new Set(["starting", "in_queue", "processing"]);
 const CHECKER = {
@@ -101,7 +102,7 @@ async function croppedFile(file, crop, nativeSize = false) {
     context.drawImage(bitmap, sx, sy, sw, sh, 0, 0, width, height);
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
     if (!blob) throw new Error("Cannot export the selected area.");
-    if (!nativeSize && blob.size > MAX_BYTES) throw new Error("Selected crop exceeds 12 MB; select a smaller area.");
+    if (!nativeSize && blob.size > MAX_BYTES) throw new Error("Selected crop exceeds 20 MB; select a smaller area.");
     return new File([blob], "fabric-pattern-crop.png", {type: "image/png"});
   } finally {
     bitmap.close?.();
@@ -261,10 +262,12 @@ export default function CreatorPatternExtractor() {
     }
   }, [job?.id, job?.status, image, cleared, loadingImage, loadResult]);
 
-  function acceptFile(candidate) {
+
+  const acceptFile = useGenerationSelection(acceptPrepared,setError,true);
+  function acceptPrepared(candidate) {
     if (!candidate || busy || restoring || (job && job.status !== "pending")) return;
     if (!TYPES.has(candidate.type)) {setError("Choose JPG, PNG or WebP."); return;}
-    if (!candidate.size || candidate.size > MAX_BYTES) {setError("Image must be at most 12 MB."); return;}
+    if (!candidate.size || candidate.size > MAX_BYTES) {setError("Image must be at most 20 MB."); return;}
     setFile(candidate); setCrop(null); setDraftCrop(null); setError(""); setNotice("");
   }
 
@@ -439,7 +442,7 @@ export default function CreatorPatternExtractor() {
       <div className="mx-auto grid max-w-7xl gap-6 px-5 pt-7 sm:px-8 lg:grid-cols-[350px_minmax(0,1fr)] lg:px-10">
         <section className="h-fit rounded-md border border-line bg-surface p-4">
           <h2 className="flex items-center gap-2 font-serif text-xl"><ImagePlus size={18} className="text-action"/> Source Fabric</h2>
-          <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" aria-label="Upload fabric photo" onChange={(e) => acceptFile(e.target.files?.[0])}/>
+          <input ref={inputRef} type="file" accept="image/*,.heic,.heif,.tif,.tiff,.avif,.bmp" className="sr-only" aria-label="Upload fabric photo" onChange={(e) => acceptFile(e.target.files?.[0])}/>
           <div className={`mt-4 overflow-hidden rounded-md border-2 border-dashed ${draggingFile ? "border-line bg-subtle" : "border-line bg-canvas dark:bg-subtle"}`}
             onDragOver={(e) => {e.preventDefault(); setDraggingFile(true);}}
             onDragLeave={(e) => {e.preventDefault(); setDraggingFile(false);}}
@@ -457,7 +460,7 @@ export default function CreatorPatternExtractor() {
               <div className="flex min-h-[230px] flex-col items-center justify-center gap-2 px-5 text-center">
                 <UploadCloud size={32} className="text-action"/>
                 <p className="text-sm font-semibold">Drop your fabric image here</p>
-                <p className="text-xs text-muted">JPG, PNG or WebP · Maximum 12 MB</p>
+                <p className="text-xs text-muted">Image · Maximum 20 MB</p>
               </div>
             )}
           </div>

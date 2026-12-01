@@ -1,7 +1,6 @@
 "use strict";
 
 const express = require("express");
-const multer = require("multer");
 const sharp = require("sharp");
 const cloud = require("cloudinary").v2;
 const { rateLimit } = require("express-rate-limit");
@@ -16,9 +15,8 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const router = express.Router();
 router.use(protect, authorize("creator"), requireVerifiedEmail);
 router.use((_req, res, next) => { res.set("Cache-Control", "private, no-store"); next(); });
-const upload = multer({ storage: multer.memoryStorage(), limits: {
-  files: 1, fields: 1, parts: 3, fileSize: 8 * 1024 * 1024, fieldSize: 64,
-} }).single("image");
+const { generationUpload } = require("../middlewares/generationUpload");
+const upload = generationUpload({files:1,fields:1,parts:3,fieldSize:64},"single","image");
 
 function present(row) {
   const job = { id: row.id, status: row.status, created_at: row.created_at };
@@ -55,7 +53,7 @@ async function reserve(owner, key) {
 }
 
 router.post("/jobs", rateLimit({ windowMs: 60000, limit: 8, keyGenerator: req => req.user.id }),
-  (req,res,next) => upload(req,res,err => err ? res.status(400).json({ message: "Upload one image up to 8 MB." }) : next()),
+  (req,res,next) => upload(req,res,err => err ? res.status(400).json({ message: "Upload one image up to 20 MB." }) : next()),
   async (req,res) => {
     const key = req.body?.request_key;
     if (!uuid.test(key) || !req.file) return res.status(400).json({ message: "Choose an image and supply a request key." });

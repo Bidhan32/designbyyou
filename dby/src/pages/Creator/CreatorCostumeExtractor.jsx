@@ -1,3 +1,4 @@
+import { useGenerationSelection } from "../../components/generationImage";
 import { useToolHandoff } from "../../components/toolHandoff";
 import ToolBookingAction from "../../components/ToolBookingAction";
 import CreatorCreditBalance from "../../components/CreatorCreditBalance";
@@ -60,7 +61,7 @@ const SESSION_ATTEMPT_KEY = "dby.costume-extractor.pending-attempt-v2";
 
 const SESSION_CLEARED_JOB_KEY = "dby.costume-extractor.cleared-images-job-id";
 
-const MAX_FILE_BYTES = 12 * 1024 * 1024;
+const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
@@ -780,7 +781,7 @@ export default function CreatorCostumeExtractor() {
      Handle Upload
      ------------------------------------------------------- */
 
-  const handleFile = (candidate) => {
+  const acceptPrepared = (candidate) => {
     if (!candidate || busy || restoring || unresolvedJobId) {
       return;
     }
@@ -798,7 +799,7 @@ export default function CreatorCostumeExtractor() {
     }
 
     if (candidate.size < 1 || candidate.size > MAX_FILE_BYTES) {
-      setError("Image must be 12 MB or smaller.");
+      setError("Image must be 20 MB or smaller.");
 
       return;
     }
@@ -809,6 +810,8 @@ export default function CreatorCostumeExtractor() {
 
     setNotice("");
   };
+  const handleFile = useGenerationSelection(acceptPrepared,setError);
+
 
   /* -------------------------------------------------------
      Flexible View Selection
@@ -1238,7 +1241,7 @@ export default function CreatorCostumeExtractor() {
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/jpeg,image/png,image/webp"
+            accept="image/*,.heic,.heif,.tif,.tiff,.avif,.bmp"
             className="sr-only"
             aria-label="Select a costume image"
             onChange={(event) => handleFile(event.target.files?.[0])}
@@ -1289,7 +1292,7 @@ export default function CreatorCostumeExtractor() {
                 </p>
 
                 <p className="text-xs text-muted">
-                  JPG, PNG or WebP · Up to 12 MB
+                  Image · Up to 20 MB
                 </p>
               </div>
             )}

@@ -1,3 +1,4 @@
+import { useGenerationSelection } from "../../components/generationImage";
 import { backgroundRemovalPricing } from "../../components/backgroundRemovalPricing";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -62,8 +63,8 @@ export default function FittingPhotos({ onChange, onSaved, onBusy, embedded }) {
     for (const [index,file] of files.entries()) {
       const supported = ["image/jpeg","image/png","image/webp"].includes(file.type) ||
         (!file.type && /\.(jpe?g|png|webp)$/i.test(file.name));
-      if (!supported || !file.size || file.size > 12*1024*1024) {
-        issues.push("Photo "+(index+1) + ": choose a JPG, PNG or WebP up to 12 MB.");
+      if (!supported || !file.size || file.size > 20*1024*1024) {
+        issues.push("Photo "+(index+1) + ": choose a JPG, PNG or WebP up to 20 MB.");
       } else if (added.length >= room) {
         issues.push("Photo "+(index+1) + ": remove the current selection first.");
       } else {
@@ -73,14 +74,19 @@ export default function FittingPhotos({ onChange, onSaved, onBusy, embedded }) {
     setQueue(prev => [...prev,...added]);
     setFormError(issues.join(" ")); setProgress(""); setDone(0);
   }
+  const selectModel = useGenerationSelection(file=>file && ingest([file]),setFormError);
+  function selectFiles(files){
+    if(files.length>1){setFormError("Choose just one model photo.");return;}
+    if(files.length)selectModel(files[0]);
+  }
   function choose(event) {
     const files = Array.from(event.target.files);
     event.target.value = "";
-    ingest(files);
+    selectFiles(files);
   }
   function drop(event) {
     event.preventDefault(); setDragging(false);
-    ingest(Array.from(event.dataTransfer.files));
+    selectFiles(Array.from(event.dataTransfer.files));
   }
   async function save() {
     if (!queue.length || saving.current) return;
@@ -163,8 +169,8 @@ export default function FittingPhotos({ onChange, onSaved, onBusy, embedded }) {
             onDragOver={e=>{e.preventDefault(); if(!full)setDragging(true);}} onDragLeave={()=>setDragging(false)} onDrop={drop}>
             <ImagePlus size={28} aria-hidden="true"/>
             <strong>{full?"Model photo selected":dragging?"Drop to add":"Choose or drop one model photo"}</strong>
-            <small>JPG, PNG or WebP, up to 12 MB each</small>
-            <input type="file" disabled={full} accept="image/png,image/jpeg,image/webp" aria-label="Choose one model photo" onChange={choose}/></label>
+            <small>Image up to 20 MB</small>
+            <input type="file" disabled={full} accept="image/*,.heic,.heif,.tif,.tiff,.avif,.bmp" aria-label="Choose one model photo" onChange={choose}/></label>
           {busy && <div className="ps-progress" aria-hidden="true"><i style={{width:Math.max(8,done/Math.max(queue.length+done,1)*100)+"%"}}/></div>}
           <button type="button" disabled={!queue.length || busy} className="studio-submit ps-save" onClick={save}>
             {busy ? "Saving…" : failed.length ? "Retry "+queue.length+(queue.length===1?" photo":" photos") : queue.length ? `Save ${queue.length} ${queue.length===1?"photo":"photos"}` : "Save photo"}

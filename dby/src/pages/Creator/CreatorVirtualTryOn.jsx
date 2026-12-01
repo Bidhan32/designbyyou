@@ -1,3 +1,4 @@
+import { useGenerationSelection } from "../../components/generationImage";
 import { useToolHandoff } from "../../components/toolHandoff";
 import ToolBookingAction from "../../components/ToolBookingAction";
 import CreatorCreditBalance from "../../components/CreatorCreditBalance";
@@ -55,7 +56,7 @@ function UploadField({ id, label, help, file, preview, disabled, onChange, input
           <div className="px-5 py-9 text-muted">
             <ImagePlus className="mx-auto mb-3 text-action" size={32} />
             <p className="text-sm font-semibold">Choose an image</p>
-            <p className="mt-2 text-xs">JPG, PNG or WebP · max 12 MB</p>
+            <p className="mt-2 text-xs">Image · max 20 MB</p>
           </div>
         )}
       </label>
@@ -63,7 +64,7 @@ function UploadField({ id, label, help, file, preview, disabled, onChange, input
         ref={inputRef}
         id={id}
         type="file"
-        accept="image/jpeg,image/png,image/webp"
+        accept="image/*,.heic,.heif,.tif,.tiff,.avif,.bmp"
         className="sr-only"
         disabled={disabled}
         onChange={(event) => onChange(event.target.files?.[0] || null)}
@@ -168,10 +169,10 @@ export default function CreatorVirtualTryOn({ initialGarment = null, embedded = 
     return () => { live = false; clearTimeout(timer); };
   }, [activeJobId, refreshHistory]);
 
-  const updateFile = (kind, selected) => {
+  const acceptPrepared = (selected, kind) => {
     if (!selected) return;
-    if (!["image/jpeg", "image/png", "image/webp"].includes(selected.type) || selected.size < 1 || selected.size > 12 * 1024 * 1024) {
-      setError("Choose a JPG, PNG or WebP image no larger than 12 MB.");
+    if (!["image/jpeg", "image/png", "image/webp"].includes(selected.type) || selected.size < 1 || selected.size > 20 * 1024 * 1024) {
+      setError("Choose a JPG, PNG or WebP image no larger than 20 MB.");
       return;
     }
     kind === "person" ? setPerson(selected) : setGarment(selected);
@@ -280,6 +281,8 @@ export default function CreatorVirtualTryOn({ initialGarment = null, embedded = 
     }
   };
 
+  const prepareSelection = useGenerationSelection(acceptPrepared,setError);
+  const updateFile = (kind,file) => prepareSelection(file,kind);
   useToolHandoff(file => updateFile("garment", file));
 
   return (

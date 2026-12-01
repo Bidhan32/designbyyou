@@ -8,7 +8,6 @@ const {createPatternJob, startPatternJob, getPatternJob, getPatternResult} =
 
 const router = express.Router();
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 function fail(res, status, code, message) {
   return res.status(status).json({status: "error", code, message});
@@ -31,23 +30,9 @@ function validId(req, res, next) {
 function requireMultipart(req, res, next) {
   return req.is("multipart/form-data") ? next() : fail(res, 415, "MULTIPART_REQUIRED", "Multipart image upload required.");
 }
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: {fileSize: 12 * 1024 * 1024, files: 1, fields: 2, parts: 3, fieldSize: 1024, fieldNameSize: 100},
-  fileFilter(_req, file, callback) {
-    if (!TYPES.has(String(file.mimetype || "").toLowerCase())) {
-      const error = new Error("Use JPG, PNG or WebP.");
-      error.code = "INVALID_IMAGE_TYPE";
-      return callback(error);
-    }
-    if (String(file.originalname || "").length > 255 || String(file.originalname || "").includes("\0")) {
-      const error = new Error("Invalid filename.");
-      error.code = "INVALID_FILENAME";
-      return callback(error);
-    }
-    callback(null, true);
-  },
-}).single("image");
+const { generationUpload } = require("../middlewares/generationUpload");
+const upload = generationUpload({files:1,fields:2,parts:3,fieldNameSize:100,fieldSize:1024}, "single", "image");
+
 function uploadImage(req, res, next) {
   upload(req, res, (error) => {
     if (req.aborted || res.destroyed) return;
@@ -55,7 +40,7 @@ function uploadImage(req, res, next) {
     if (error instanceof multer.MulterError) {
       const tooLarge = error.code === "LIMIT_FILE_SIZE";
       return fail(res, tooLarge ? 413 : 400, tooLarge ? "IMAGE_TOO_LARGE" : "INVALID_IMAGE_UPLOAD",
-        tooLarge ? "Image must be at most 12 MB." : "Upload exactly one image using the image field.");
+        tooLarge ? "Image must be at most 20 MB." : "Upload exactly one image using the image field.");
     }
     if (["INVALID_IMAGE_TYPE", "INVALID_FILENAME"].includes(error.code)) {
       return fail(res, 400, error.code, error.message);

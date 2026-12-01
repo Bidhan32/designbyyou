@@ -50,7 +50,7 @@
  * 3. Verified email required.
  * 4. Uploaded images stored temporarily in memory.
  * 5. JPEG, PNG and WebP only.
- * 6. Maximum upload size: 12 MB.
+ * 6. Maximum upload size: 20 MB.
  * 7. Exactly one uploaded image per generation request.
  * 8. Controller verifies ownership of every job.
  * 9. PostgreSQL prevents duplicate view submissions.
@@ -98,13 +98,7 @@ const router = express.Router();
  * =========================================================
  */
 
-const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
 
-const ALLOWED_IMAGE_MIME_TYPES = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-]);
 
 const ALLOWED_VIEWS = new Set([
   "front",
@@ -152,100 +146,8 @@ function sendRouteError(
  * =========================================================
  */
 
-const costumeImageStorage = multer.memoryStorage();
-
-/*
- * =========================================================
- * Image MIME Validation
- * =========================================================
- *
- * This performs initial MIME validation.
- *
- * The controller additionally verifies that the actual
- * decoded image format matches the declared MIME type.
- *
- * =========================================================
- */
-
-function costumeImageFileFilter(
-  req,
-  file,
-  callback
-) {
-  const mimeType = String(
-    file?.mimetype || ""
-  )
-    .trim()
-    .toLowerCase();
-
-  if (
-    !ALLOWED_IMAGE_MIME_TYPES.has(mimeType)
-  ) {
-    const error = new Error(
-      "Only JPG, PNG and WebP costume images are supported."
-    );
-
-    error.code = "INVALID_COSTUME_IMAGE_TYPE";
-
-    return callback(error);
-  }
-
-  const fileName = String(
-    file?.originalname || ""
-  );
-
-  if (
-    fileName.length > 255 ||
-    fileName.includes("\0")
-  ) {
-    const error = new Error(
-      "The uploaded image filename is invalid."
-    );
-
-    error.code = "INVALID_COSTUME_FILENAME";
-
-    return callback(error);
-  }
-
-  return callback(null, true);
-}
-
-/*
- * =========================================================
- * Multer Upload Configuration
- * =========================================================
- *
- * Exactly one multipart file field named "image".
- *
- * No additional text form fields are required.
- *
- * =========================================================
- */
-
-const costumeImageUpload = multer({
-  storage: costumeImageStorage,
-
-  limits: {
-    fileSize: MAX_IMAGE_BYTES,
-    files: 1,
-    fields: 3,
-    parts: 4,
-    fieldNameSize: 100,
-    fieldSize: 1024,
-  },
-
-  fileFilter: costumeImageFileFilter,
-});
-
-/*
- * =========================================================
- * Upload Middleware
- * =========================================================
- *
- * Handles common Multer errors safely.
- *
- * =========================================================
- */
+const { generationUpload } = require("../middlewares/generationUpload");
+const costumeImageUpload = generationUpload({files:1,fields:3,parts:4,fieldNameSize:100,fieldSize:1024}, "single", "image");
 
 function uploadCostumeImage(
   req,
@@ -272,7 +174,7 @@ function uploadCostumeImage(
             res,
             413,
             "COSTUME_IMAGE_TOO_LARGE",
-            "Costume image must be 12 MB or smaller."
+            "Costume image must be 20 MB or smaller."
           );
         }
 

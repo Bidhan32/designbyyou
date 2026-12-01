@@ -1,3 +1,4 @@
+import { useGenerationSelection } from "../../components/generationImage";
 import { useToolHandoff } from "../../components/toolHandoff";
 import ToolBookingAction from "../../components/ToolBookingAction";
 import CreatorCreditBalance from "../../components/CreatorCreditBalance";
@@ -47,11 +48,11 @@ function UploadBox({ id, label, help, file, preview, disabled, inputRef, onChang
           <div className="px-5 py-8 text-center text-muted">
             <ImagePlus size={30} className="mx-auto mb-3 text-action" />
             <p className="text-sm font-semibold">Choose an image</p>
-            <p className="mt-2 text-xs">JPG, PNG, WebP · up to 8 MB</p>
+            <p className="mt-2 text-xs">Image · up to 20 MB</p>
           </div>
         )}
       </label>
-      <input id={id} ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp"
+      <input id={id} ref={inputRef} type="file" accept="image/*,.heic,.heif,.tif,.tiff,.avif,.bmp"
         className="sr-only" disabled={disabled}
         onChange={(event) => onChange(event.target.files?.[0] || null)} />
       <div className="mt-2 flex items-start justify-between gap-2 text-xs text-muted">
@@ -171,15 +172,15 @@ export default function CreatorMultiViewGenerator() {
     return () => { alive = false; clearTimeout(timer); };
   }, [activeJobId, refreshHistory]);
 
-  const updateFile = (kind, selected) => {
+  const acceptPrepared = (selected, kind) => {
     if (busy) return;
     if (!selected && kind === "context") {
       setContext(null); requestKey.current = null; setError(""); return;
     }
     if (!selected) return;
     if (!["image/jpeg", "image/png", "image/webp"].includes(selected.type) ||
-        selected.size < 32 || selected.size > 8 * 1024 * 1024) {
-      setError("Choose a JPG, PNG or WebP image no larger than 8 MB.");
+        selected.size < 32 || selected.size > 20 * 1024 * 1024) {
+      setError("Choose a JPG, PNG or WebP image no larger than 20 MB.");
       return;
     }
     if (kind === "source") setSource(selected);
@@ -286,6 +287,8 @@ export default function CreatorMultiViewGenerator() {
     finally { setDeletingId(null); }
   };
 
+  const prepareSelection = useGenerationSelection(acceptPrepared,setError);
+  const updateFile = (kind,file) => prepareSelection(file,kind);
   useToolHandoff(file => updateFile("source", file));
 
   return (

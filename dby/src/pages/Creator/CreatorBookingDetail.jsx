@@ -1,3 +1,4 @@
+import { useGenerationSelection } from "../../components/generationImage";
 import ToolBookingAction from "../../components/ToolBookingAction";
 import CreatorCreditBalance from "../../components/CreatorCreditBalance";
 import BookingNextStep from "../../components/BookingNextStep";
@@ -940,6 +941,7 @@ export default function CreatorBookingDetail() {
     setTryOnOpen(true);
   };
 
+  const chooseTryOn = useGenerationSelection(setTryOnFile,setTryOnError);
   const handleTryOnFileChange = (event) => {
     const file = event.target.files?.[0] || null;
 
@@ -948,34 +950,12 @@ export default function CreatorBookingDetail() {
     setTryOnError("");
 
     if (!file) {
-      setTryOnFile(null);
+      chooseTryOn(null);
 
       return;
     }
 
-    const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
-
-    if (!allowedTypes.has(file.type)) {
-      event.target.value = "";
-
-      setTryOnFile(null);
-
-      setTryOnError("Please choose a JPEG, PNG, or WEBP photo.");
-
-      return;
-    }
-
-    if (file.size > 12 * 1024 * 1024) {
-      event.target.value = "";
-
-      setTryOnFile(null);
-
-      setTryOnError("Your photo must be 12 MB or smaller.");
-
-      return;
-    }
-
-    setTryOnFile(file);
+    chooseTryOn(file);
   };
 
   const handleGenerateTryOn = async () => {
@@ -2319,7 +2299,7 @@ export default function CreatorBookingDetail() {
                   <label className="mt-4 block cursor-pointer rounded-md border border-dashed border-line bg-subtle p-4 text-center transition hover:bg-canvas dark:hover:bg-subtle">
                     <input
                       type="file"
-                      accept="image/jpeg,image/png,image/webp"
+                      accept="image/*,.heic,.heif,.tif,.tiff,.avif,.bmp"
                       onChange={handleTryOnFileChange}
                       disabled={tryOnLoading}
                       className="sr-only"
@@ -2334,7 +2314,7 @@ export default function CreatorBookingDetail() {
                     </p>
 
                     <p className="mt-1 text-xs leading-5 text-muted">
-                      JPEG, PNG or WEBP · maximum 12 MB
+                      Image · maximum 20 MB
                     </p>
                   </label>
 

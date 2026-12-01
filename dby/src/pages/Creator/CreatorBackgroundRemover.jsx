@@ -1,3 +1,4 @@
+import { useGenerationSelection } from "../../components/generationImage";
 import { backgroundRemovalPricing } from "../../components/backgroundRemovalPricing";
 import { useToolHandoff } from "../../components/toolHandoff";
 import ToolBookingAction from "../../components/ToolBookingAction";
@@ -35,7 +36,7 @@ import {
 import API from "../../api/axios";
 
 const ENDPOINT = "/creator-tools/background-remove";
-const MAX_FILE_BYTES = 12 * 1024 * 1024;
+const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const ACCEPTED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const ACCEPT_ATTRIBUTE = "image/jpeg,image/png,image/webp";
 const REQUEST_TIMEOUT_MS = 110000;
@@ -91,7 +92,7 @@ function friendlyError(error) {
   const message = error?.response?.data?.message;
   if (status === 401) return "Your session has expired. Please sign in again.";
   if (status === 403) return "This tool requires a verified Creator account.";
-  if (status === 413) return "Your image exceeds the 12 MB upload limit.";
+  if (status === 413) return "Your image exceeds the 20 MB upload limit.";
   if (status === 429)
     return message || "Too many requests. Please wait before retrying.";
   if (status === 504)
@@ -152,7 +153,7 @@ export default function CreatorBackgroundRemover() {
     setUsage(null);
   }, []);
 
-  const chooseFile = useCallback(
+  const acceptPrepared = useCallback(
     (nextFile) => {
       if (processingRef.current || !nextFile) return;
       setError("");
@@ -161,7 +162,7 @@ export default function CreatorBackgroundRemover() {
         return;
       }
       if (nextFile.size === 0 || nextFile.size > MAX_FILE_BYTES) {
-        setError("Choose a non-empty image of 12 MB or less.");
+        setError("Choose a non-empty image of 20 MB or less.");
         return;
       }
       if (originalUrlRef.current) URL.revokeObjectURL(originalUrlRef.current);
@@ -175,6 +176,8 @@ export default function CreatorBackgroundRemover() {
     [clearOutput],
   );
 
+
+  const chooseFile = useGenerationSelection(acceptPrepared,setError);
   const resetAll = useCallback(() => {
     if (processingRef.current) return;
     if (originalUrlRef.current) URL.revokeObjectURL(originalUrlRef.current);
@@ -365,7 +368,7 @@ export default function CreatorBackgroundRemover() {
               Browse images
             </button>
             <p className="mt-4 text-[11px] text-muted">
-              JPG, PNG, WebP · Up to 12 MB
+              Image · Up to 20 MB
             </p>
           </div>
 

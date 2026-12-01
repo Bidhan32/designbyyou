@@ -76,7 +76,7 @@ WEBP
 
 Maximum:
 
-12 MB
+20 MB
 
 Only one file may be uploaded.
 
@@ -123,13 +123,7 @@ const router = express.Router();
 Configuration
 =========================================================*/
 
-const MAX_PERSON_IMAGE_BYTES = 12 * 1024 * 1024;
 
-const ALLOWED_PERSON_IMAGE_TYPES = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-]);
 
 /*=========================================================
 Memory Storage
@@ -144,7 +138,7 @@ The Creator's personal photo is intentionally held only
 in server memory for the duration of the request.
 */
 
-const storage = multer.memoryStorage();
+
 
 /*=========================================================
 Upload Error Helper
@@ -164,61 +158,11 @@ function createUploadError(message, code) {
 Person Image Upload
 =========================================================*/
 
-const personImageUpload = multer({
-  storage,
-
-  limits: {
-    /*
-      Maximum uploaded image size.
-      */
-    fileSize: MAX_PERSON_IMAGE_BYTES,
-
-    /*
-      Only one binary file is allowed.
-      */
-    files: 1,
-
-    /*
-      phase + category plus a small safety margin.
-      */
-    fields: 5,
-
-    /*
-      Prevent unexpectedly large multipart requests.
-      */
-    parts: 8,
-  },
-
-  fileFilter(req, file, callback) {
-    const mimeType = String(file?.mimetype || "")
-      .trim()
-      .toLowerCase();
-
-    if (!ALLOWED_PERSON_IMAGE_TYPES.has(mimeType)) {
-      return callback(
-        createUploadError(
-          "The person image must be JPEG, PNG, or WEBP.",
-          "INVALID_PERSON_IMAGE_TYPE",
-        ),
-      );
-    }
-
-    return callback(null, true);
-  },
-});
-
-/*=========================================================
-JSON Upload Error Response
-=========================================================*/
-
-/*
-Wrapping upload.single() lets us return the same JSON API
-format used throughout the backend instead of allowing a
-raw Multer error to reach the client.
-*/
+const { generationUpload } = require("../middlewares/generationUpload");
+const personImageUpload = generationUpload({files:1,fields:5,parts:8}, "single", "person_image");
 
 function uploadPersonImage(req, res, next) {
-  personImageUpload.single("person_image")(req, res, (error) => {
+  personImageUpload(req, res, (error) => {
     if (!error) {
       return next();
     }
@@ -234,7 +178,7 @@ function uploadPersonImage(req, res, next) {
 
           code: "PERSON_IMAGE_TOO_LARGE",
 
-          message: "The person image must be 12 MB or smaller.",
+          message: "The person image must be 20 MB or smaller.",
         });
       }
 

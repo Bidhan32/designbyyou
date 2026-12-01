@@ -28,7 +28,7 @@
  * 3. Verified email required
  * 4. Image stored temporarily in memory
  * 5. JPEG, PNG and WEBP only
- * 6. Maximum upload size: 12 MB
+ * 6. Maximum upload size: 20 MB
  * 7. One active generation per Creator per Node process
  * 8. Temporary per-Creator attempt rate limiting
  * 9. No permanent upload or database changes
@@ -66,9 +66,7 @@ const router = express.Router();
  * =========================================================
  */
 
-const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
 
-const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 /*
  * Temporary protection against excessive submissions.
@@ -129,85 +127,11 @@ function createUploadError(message, code) {
  * =========================================================
  */
 
-const storage = multer.memoryStorage();
-
-/*
- * =========================================================
- * Image File Filter
- *
- * MIME validation here is an initial validation layer.
- * The controller also uses Sharp to decode and validate
- * actual image content.
- * =========================================================
- */
-
-function imageFileFilter(req, file, callback) {
-  const mimeType = String(file?.mimetype || "")
-    .trim()
-    .toLowerCase();
-
-  if (!ALLOWED_IMAGE_TYPES.has(mimeType)) {
-    return callback(
-      createUploadError(
-        "Only JPG, PNG and WEBP image files are supported.",
-        "INVALID_IMAGE_TYPE",
-      ),
-    );
-  }
-
-  const originalName = String(file?.originalname || "");
-
-  if (originalName.length > 255 || originalName.includes("\0")) {
-    return callback(
-      createUploadError(
-        "The uploaded filename is invalid.",
-        "INVALID_IMAGE_FILENAME",
-      ),
-    );
-  }
-
-  return callback(null, true);
-}
-
-/*
- * =========================================================
- * Multer Configuration
- * =========================================================
- */
-
-const backgroundImageUpload = multer({
-  storage,
-
-  limits: {
-    fileSize: MAX_IMAGE_BYTES,
-
-    files: 1,
-
-    fields: 3,
-
-    parts: 4,
-
-    fieldNameSize: 100,
-
-    fieldSize: 1024,
-  },
-
-  fileFilter: imageFileFilter,
-});
-
-/*
- * =========================================================
- * Upload Middleware
- *
- * Expected field:
- * image
- *
- * Multer errors are returned as structured JSON.
- * =========================================================
- */
+const { generationUpload } = require("../middlewares/generationUpload");
+const backgroundImageUpload = generationUpload({files:1,fields:3,parts:4,fieldNameSize:100,fieldSize:1024}, "single", "image");
 
 function uploadBackgroundImage(req, res, next) {
-  backgroundImageUpload.single("image")(req, res, (error) => {
+  backgroundImageUpload(req, res, (error) => {
     if (!error) {
       if (req.aborted || res.destroyed) {
         return;
@@ -221,7 +145,7 @@ function uploadBackgroundImage(req, res, next) {
         return sendError(
           res,
           413,
-          "The image must be 12 MB or smaller.",
+          "The image must be 20 MB or smaller.",
           "IMAGE_TOO_LARGE",
         );
       }

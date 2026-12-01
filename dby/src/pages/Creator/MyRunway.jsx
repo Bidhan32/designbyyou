@@ -1,3 +1,4 @@
+import { previewableImage } from "../../components/generationImage";
 import { backgroundRemovalPricing } from "../../components/backgroundRemovalPricing";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -18,7 +19,7 @@ const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce
 function savedFitting(looks, photoId) {
   const completed = looks.filter(look => look.photo_id === photoId && look.status === "completed" && look.image_url);
   let lastWorn;
-  try { lastWorn = localStorage.getItem("runway:last-worn:" + photoId); } catch {}
+  try { lastWorn = localStorage.getItem("runway:last-worn:" + photoId); } catch { /* Browser storage is optional for fitting history. */ }
   return completed.find(look => look.id === lastWorn)
     ?? completed.sort((a, b) => Date.parse(b.completed_at) - Date.parse(a.completed_at))[0];
 }
@@ -65,14 +66,15 @@ export default function MyRunway() {
     event.target.value="";
     if(!files.length)return;
     setRackError("");
-    if(files.length>10-uploadCount || files.some(file=>file.size>8*1024*1024)){
-      setRackError(`Your rack has ${10-uploadCount} available slots. Choose images up to 8 MB each.`);
+    if(files.length>10-uploadCount || files.some(file=>file.size>20*1024*1024)){
+      setRackError(`Your rack has ${10-uploadCount} available slots. Choose images up to 20 MB each.`);
       return;
     }
     const form=new FormData();
-    files.forEach(file=>form.append("garments",file));
+
     setSavingRack(true);
     try{
+      for (const file of files) form.append("garments",await previewableImage(file));
       await API.post(root+"/garments",form,{timeout:120000});
       setProjectsOnly(false);
       setEditingRack(false);
@@ -135,7 +137,7 @@ export default function MyRunway() {
       try {
         await preview.decode();
         if(controller.signal.aborted)return;
-        try { localStorage.setItem("runway:last-worn:" + photoId,look.id); } catch {}
+        try { localStorage.setItem("runway:last-worn:" + photoId,look.id); } catch { /* Browser storage is optional for fitting history. */ }
         setResult({url,photoId,lookId:look.id});
       } catch {
         if(controller.signal.aborted)return;
@@ -293,7 +295,7 @@ export default function MyRunway() {
               <div className="rack-controls">
                 <button type="button" className="room-action rack-project-choice" aria-pressed={projectsOnly} onClick={()=>{setProjectsOnly(value=>!value);setEditingRack(false);}}>Projects &amp; Showcase</button>
                 <label className="room-action">Upload garments
-                  <input type="file" multiple accept="image/jpeg,image/png,image/webp" aria-label="Upload garments" disabled={savingRack || (loaded && uploadCount>=10)} onChange={uploadGarments}/>
+                  <input type="file" multiple accept="image/*,.heic,.heif,.tif,.tiff,.avif,.bmp" aria-label="Upload garments" disabled={savingRack || (loaded && uploadCount>=10)} onChange={uploadGarments}/>
                 </label>
                 <span className="rack-count">{savingRack?"Saving…":uploadCount+" / 10 uploads"}</span>
                 <span className="rack-meter" aria-hidden="true"><i style={{width:uploadCount*10+"%"}}/></span>

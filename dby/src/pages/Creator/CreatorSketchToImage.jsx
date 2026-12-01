@@ -1,3 +1,4 @@
+import { useGenerationSelection } from "../../components/generationImage";
 import { useToolHandoff } from "../../components/toolHandoff";
 import ToolBookingAction from "../../components/ToolBookingAction";
 import CreatorCreditBalance from "../../components/CreatorCreditBalance";
@@ -13,7 +14,7 @@ import {
 import API from "../../api/axios";
 
 const ENDPOINT = "/creators/ai/sketch-to-image";
-const MAX_FILE_BYTES = 6 * 1024 * 1024;
+const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const ACCEPTED = ["image/png", "image/jpeg", "image/webp"];
 const ACTIVE = new Set(["submitting", "processing", "saving"]);
 
@@ -137,11 +138,13 @@ export default function CreatorSketchToImage() {
     return () => { alive = false; clearTimeout(timer); };
   }, [activeJobId, refreshHistory]);
 
-  function chooseFile(file) {
+
+  const chooseFile = useGenerationSelection(acceptPrepared,setError);
+  function acceptPrepared(file) {
     setError("");
     if (!file) return;
     if (!ACCEPTED.includes(file.type) || file.size < 20 || file.size > MAX_FILE_BYTES) {
-      setError("Choose a JPG, PNG, or WebP sketch smaller than 6 MB.");
+      setError("Choose a JPG, PNG, or WebP sketch smaller than 20 MB.");
       if (fileInputRef.current) fileInputRef.current.value = "";
       setSketch(null);
       return;
@@ -254,9 +257,9 @@ export default function CreatorSketchToImage() {
             <label htmlFor="sketch-upload" className="mt-3 flex min-h-36 cursor-pointer flex-col items-center justify-center rounded-md border-2 border-dashed border-line bg-subtle px-4 py-6 text-center transition hover:bg-subtle">
               <UploadCloud size={28} className="text-action" />
               <span className="mt-2 text-sm font-semibold">{sketch ? sketch.name : "Click to choose a sketch"}</span>
-              <span className="mt-1 text-xs text-muted">JPG, PNG, WebP · up to 6 MB · minimum 128 × 128 px</span>
+              <span className="mt-1 text-xs text-muted">Image · up to 20 MB</span>
             </label>
-            <input id="sketch-upload" ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => chooseFile(event.target.files?.[0])} className="sr-only" />
+            <input id="sketch-upload" ref={fileInputRef} type="file" accept="image/*,.heic,.heif,.tif,.tiff,.avif,.bmp" onChange={(event) => chooseFile(event.target.files?.[0])} className="sr-only" />
             <div className="mt-5">
               <div>
                 <label htmlFor="sketch-fabric" className="block text-xs font-bold uppercase tracking-wider">Fabric appearance</label>

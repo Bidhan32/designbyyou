@@ -15,7 +15,8 @@
  */
 
 const express = require("express");
-const multer = require("multer");
+const { generationUpload } = require("../middlewares/generationUpload");
+
 
 const creatorController = require("../controllers/creators/creatorController");
 const textToImageController = require("../controllers/creators/textToImageController");
@@ -169,7 +170,7 @@ const galleryReady =
 
 /**
  * Expected multipart request from CreatorSketchToImage.jsx:
- *   sketch          = 1 image (JPG/PNG/WebP; <= 6 MB)
+ *   sketch          = 1 image (JPG/PNG/WebP; <= 20 MB)
  *   instruction     = text
  *   fabric          = text
  *   generation_mode = text
@@ -180,24 +181,7 @@ const galleryReady =
  * the strict file and field limits remain unchanged.
  * The controller must still validate actual image bytes.
  */
-const sketchUpload = multer({
-  storage: multer.memoryStorage(),
-  limits: {
-    fileSize: 6 * 1024 * 1024,
-    files: 1,
-    fields: 4,
-    fieldSize: 2000,
-    parts: 6, // Increased from 5
-  },
-  fileFilter: (req, file, cb) => {
-    if (!["image/jpeg", "image/png", "image/webp"].includes(file.mimetype)) {
-      const error = new Error("Only JPG, PNG, and WebP sketches are accepted.");
-      error.code = "INVALID_SKETCH_TYPE";
-      return cb(error);
-    }
-    return cb(null, true);
-  },
-}).single("sketch");
+const sketchUpload = generationUpload({files:1, fields:4, fieldSize:2000, parts:6}, "single", "sketch");
 
 function safeSketchUpload(req, res, next) {
   sketchUpload(req, res, (error) => {
@@ -217,7 +201,7 @@ function safeSketchUpload(req, res, next) {
     switch (error.code) {
       case "LIMIT_FILE_SIZE":
         statusCode = 413;
-        message = "Sketch must be 6 MB or smaller.";
+        message = "Sketch must be 20 MB or smaller.";
         break;
       case "INVALID_SKETCH_TYPE":
         message = "Only JPG, PNG, and WebP sketches are accepted.";
@@ -251,21 +235,7 @@ function safeSketchUpload(req, res, next) {
 // =========================================================
 // Creator Virtual Try-On memory uploads, kept isolated from booking uploads.
 // Two images + five fields (category, mode, garment_photo_type, request_key, consent).
-const creatorTryOnUpload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: 12 * 1024 * 1024, files: 2, fields: 5, fieldSize: 1000, parts: 8 },
-  fileFilter: (req, file, cb) => {
-    if (!["image/jpeg", "image/png", "image/webp"].includes(file.mimetype)) {
-      const err = new Error("Only JPG, PNG or WebP photos are supported.");
-      err.code = "INVALID_TRYON_IMAGE";
-      return cb(err);
-    }
-    return cb(null, true);
-  },
-}).fields([
-  { name: "person_image", maxCount: 1 },
-  { name: "garment_image", maxCount: 1 },
-]);
+const creatorTryOnUpload = generationUpload({files:2, fields:5, fieldSize:1000, parts:8}, "fields", [{name:"person_image",maxCount:1},{name:"garment_image",maxCount:1}]);
 
 function safeCreatorTryOnUpload(req, res, next) {
   creatorTryOnUpload(req, res, (err) => {
@@ -278,7 +248,7 @@ function safeCreatorTryOnUpload(req, res, next) {
       status: "error",
       code: err.code || "INVALID_TRYON_UPLOAD",
       message: err.code === "LIMIT_FILE_SIZE"
-        ? "Each photo must be 12 MB or smaller."
+        ? "Each photo must be 20 MB or smaller."
         : err.code === "INVALID_TRYON_IMAGE"
           ? "Only JPG, PNG or WebP photos are accepted."
           : "Upload one person_image and one garment_image with valid try-on settings.",
@@ -290,27 +260,7 @@ function safeCreatorTryOnUpload(req, res, next) {
 // AI Multi-View: two images (source required, context optional)
 // plus six text settings. Kept separate from all existing tools.
 // =========================================================
-const multiViewUpload = multer({
-  storage: multer.memoryStorage(),
-  limits: {
-    fileSize: 8 * 1024 * 1024,
-    files: 2,
-    fields: 6,
-    fieldSize: 1600,
-    parts: 10, // headroom avoids the exact-limit multipart rejection
-  },
-  fileFilter: (req, file, cb) => {
-    if (!["image/jpeg", "image/png", "image/webp"].includes(file.mimetype)) {
-      const error = new Error("Multi-view images must be JPG, PNG or WebP.");
-      error.code = "INVALID_MULTIVIEW_IMAGE";
-      return cb(error);
-    }
-    return cb(null, true);
-  },
-}).fields([
-  { name: "source_image", maxCount: 1 },
-  { name: "context_image", maxCount: 1 },
-]);
+const multiViewUpload = generationUpload({files:2, fields:6, fieldSize:1600, parts:10}, "fields", [{name:"source_image",maxCount:1},{name:"context_image",maxCount:1}]);
 
 function safeMultiViewUpload(req, res, next) {
   multiViewUpload(req, res, (err) => {
@@ -320,7 +270,7 @@ function safeMultiViewUpload(req, res, next) {
       field: err.field || null,
     });
     const message = err.code === "LIMIT_FILE_SIZE"
-      ? "Each image must be 8 MB or smaller."
+      ? "Each image must be 20 MB or smaller."
       : err.code === "INVALID_MULTIVIEW_IMAGE"
         ? "Only JPG, PNG and WebP images are accepted."
         : "Upload one source_image and an optional context_image with valid settings.";
@@ -336,6 +286,9 @@ function safeMultiViewUpload(req, res, next) {
 
 router.use(requireHandler("protect", protect));
 router.use(requireHandler("authorize('creator')", authorize("creator")));
+router.post("/generation-image-preview", require("express-rate-limit").rateLimit({windowMs:60000,limit:30,keyGenerator:req=>String(req.user.id)}),
+  generationUpload({files:1,fields:0,parts:2},"single","image"),
+  (req,res)=>req.file ? res.set("Cache-Control","private, no-store").type("webp").send(req.file.buffer) : res.status(400).json({message:"Choose an image."}));
 
 // =========================================================
 // Creator Studio
