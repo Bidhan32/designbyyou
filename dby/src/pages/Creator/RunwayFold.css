@@ -1,0 +1,73 @@
+/* Load after RunwayRack.css.
+   Garments rest folded over their hanger. Hover (mouse), keyboard focus, press (touch) or selecting a garment unfolds it;
+   moving away folds it back. The garment is two stacked halves: .fold-front (top, stays put) and .fold-flap (bottom, swings). */
+
+.my-runway .rack-image { --fold-at: 58%; margin-top: -10px; } /* garment drapes over the hanger bar */
+.my-runway .hanger-wood { position: relative; z-index: 1; }
+
+.my-runway .rack-image .fold-piece { position: absolute; inset: 0; pointer-events: none; }
+.my-runway .rack-image .fold-piece img {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+  filter: none !important; /* shadows live on the wrappers so they are not clipped at the fold */
+}
+.my-runway .rack-image .fold-front img { clip-path: inset(0 0 calc(100% - var(--fold-at) - 1px) 0); }
+.my-runway .rack-image .fold-flap img { clip-path: inset(calc(var(--fold-at) - 1px) 0 0 0); }
+
+/* Filters share one shape so they can animate between states */
+.my-runway .garment-rail {
+  --f-fold:  drop-shadow(0 1px 0 rgba(24, 8, 36, .38)) drop-shadow(0 7px 5px rgba(24, 8, 36, .3)) saturate(1) brightness(.97);
+  --f-rest:  drop-shadow(0 0 0 transparent) drop-shadow(0 8px 8px rgba(24, 8, 36, .18)) saturate(1) brightness(1);
+  --f-hover: drop-shadow(0 0 12px var(--glow)) drop-shadow(0 22px 14px rgba(24, 8, 36, .3)) saturate(1.12) brightness(1.04);
+  --f-sel:   drop-shadow(0 0 10px var(--glow)) drop-shadow(0 16px 12px rgba(24, 8, 36, .26)) saturate(1) brightness(1);
+  --fl-hover: drop-shadow(0 0 0 transparent) drop-shadow(0 22px 14px rgba(24, 8, 36, .3)) saturate(1.12) brightness(1.04);
+  --fl-sel:   drop-shadow(0 0 0 transparent) drop-shadow(0 16px 12px rgba(24, 8, 36, .26)) saturate(1) brightness(1);
+}
+
+/* ---- Folded (default) ---- */
+.my-runway .rack-image .fold-front { z-index: 1; filter: var(--f-fold); transition: filter .5s ease; }
+.my-runway .rack-image .fold-flap {
+  z-index: 0; filter: var(--f-rest); opacity: 0;
+  transform-origin: 50% var(--fold-at); transform: perspective(520px) rotateX(-180deg);
+  -webkit-backface-visibility: hidden; backface-visibility: hidden;
+  /* hide it once it has swung edge-on, so it never peeks through gaps in the front */
+  transition: transform .55s cubic-bezier(.5, 0, .3, 1), opacity 0s .27s, filter .5s ease;
+}
+
+/* ---- Unfolded: selected, fitting, keyboard focus, touch press, edit mode ---- */
+.my-runway .garment-rail button[aria-pressed=true] .fold-flap,
+.my-runway .garment-rail button[data-fitting=true] .fold-flap,
+.my-runway .garment-rail button:focus-visible .fold-flap,
+.my-runway .garment-rail button:active .fold-flap,
+.my-runway .garment-rail[data-editing=true] .fold-flap {
+  z-index: 2; opacity: 1; transform: perspective(520px) rotateX(0deg);
+  transition: transform .85s cubic-bezier(.3, 1.45, .5, 1), opacity 0s, filter .5s ease; /* slight spring on the drop */
+}
+.my-runway .garment-rail button[aria-pressed=true] .fold-piece,
+.my-runway .garment-rail button[data-fitting=true] .fold-piece,
+.my-runway .garment-rail button:focus-visible .fold-piece,
+.my-runway .garment-rail button:active .fold-piece,
+.my-runway .garment-rail[data-editing=true] .fold-piece { filter: var(--f-rest); }
+.my-runway .garment-rail button[aria-pressed=true] .fold-piece,
+.my-runway .garment-rail button:focus-visible .fold-piece { filter: var(--f-sel); }
+.my-runway .garment-rail button[aria-pressed=true] .fold-flap,
+.my-runway .garment-rail button:focus-visible .fold-flap { filter: var(--fl-sel); }
+
+/* ---- Unfold on mouse hover ---- */
+@media (hover: hover) and (pointer: fine) {
+  .my-runway .garment-rail button:enabled:hover .fold-flap {
+    z-index: 2; opacity: 1; transform: perspective(520px) rotateX(0deg);
+    transition: transform .85s cubic-bezier(.3, 1.45, .5, 1), opacity 0s, filter .5s ease;
+  }
+  .my-runway .garment-rail button:enabled:hover .fold-piece { filter: var(--f-hover); }
+  .my-runway .garment-rail button:enabled:hover .fold-flap { filter: var(--fl-hover); }
+}
+
+/* Optional: want the selected garment to fold back too (desktop)? Uncomment.
+@media (hover: hover) and (pointer: fine) {
+  .my-runway .garment-rail button[aria-pressed=true]:not(:hover):not(:focus-visible):not([data-fitting=true]) .fold-flap { opacity: 0; transform: perspective(520px) rotateX(-180deg); }
+}
+*/
+
+@media (prefers-reduced-motion: reduce) {
+  .my-runway .rack-image .fold-flap, .my-runway .rack-image .fold-front { transition: none; }
+}

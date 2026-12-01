@@ -8,6 +8,7 @@ import FittingPhotos from "./FittingPhotos";
 import PrivateImage from "./PrivateImage";
 import "./MyRunway.css";
 import "./RunwayRack.css";
+import "./RunwayFold.css";
 
 const root = "/creators/runway";
 const featuredTools = [
@@ -311,7 +312,7 @@ export default function MyRunway() {
                   onClick={e=>{ if(editingRack){removeGarment(l.id);return;} selectLook(l.id); centerItem(e.currentTarget); }}>
                   <span className="rack-hanger" aria-hidden="true">
                     <span className="hanger-hook"/><span className="hanger-wood"/>
-                    <span className="rack-image"><PrivateImage path={root+"/garments/"+l.id} alt=""/></span>
+                    <span className="rack-image"><PrivateImage path={root+"/garments/"+l.id} alt="" fold/></span>
                   </span>
                   {editingRack && <span className="rack-name">{l.from_project?"My Projects":"Remove"}</span>}
                 </button>)}</div>
