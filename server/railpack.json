@@ -1,5 +1,5 @@
 {
   "deploy": {
-    "aptPackages": ["libheif-examples"]
+    "aptPackages": ["libatomic1", "libheif-examples"]
   }
 }
