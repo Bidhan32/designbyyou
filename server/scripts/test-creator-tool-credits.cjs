@@ -85,4 +85,16 @@ test("creator tools share one balance and settle each delivered image once", asy
   await assert.rejects(remove(true),{httpStatus:402});
   assert.equal(await available(),0);
   assert.equal(calls,1);
+
+  await db.query(`UPDATE free_ai_credit_months
+    SET tester_bonus=tester_bonus+2000, allowance=allowance+2000
+    WHERE user_id=$1 AND month_start=date_trunc('month',now() AT TIME ZONE 'UTC')::date`, [owner]);
+  assert.equal(await available(),2000);
+  const fundedSketch = await job(sketchTable);
+  assert.equal(await available(),1990);
+  await state(sketchTable,fundedSketch,"failed");
+  assert.equal(await available(),2000);
+  const deliveredSketch = await job(sketchTable);
+  await state(sketchTable,deliveredSketch,"completed");
+  assert.equal(await available(),1990);
 });

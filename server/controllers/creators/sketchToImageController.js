@@ -132,8 +132,9 @@ exports.start = async (req, res) => {
     await client.query("COMMIT"); txOpen = false;
   } catch (err) {
     if (txOpen && client) await client.query("ROLLBACK").catch(() => {});
+    if (err.code === "DB402") return fail(res, 402, "INSUFFICIENT_AI_CREDITS",
+      "This sketch needs 10 AI credits. Your available AI balance is below 10. No credits were deducted.");
     console.error("[SketchToImage] DB submission failed:", err.code || err.message);
-    if (err.code === "DB402") return fail(res, 402, "INSUFFICIENT_AI_CREDITS", err.message);
     return fail(res, 500, "GENERATION_START_FAILED", "Could not prepare Sketch to Image job.");
   } finally { client?.release(); }
 

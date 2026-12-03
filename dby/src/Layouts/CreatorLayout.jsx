@@ -903,7 +903,7 @@ export default function CreatorLayout() {
                 className="text-xs font-semibold tracking-normal xl:text-xs xl:tracking-normal"
               >
                 {rewardPoints}
-                <span className="hidden 2xl:inline"> Points</span>
+                  <span> pts</span>
               </span>
             </Link>
 
@@ -1218,7 +1218,7 @@ export default function CreatorLayout() {
               <span
                 className="text-xs font-semibold tracking-normal"
               >
-                {rewardPoints}
+                  {rewardPoints} pts
               </span>
             </Link>
 

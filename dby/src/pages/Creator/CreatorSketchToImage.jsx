@@ -100,7 +100,7 @@ export default function CreatorSketchToImage() {
       if (!mounted) return;
       const rows = Array.isArray(response.data?.data) ? response.data.data : [];
       setHistory(rows);
-      setJob(rows.find(isActive) || rows[0] || null);
+      setJob(rows.find(isActive) || (rows[0]?.status === "completed" ? rows[0] : null));
     }).catch((err) => {
       if (mounted) setHistoryError(errorText(err, "Could not load generation history."));
     }).finally(() => { if (mounted) setHistoryLoading(false); });
