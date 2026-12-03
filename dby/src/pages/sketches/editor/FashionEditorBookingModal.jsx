@@ -4,6 +4,8 @@
  * Requires Phase 5.1A backend & booking_design_snapshots migration.
  * Uses Stripe.js from https://js.stripe.com/v3/ (no npm dependency).
  */
+import BookingReferenceInput from "../../../components/BookingReferenceInput";
+import { attachBookingImage } from "../../../components/bookingReference";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { bookingRewardEstimate } from "../../Creator/bookingRewards";
 import DesignerAccess from "../../Creator/DesignerAccess";
@@ -69,6 +71,7 @@ export default function FashionEditorBookingModal({
   const [loadingDesigners, setLoadingDesigners] = useState(false);
   const [designerId, setDesignerId] = useState("");
   const [brief, setBrief] = useState("");
+  const [referenceFile, setReferenceFile] = useState(null);
   const [price, setPrice] = useState("");
   const [deadline, setDeadline] = useState("");
   const [scheduledAt, setScheduledAt] = useState("");
@@ -115,6 +118,7 @@ export default function FashionEditorBookingModal({
       setPaymentSummary(null);
       setDesignerId("");
       setBrief("");
+      setReferenceFile(null);
       setPrice("");
       setDeadline("");
       setScheduledAt("");
@@ -231,6 +235,7 @@ export default function FashionEditorBookingModal({
           editor_project_id: editorProjectId,
           editor_project_version: version,
           brief_text: brief.trim(),
+          tool_reference: await attachBookingImage(null, referenceFile),
           agreed_price: Number(dollars.toFixed(2)),
           deadline: deadlineIso,
           ...(scheduledIso ? { scheduled_at: scheduledIso } : {}),
@@ -256,7 +261,7 @@ export default function FashionEditorBookingModal({
     } finally {
       setBusy(false);
     }
-  }, [busy, designerId, designers, brief, price, deadline, scheduledAt, onSaveProject, onComplete, previewDataUrl]);
+  }, [busy, designerId, designers, brief, referenceFile, price, deadline, scheduledAt, onSaveProject, onComplete, previewDataUrl]);
 
   const confirmPayment = useCallback(async () => {
     if (busy || !stripeRef.current || !elementsRef.current || !booking?.id || !paymentReady) return;
@@ -340,6 +345,7 @@ export default function FashionEditorBookingModal({
               <div>
                 <label htmlFor="booking-brief" className={LABEL}>What should the designer do? *</label>
                 <textarea id="booking-brief" required minLength={20} maxLength={20000} rows={4} value={brief} onChange={(event) => setBrief(event.target.value)} disabled={busy || !!preparedRequestRef.current} className={INPUT} placeholder="Describe required changes, fabric, fit, dimensions, references, and deliverables…" />
+                <BookingReferenceInput file={referenceFile} onChange={setReferenceFile} disabled={busy || !!preparedRequestRef.current} />
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div><label htmlFor="booking-price" className={LABEL}>Agreed designer price (USD) *</label><input id="booking-price" required type="number" min="0.5" step="0.01" value={price} onChange={(event) => setPrice(event.target.value)} disabled={busy || !!preparedRequestRef.current} className={INPUT} placeholder="e.g. 100.00" /></div>

@@ -4,23 +4,7 @@ import { useNavigate } from "react-router-dom";
 import API from "../api/axios";
 import { useAuth } from "../context/AuthContext.helpers.js";
 
-async function preview(src) {
-  const image = new Image();
-  image.crossOrigin = "anonymous";
-  image.src = src;
-  await image.decode();
-  for (const side of [1280, 960, 640, 400, 256]) {
-    const scale = Math.min(1, side / Math.max(image.naturalWidth, image.naturalHeight));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-    canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
-    const data = canvas.toDataURL("image/webp", 0.88);
-    // Browsers without a WebP canvas encoder return PNG, including its transparency.
-    if (/^data:image\/(webp|png);base64,/.test(data) && data.length <= 380000) return data;
-  }
-  throw new Error("Preview unavailable");
-}
+import { bookingPreview } from "./bookingReference";
 
 export default function ToolBookingAction({ tool, src, views, bookingUrl, bookingId, onSaved }) {
   const { user } = useAuth();
@@ -37,7 +21,7 @@ export default function ToolBookingAction({ tool, src, views, bookingUrl, bookin
     setBusy(true);
     setMessage("");
     try {
-      const images = await Promise.all(selected.map(async view => ({ label: view.label, src: await preview(view.src) })));
+      const images = await Promise.all(selected.map(async view => ({ label: view.label, src: await bookingPreview(view.src) })));
       const reference = { tool, images };
       if (bookingId) {
         await API.put(`/p2p-bookings/${encodeURIComponent(bookingId)}/try-on-reference`, { reference });

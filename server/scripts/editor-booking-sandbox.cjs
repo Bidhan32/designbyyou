@@ -63,7 +63,8 @@ async function fixture(role) {
     assert.ok(!cleanInfo.exif && !cleanInfo.icc && !cleanInfo.xmp);
     assert.equal(await sanitizeReference({ ...reference, images: [{ label: "Result", src: "https://example.invalid/image" }] }), false);
     assert.equal(await sanitizeReference({ ...reference, images: [...reference.images, ...reference.images] }), false);
-    const body = { tool_reference: reference, client_request_id: crypto.randomUUID(), receiver_id: designer.id, booking_type: "commission", editor_project_id: String(saved.id), editor_project_version: saved.version, brief_text: "Please create a prototype from this private design.", agreed_price: 100, deadline: new Date(Date.now() + 30 * 86400000).toISOString() };
+    const uploaded = { ...reference.images[0], label: "Uploaded reference" };
+    const body = { tool_reference: { ...reference, images: [...reference.images, uploaded] }, client_request_id: crypto.randomUUID(), receiver_id: designer.id, booking_type: "commission", editor_project_id: String(saved.id), editor_project_version: saved.version, brief_text: "Please create a prototype from this private design.", agreed_price: 100, deadline: new Date(Date.now() + 30 * 86400000).toISOString() };
     expect(await api("/p2p-bookings/create", outsider.token, body), 404);
     expect(await api("/p2p-bookings/create", creator.token, { ...body, editor_project_version: saved.version + 1 }), 409);
     assert.equal(created, 0);
@@ -85,6 +86,7 @@ async function fixture(role) {
       const [savedReference] = snapshot.tool_references;
       assert.equal(savedReference.tool, reference.tool);
       assert.equal(savedReference.images[0].label, "Result");
+      assert.equal(savedReference.images[1].label, "Uploaded reference");
       const preview = await require("sharp")(Buffer.from(savedReference.images[0].src.split(",")[1], "base64")).metadata();
       assert.equal(preview.width, 8);
       assert.equal(preview.format, "webp");
@@ -109,7 +111,8 @@ async function fixture(role) {
     console.log("PASS Concurrent autosave creation, version-safe updates, private project listing and reopening");
     expect(await api("/p2p-bookings/verify-escrow", creator.token, { bookingId: booking.id }), 400);
     const pi = intents.get(booking.stripe_payment_intent_id); pi.status = "succeeded"; pi.amount_received = pi.amount;
-    assert.equal(pi.amount, 9400);
+    assert.equal(result.payment.totalCharged, 100);
+    assert.equal(pi.amount, 10000);
     expect(await api("/p2p-bookings/verify-escrow", outsider.token, { bookingId: booking.id }), 403);
     expect(await api("/p2p-bookings/verify-escrow", creator.token, { bookingId: booking.id }), 200);
     expect(await api("/p2p-bookings/verify-escrow", creator.token, { bookingId: booking.id }), 200);
@@ -155,8 +158,16 @@ async function fixture(role) {
     assert.equal(Number(wallet.pending_escrow_balance), 0);
     assert.equal(Number((await isolated.pool.query("SELECT count(*) FROM transactions WHERE reference_id=$1 AND transaction_type='escrow_release'", [booking.id])).rows[0].count), 1);
     console.log('PASS Acceptance, prototype and final revisions, ownership, stage ordering and concurrent completion credit earnings once');
+    // The creator has completed one $100 booking above. A second brings eligible spend to exactly $200.
+    await isolated.pool.query(
+      "INSERT INTO bookings(creator_id,designer_id,brief_text,agreed_price,deadline,status) VALUES($1,$2,'Earlier completed commission',100,now(),'completed')",
+      [creator.id, designer.id],
+    );
     const unpaid = expect(await api('/p2p-bookings/create', creator.token, { ...body, client_request_id: crypto.randomUUID(), editor_project_id: undefined, editor_project_version: undefined }), 201).booking;
     const resumed = expect(await api(`/p2p-bookings/${unpaid.id}/payment`, creator.token), 200);
+    assert.equal(unpaid.membership_terms.discount_percent, 1);
+    assert.equal(resumed.payment.totalCharged, 99);
+    assert.equal(intents.get(unpaid.stripe_payment_intent_id).amount, 9900);
     assert.equal(resumed.booking.id, unpaid.id);
     assert.equal(resumed.clientSecret, 'mock_secret');
     expect(await api(`/p2p-bookings/${unpaid.id}/payment`, outsider.token), 404);
@@ -168,7 +179,7 @@ async function fixture(role) {
 
     expect(await api(`/p2p-bookings/${unpaid.id}/payment`, creator.token), 409);
     assert.equal(Number((await state()).creator_reward_points), 1);
-    assert.equal((await isolated.pool.query("SELECT booking_reward_remainder FROM users WHERE id=$1",[creator.id])).rows[0].booking_reward_remainder,12000);
+    assert.equal((await isolated.pool.query("SELECT booking_reward_remainder FROM users WHERE id=$1",[creator.id])).rows[0].booking_reward_remainder,15000);
     const paid = expect(await api('/p2p-bookings/create', creator.token, { ...body, client_request_id: crypto.randomUUID(), editor_project_id: undefined, editor_project_version: undefined }), 201).booking;
     const paidIntent = intents.get(paid.stripe_payment_intent_id); paidIntent.status = 'succeeded'; paidIntent.amount_received = paidIntent.amount;
     expect(await api('/p2p-bookings/verify-escrow', creator.token, { bookingId: paid.id }), 200);
@@ -197,7 +208,7 @@ async function fixture(role) {
     await isolated.pool.query("UPDATE users SET subscription_tier='monthly', subscription_status='active',stripe_subscription_price_id='price_pro_fixture' WHERE id=$1",[creator.id]);
     const booked = expect(await api("/p2p-bookings/create", creator.token, { ...designBooking, receiver_id: otherDesigner.id }), 201).booking;
     const checkout = expect(await api(`/p2p-bookings/${booked.id}/payment`, creator.token), 200);
-    assert.equal(checkout.payment.totalCharged,84);
+    assert.equal(checkout.payment.totalCharged,98);
     assert.equal(booked.membership_terms.alterations,3);
     assert.equal(checkout.booking.designer_id, otherDesigner.id);
     assert.equal(booked.design_id, designId);

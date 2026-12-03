@@ -2088,9 +2088,9 @@ exports.createP2PBooking = async (req, res) => {
 
   const bookingId = clientRequestId;
 
-  const toolReference = body.tool_reference == null ? null : await sanitizeReference(body.tool_reference);
+  const toolReference = body.tool_reference == null ? null : await sanitizeReference(body.tool_reference, { allowUpload: true });
   if (toolReference === false) {
-    return sendError(res, 400, "The tool reference is invalid. Return to the result and attach it again.");
+    return sendError(res, 400, "The booking reference is invalid. Choose the image again.");
   }
 
   const requestContext = {

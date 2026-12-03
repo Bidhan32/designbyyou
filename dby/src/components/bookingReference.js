@@ -1,0 +1,32 @@
+export async function bookingPreview(src) {
+  const image = new Image();
+  image.crossOrigin = "anonymous";
+  image.src = src;
+  await image.decode();
+  for (const side of [1280, 960, 640, 400, 256]) {
+    const scale = Math.min(1, side / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+    const data = canvas.toDataURL("image/webp", 0.88);
+    // Browsers without a WebP canvas encoder return PNG, including its transparency.
+    if (/^data:image\/(webp|png);base64,/.test(data) && data.length <= 380000) return data;
+  }
+  throw new Error("Preview unavailable");
+}
+
+export async function attachBookingImage(existing, file) {
+  if (!file) return existing;
+  const url = URL.createObjectURL(file);
+  try {
+    const src = await bookingPreview(url);
+    return { tool: existing?.tool || "Uploaded design", images: [
+      ...(existing?.images || []), { label: "Uploaded reference", src },
+    ] };
+  } catch {
+    throw new Error("The reference image could not be prepared. Choose a JPG, PNG or WebP image.");
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}

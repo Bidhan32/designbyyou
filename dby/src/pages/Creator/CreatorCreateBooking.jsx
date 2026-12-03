@@ -44,6 +44,8 @@ IMPORTANT SECURITY / FINANCIAL RULES
 =========================================================
 */
 
+import BookingReferenceInput from "../../components/BookingReferenceInput";
+import { attachBookingImage } from "../../components/bookingReference";
 import React, {
   useCallback,
   useEffect,
@@ -709,6 +711,7 @@ export default function CreatorCreateBooking() {
   const [scheduledAt, setScheduledAt] = useState("");
 
   const [brief, setBrief] = useState("");
+  const [referenceFile, setReferenceFile] = useState(null);
 
   const [formError, setFormError] = useState("");
 
@@ -1077,7 +1080,7 @@ export default function CreatorCreateBooking() {
 
         design_id: designIdFromUrl || null,
 
-        tool_reference: toolReference,
+        tool_reference: await attachBookingImage(toolReference, referenceFile),
         brief_text: brief.trim(),
 
         agreed_price: baseAmount,
@@ -2046,6 +2049,7 @@ export default function CreatorCreateBooking() {
                       placeholder="Describe the concept, style direction, intended use, deliverables, dimensions, references, technical requirements and anything the designer should know..."
                       className="w-full resize-none rounded-md border border-line bg-canvas p-4 text-sm leading-7 outline-none transition focus:border-line focus:bg-surface focus:ring-4 focus:ring-action disabled:cursor-not-allowed disabled:opacity-50 dark:bg-subtle dark:text-ink dark:placeholder:text-muted dark:focus:bg-subtle"
                     />
+                    <BookingReferenceInput file={referenceFile} onChange={setReferenceFile} disabled={submitting || Boolean(createdBooking)} />
 
                     <div
                       className="mt-2 flex items-center justify-between gap-4"

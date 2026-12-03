@@ -15,14 +15,15 @@ const views = {
   "Fashion Editor": ["Result"],
 };
 
-async function sanitizeReference(reference) {
+async function sanitizeReference(reference, { allowUpload = false } = {}) {
   if (!reference || typeof reference.tool !== "string" || !Object.hasOwn(views, reference.tool)) return false;
   const { images } = reference;
-  if (!Array.isArray(images) || !images.length || images.length > 4) return false;
+  if (!Array.isArray(images) || !images.length || images.length > (allowUpload ? 5 : 4)) return false;
   const labels = new Set();
   const cleanImages = [];
   for (const image of images) {
-    if (!views[reference.tool].includes(image?.label) || labels.has(image.label)) return false;
+    const uploaded = allowUpload && image?.label === "Uploaded reference";
+    if ((!uploaded && !views[reference.tool].includes(image?.label)) || labels.has(image.label)) return false;
     labels.add(image.label);
     const src = image.src;
     if (typeof src !== "string" || src.length > 380000) return false;
