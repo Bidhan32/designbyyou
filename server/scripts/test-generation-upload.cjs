@@ -3,6 +3,28 @@ const assert = require("node:assert/strict");
 const sharp = require("sharp");
 const express = require("express");
 const { normalizeImage, generationUpload, MAX_IMAGE_BYTES } = require("../middlewares/generationUpload");
+const { isolatedServer } = require("./support/isolated-app.cjs");
+
+test("costume view start passes a normalized upload to the generation controller", async t => {
+  const nextHandler = (req, res, next) => next();
+  const router = isolatedServer({ overrides: {
+    "middlewares/authMiddleware.js": { protect: nextHandler, authorize: () => nextHandler, requireVerifiedEmail: nextHandler },
+    "controllers/creators/creatorCostumeExtractorController.js": {
+      createCostumeExtractionJob: nextHandler, getCostumeExtractionJob: nextHandler, getCostumeViewResult: nextHandler,
+      startCostumeViewGeneration: (req, res) => res.type(req.file.mimetype).send(req.file.buffer),
+    },
+  } }).load("routes/creatorCostumeExtractorRoutes.js");
+  const server = express().use(router).listen(0, "127.0.0.1");
+  await require("node:events").once(server, "listening");
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/jobs/${require("node:crypto").randomUUID()}/views/front/start`;
+  const png = await sharp({ create: { width: 160, height: 160, channels: 3, background: "red" } }).png().toBuffer();
+  const form = new FormData();
+  form.append("image", new Blob([png], { type: "image/png" }), "front.png");
+  const response = await fetch(url, { method: "POST", body: form });
+  assert.equal(response.status, 200);
+  assert.equal((await sharp(Buffer.from(await response.arrayBuffer())).metadata()).format, "webp");
+});
 
 test("generation accepts raster and vector inputs, uses a still frame and preserves transparency", async () => {
   const input = sharp({create:{width:160,height:140,channels:4,background:{r:15,g:30,b:45,alpha:0.5}}});

@@ -154,7 +154,7 @@ function uploadCostumeImage(
   res,
   next
 ) {
-  costumeImageUpload.single("image")(
+  costumeImageUpload(
     req,
     res,
     (error) => {
