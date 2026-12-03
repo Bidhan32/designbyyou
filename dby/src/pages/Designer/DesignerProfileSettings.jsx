@@ -424,6 +424,7 @@ const ProfileSetting = () => {
 
     bio: user?.bio || "",
 
+    starting_rate: user?.starting_rate ?? "",
     portfolio_url: user?.portfolio_url || "",
 
 
@@ -476,6 +477,7 @@ const ProfileSetting = () => {
 
       bio: user.bio || "",
 
+      starting_rate: user.starting_rate ?? "",
       portfolio_url: user.portfolio_url || "",
 
 
@@ -733,6 +735,7 @@ const ProfileSetting = () => {
       cleanText(formData.full_name) !== cleanText(user?.full_name) ||
       cleanText(formData.email) !== cleanText(user?.email) ||
       cleanText(formData.bio) !== cleanText(user?.bio) ||
+      String(formData.starting_rate) !== String(user?.starting_rate ?? "") ||
       cleanText(formData.portfolio_url) !== cleanText(user?.portfolio_url) ||
       cleanText(formData.address_line) !== cleanText(user?.address_line) ||
       cleanText(formData.city) !== cleanText(user?.city) ||
@@ -888,7 +891,7 @@ const ProfileSetting = () => {
       });
 
       if (selectedProfileImage) {
-        dataToSend.append("profile_image", selectedProfileImage);
+        dataToSend.append("profileImage", selectedProfileImage);
       }
 
       try {
@@ -1590,7 +1593,13 @@ const ProfileSetting = () => {
 
                     <div className="flex flex-col gap-2 md:col-span-2">
                       <label className="text-[10px] font-bold uppercase tracking-normal text-muted">
-                        External Portfolio Archive
+                        Starting rate in USD (optional, maximum $200)
+                        <input name="starting_rate" type="number" min="0.01" max="200" step="0.01"
+                          value={formData.starting_rate} onChange={handleChange} placeholder="By quote"
+                          className="mt-2 block w-full rounded-md border border-line bg-canvas p-4 text-sm text-ink" />
+                      </label>
+                      <label className="text-xs text-muted">
+                        External portfolio
                       </label>
 
                       <div className="relative">

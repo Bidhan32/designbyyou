@@ -1097,6 +1097,25 @@ GET
 /api/v1/creators/editor-projects
 =========================================================*/
 
+exports.deleteSavedProject = async (req, res) => {
+  const owner = getAuthenticatedCreatorId(req);
+  if (!owner || normalizeToken(req.user.role) !== "creator") return res.sendStatus(403);
+  const { projectId, assetId } = req.params;
+  try {
+    const result = projectId
+      ? await db.query("DELETE FROM editor_projects WHERE owner_id=$1 AND id=$2 AND version=$3",
+          [owner, projectId, req.query.version])
+      : await db.query("DELETE FROM designs WHERE owner_id=$1 AND id=$2 AND source_type='upload'",
+          [owner, assetId]);
+    if (!result.rowCount) return res.status(409).json({ message: "This item changed or is unavailable. Refresh your projects." });
+    return res.sendStatus(204);
+  } catch (err) {
+    if (err.code === "23503") return res.status(409).json({ message: "This design is linked to a booking or order and cannot be deleted." });
+    if (["22P02", "22003"].includes(err.code)) return res.sendStatus(400);
+    throw err;
+  }
+};
+
 exports.getMyEditorProjects = async (req, res) => {
   const creatorId = getAuthenticatedCreatorId(req);
 
@@ -1126,6 +1145,7 @@ exports.getMyEditorProjects = async (req, res) => {
           owner_id,
           title,
           schema_version,
+          COALESCE(NULLIF(project_data->>'thumbnail',''), NULLIF(project_data->>'bookingPreview',''), preview_url) AS thumbnail,
           preview_url,
           source_project_id,
           version,

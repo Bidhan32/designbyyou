@@ -93,7 +93,7 @@ test("3D handoff reserves once, stores privately, isolates owners and refunds fa
     const url = "http://127.0.0.1:" + server.address().port + "/jobs";
     const bytes = await sharp({ create: { width: 32, height: 32, channels: 3, background: "red" } }).avif().toBuffer();
     const create = (key, content = bytes) => {
-      const body = new FormData(); body.append("request_key", key); body.append("image", new Blob([content], {type:"image/avif"}), "dress.avif");
+      const body = new FormData(); body.append("credit_cost", "30"); body.append("request_key", key); body.append("image", new Blob([content], {type:"image/avif"}), "dress.avif");
       return fetch(url, {method:"POST", body});
     };
     const balance = async () => Number((await db.query("SELECT available FROM ai_image_balance($1,false)", [owner])).rows[0].available);
@@ -103,13 +103,13 @@ test("3D handoff reserves once, stores privately, isolates owners and refunds fa
     const [a,b] = await Promise.all(jobs.map(async r => { assert.ok(r.ok, await r.clone().text()); return r.json(); }));
     assert.equal(a.id, b.id);
     assert.equal(submissions, 1);
-    assert.equal(await balance(), 40);
+    assert.equal(await balance(), 20);
     assert.equal((await create(randomUUID())).status, 409);
     assert.equal((await fetch(url + "/" + a.id, {headers:{"x-owner":other}})).status, 404);
     const retry = await fetch(url + "/" + a.id);
     assert.equal(retry.status, 200);
     assert.equal((await retry.json()).status, "saving");
-    assert.equal(await balance(), 40);
+    assert.equal(await balance(), 20);
     storageOffline = false;
     await db.query("UPDATE creator_model_jobs SET next_check=now() WHERE id=$1", [a.id]);
     const completed = await (await fetch(url + "/" + a.id)).json();
@@ -125,10 +125,12 @@ test("3D handoff reserves once, stores privately, isolates owners and refunds fa
     const file = await fetch(url + "/" + a.id + "/file");
     assert.equal(file.status, 200);
     assert.equal(await file.text(), "glTF fixture");
+    assert.equal((await create(randomUUID())).status, 402);
+    await db.query("UPDATE free_ai_credit_months SET allowance=allowance+30, tester_bonus=tester_bonus+30 WHERE user_id=$1",[owner]);
     const second = await (await create(randomUUID())).json();
     failed = true;
     assert.equal((await (await fetch(url + "/" + second.id)).json()).status, "failed");
-    assert.equal(await balance(), 40);
+    assert.equal(await balance(), 50);
     failed = false;
     useDatabase = true;
     const third = await (await create(randomUUID())).json();
@@ -140,7 +142,7 @@ test("3D handoff reserves once, stores privately, isolates owners and refunds fa
     const response = await fetch(privateFile);
     assert.equal(response.status, 200);
     assert.deepEqual(Buffer.from(await response.arrayBuffer()), privateBytes);
-    assert.equal(await balance(), 30);
+    assert.equal(await balance(), 20);
   } finally {
     if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
     await require("node:fs/promises").rm(fixturePath, {force:true});

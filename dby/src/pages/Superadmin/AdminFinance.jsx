@@ -5,8 +5,8 @@ import API from "../../api/axios";
 const base = "/superadmin/finance";
 const button = "min-h-9 rounded-md border border-line px-3 text-sm hover:bg-subtle disabled:opacity-50";
 const input = "min-h-9 w-full rounded-md border border-line bg-surface px-2";
-const tabs = { banks: "Bank verification", payouts: "Payout requests", transactions: "Transactions" };
-const endpoints = { banks: "bank-accounts", payouts: "manual-payouts", transactions: "transactions" };
+const tabs = { followups: "Booking follow-ups", disputes: "Disputes", banks: "Bank verification", payouts: "Payout requests", transactions: "Transactions" };
+const endpoints = { followups: "follow-ups", disputes: "disputes", banks: "bank-accounts", payouts: "manual-payouts", transactions: "transactions" };
 
 function amount(value, currency) {
   return `${currency || ""} ${Number(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -65,7 +65,7 @@ function Review({ row, banks, onSaved }) {
       if (banks) {
         await API.patch(`${base}/bank-accounts/${row.id}/verification`, { status: action, review_version: row.review_version, ...(action === "rejected" ? { reason: note.trim() } : {}) });
       } else {
-        const payload = action === "complete" ? { transfer_reference: note.trim() }
+        const payload = action === "complete" ? { transfer_reference: note.trim(), sent_before_hold: !!row.held_booking && confirmed }
           : action === "fail" ? { reason: note.trim(), funds_sent: false } : {};
         const { data } = await API.post(`${base}/manual-payouts/${row.id}/${action}`, payload);
         if (data.idempotent) return onSaved(data.message || "This payout was already updated.");
@@ -76,14 +76,17 @@ function Review({ row, banks, onSaved }) {
       setError(err.response?.data?.message || "Unable to confirm the update. Refresh to check its status.");
     } finally { setBusy(false); }
   }
+  if (!banks && row.held_booking && pending) return <p role="alert" className="mt-3 break-words font-semibold">On hold for disputed booking {row.held_booking}. Do not send funds. If already sent, reconcile the bank reference before taking further action.</p>;
   const url = banks ? `${base}/bank-accounts/${row.id}?version=${encodeURIComponent(row.review_version)}` : `${base}/manual-payouts/${row.id}`;
   return <div className="mt-3 space-y-3 border-t border-line pt-3">
     <p className="break-all font-mono text-xs">{row.id}</p>
+    {processing && row.held_booking && <p role="alert">On hold. Do not send money. Only record a transfer already sent before the hold. Check your bank records first.</p>}
+    {!banks && !row.held_booking && (pending || processing) && <p className="font-semibold">Amount to transfer for this withdrawal {amount(row.amount,row.currency)}. Refresh and check the verified bank details before sending. Recording the transfer does not send money.</p>}
     {row.failure_reason && <p>Reason: {row.failure_reason}</p>}
     {row.provider_transaction_id && <p>Transfer reference: {row.provider_transaction_id}</p>}
     {row.bank_account_snapshot_warning && <p role="alert">{row.bank_account_snapshot_warning}</p>}
     {!action && <div className="flex flex-wrap gap-2">
-      {(banks || (processing && row.bank_account_snapshot_consistent)) && !reveal &&
+      {(banks || (processing && !row.held_booking && row.bank_account_snapshot_consistent)) && !reveal &&
         <button className={button} onClick={() => setReveal(true)}>View bank details</button>}
       {Object.entries(actions).map(([key,label]) => <button key={key} className={button} onClick={() => select(key)}>{label}</button>)}
     </div>}
@@ -95,12 +98,45 @@ function Review({ row, banks, onSaved }) {
       {(action === "complete" || action === "fail") && <label className="block">{action === "complete" ? "Bank transfer reference" : "Reason for failure"}
         <input className={input} required minLength={3} maxLength={action === "complete" ? 160 : 1000} value={note} onChange={e => setNote(e.target.value)} /></label>}
       <label className="flex items-start gap-2"><input type="checkbox" required checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
-        {action === "complete" ? "I confirmed the external bank transfer was sent." : action === "fail" ? "I confirmed no funds were sent. Restore the reserved amount to the designer’s wallet." :
+        {action === "complete" ? (row.held_booking ? "I verified this transfer was sent before the hold." : "I confirmed the external bank transfer was sent.") : action === "fail" ? "I confirmed no funds were sent. Restore the reserved amount to the designer’s wallet." :
           banks ? "I reviewed this account and confirm this decision." : "I am taking this payout for processing."}</label>
       <div className="flex gap-2"><button className={button} disabled={!confirmed || busy}>{busy ? "Saving…" : "Confirm"}</button>
         <button type="button" className={button} disabled={busy} onClick={() => select("")}>Cancel</button></div>
     </form>}
     {error && <p role="alert">{error}</p>}
+  </div>;
+}
+
+function Dispute({row,onSaved}) {
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  async function submit(e) {
+    e.preventDefault();
+    if (busy) return;
+    const coverage=e.currentTarget.elements.coverage.value.trim();
+    setBusy(true);
+    try {
+      await API.post(base+"/disputes/"+encodeURIComponent(row.id)+"/reconcile",
+        {coverage,version:row.review_version,confirmed:true});
+      onSaved();
+    } catch(err) { setError(err.response?.data?.message || "Unable to record review. Refresh before retrying."); }
+    finally { setBusy(false); }
+  }
+  return <div className="space-y-2 break-words">
+    <strong>{row.full_name} &middot; {row.status} &middot; {row.amount ? amount(row.amount/100,row.currency) : "Amount unavailable"}</strong>
+    <p>Booking {row.booking_id} &middot; {row.dispute_hold ? "Booking on hold" : "No booking hold"}</p>
+    <p>Stripe dispute {row.id} &middot; Payment {row.stripe_payment_intent_id}</p>
+    <details><summary>Last 10 recorded transfers for this designer across all bookings</summary>
+      {row.transfers?.map(t=><p key={t.provider_transaction_id}>{amount(t.amount,t.currency)} &middot; {t.provider_transaction_id}</p>) || "None recorded."}
+    </details>
+    {row.reviewed_at ? <p>Reviewed by {row.reviewer} on {new Date(row.reviewed_at).toLocaleString()}. {row.coverage}</p>
+      : row.closed && row.status==="lost" && row.amount && row.currency && <form className="space-y-2" onSubmit={submit}>
+        <label>How was the loss covered? Include a reconciliation reference. Exclude bank details.
+          <textarea required minLength={12} maxLength={1000} className={input} name="coverage"/></label>
+        <label className="block"><input type="checkbox" required/> I verified that the loss is covered. This clears only this dispute's hold and does not send money or adjust balances.</label>
+        <button className={button} disabled={busy}>Record review and clear this hold</button>
+        {error && <p role="alert">{error}</p>}
+      </form>}
   </div>;
 }
 
@@ -130,20 +166,26 @@ function Queue({ tab }) {
     <div className="flex flex-wrap items-center justify-between gap-2">
       {tab === "payouts" ? <label>Status <select className={button} value={status} onChange={e => { setStatus(e.target.value); setOffset(0); refresh(); }}>
         {["pending","processing","completed","failed","cancelled"].map(s => <option key={s}>{s}</option>)}</select></label> :
-        <h2 className="font-semibold">{tab === "banks" ? "Awaiting verification" : "Transaction history"}</h2>}
+        <h2 className="font-semibold">{tab === "banks" ? "Awaiting verification" : tabs[tab]}</h2>}
       <button className={button} onClick={refresh}>Refresh</button>
     </div>
     {message && <p role="status">{message}</p>}
     {error ? <p role="alert">{error}</p> : rows === null ? <p role="status">Loading…</p> : !rows.length ? <p>No records on this page.</p> :
       <ul className="divide-y divide-line rounded-md border border-line bg-surface">{rows.map(row =>
-        <li className="p-3" key={row.id}>{tab === "transactions" ? <>
+        <li className="p-3" key={row.id}>{tab === "followups" ? <div className="space-y-1 break-words">
+          <strong>{row.status==="funded" ? "Designer response overdue" : row.status.startsWith("review") ? "Creator review overdue" : "Delivery overdue"}</strong>
+          <p>{row.creator} &middot; {row.designer} &middot; {row.status.replaceAll("_"," ")}</p>
+          <p>Booking {row.id} &middot; Due {new Date(row.due).toLocaleString()}</p>
+          {row.dispute_hold && <Link className="underline" to="?tab=disputes">Payment on hold. Review dispute</Link>}
+          <p>Contact {row.contact}</p>
+        </div> : tab === "disputes" ? <Dispute row={row} onSaved={()=>{setMessage("Review recorded. Other holds remain in effect."); refresh();}}/> : tab === "transactions" ? <>
           <p className="font-medium">{row.transaction_type} · {amount(row.gross_amount,row.currency)}</p>
           <p className="break-all font-mono text-xs text-muted">{new Date(row.created_at).toLocaleString()} · {row.id}</p>
         </> : <>
           <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0">
             <p className="font-semibold">{row.full_name}</p><p className="break-all text-muted">{row.email}</p>
             {tab === "banks" ? <p>{row.account_holder_name} · {row.bank_name} · {row.country_code} · {row.currency} · ending {row.iban_last4 || row.account_number_last4 || "unavailable"}</p> :
-              <p>{amount(row.amount,row.currency)} · {row.destination_summary} · {row.status}</p>}
+              <p>{row.held_booking && ["pending","processing"].includes(row.status) && <strong>Payment on hold. </strong>}{amount(row.amount,row.currency)} · {row.destination_summary} · {row.status}</p>}
           </div><button className={button} aria-expanded={open === row.id} onClick={() => setOpen(open === row.id ? null : row.id)}>{open === row.id ? "Close" : "Review"}</button></div>
           {open === row.id && <Review row={row} banks={tab === "banks"} onSaved={msg => { setMessage(msg); refresh(); }} />}
         </>}</li>)}</ul>}

@@ -16,7 +16,7 @@ const router = express.Router();
 router.use(protect, authorize("creator"), requireVerifiedEmail);
 router.use((_req, res, next) => { res.set("Cache-Control", "private, no-store"); next(); });
 const { generationUpload } = require("../middlewares/generationUpload");
-const upload = generationUpload({files:1,fields:1,parts:3,fieldSize:64},"single","image");
+const upload = generationUpload({files:1,fields:2,parts:4,fieldSize:64},"single","image");
 
 function present(row) {
   const job = { id: row.id, status: row.status, created_at: row.created_at };
@@ -65,6 +65,7 @@ router.post("/jobs", rateLimit({ windowMs: 60000, limit: 8, keyGenerator: req =>
       if (!["jpeg","png","webp","heif","avif"].includes(metadata.format)) throw new Error();
       png = await image.rotate().resize(1280,1280,{ fit: "inside", withoutEnlargement: true }).png().toBuffer();
     } catch { return res.status(400).json({ message: "Use a JPG, JPEG, PNG, WebP or AVIF image under 32 megapixels." }); }
+    if (req.body.credit_cost !== "30") return res.status(409).json({ message: "Refresh to confirm the new price of 30 credits per model." });
     await expire(req.user.id);
     const { row, fresh } = await reserve(req.user.id, key);
     if (!fresh) return res.json(present(row));

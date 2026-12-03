@@ -24,6 +24,9 @@ Registration Page
 =========================================================*/
 const Register = () => {
   const navigate = useNavigate();
+  const [initialStyle] = useState(() =>
+    (new URLSearchParams(window.location.search).get("style") || "").slice(0, 120)
+  );
   const previewUrlRef = useRef(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -37,7 +40,7 @@ const Register = () => {
     role: "creator",
     /* Creator fields */
     company_name: "",
-    preferred_category: "",
+    preferred_category: initialStyle,
     /* Designer fields */
     portfolio_url: "",
     bio: "",
@@ -338,7 +341,7 @@ const Register = () => {
       <AuthField id="register-email" label="Email address" name="email" type="email" value={formData.email} onChange={handleChange} autoComplete="email" inputMode="email" placeholder="you@example.com" required disabled={loading} />
       <AuthField id="register-password" label="Password" name="password" type="password" value={formData.password} onChange={handleChange} autoComplete="new-password" hint="Use at least 8 characters. Longer passwords with uncommon words are easier to remember." required disabled={loading} />
       <AuthField id="register-confirm" label="Confirm password" name="confirm_password" type="password" value={formData.confirm_password} onChange={handleChange} autoComplete="new-password" required disabled={loading} />
-      <details className="auth-details"><summary>Profile details (optional)</summary><div className="auth-stack">
+      <details className="auth-details" open={Boolean(initialStyle)}><summary>Profile details (optional)</summary><div className="auth-stack">
         <p className="auth-help">You can add these now or complete your profile later.</p>
         <AuthField id="register-photo" label="Profile photo" type="file" name="profileImage" accept=".jpg,.jpeg,.png,image/jpeg,image/png" onChange={handleProfileImage} disabled={loading} hint="JPG or PNG, up to 5 MB." />
         {imagePreview && <img src={imagePreview} className="auth-preview" alt="Selected profile photo" />}

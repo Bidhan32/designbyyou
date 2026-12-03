@@ -823,6 +823,8 @@ function DesignerBookings() {
                             </div>
                             <p className="mt-2 font-mono text-lg font-semibold text-action">
                               {formatCurrency(booking.agreed_price)}
+                              {booking.earnings && <span className="block font-sans text-sm">{booking.earnings.final ? "Credited" : "Estimated earnings"} {formatCurrency(booking.earnings.amount)}</span>}
+                              {booking.dispute_hold && <span className="block text-sm">Payment on hold</span>}
                             </p>
                           </div>
 

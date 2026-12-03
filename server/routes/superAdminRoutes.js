@@ -88,6 +88,9 @@ router.get("/finance/bank-accounts/:bankAccountId", adminMfa.requireFresh, super
 // All administrative writes and individual bank-detail reads need recent proof.
 router.use((req, res, next) => ["GET", "HEAD"].includes(req.method) ? next() : adminMfa.requireFresh(req,res,next));
 router.use("/finance/manual-payouts/:payoutId", adminMfa.requireFresh);
+router.get("/finance/disputes", adminMfa.requireFresh, superCtrl.listBookingDisputes);
+router.get("/finance/follow-ups", adminMfa.requireFresh, superCtrl.listBookingFollowUps);
+router.post("/finance/disputes/:id/reconcile", superCtrl.reconcileBookingDispute);
 
 /* ============================================================
    1. DASHBOARD

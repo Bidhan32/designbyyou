@@ -4,17 +4,16 @@ const db = require('../config/db'); // Your database pool configuration
 
 router.get('/designers', async (req, res) => {
     try {
-        // We perform an INNER JOIN to merge core identities with professional details
         const queryText = `
             SELECT 
                 u.id,
                 u.full_name,
                 u.profile_image_url,
-                dp.bio,
+                dp.starting_rate, dp.bio,
                 dp.avg_rating
             FROM users u
-            INNER JOIN designer_profiles dp ON u.id = dp.user_id
-            WHERE u.role = $1 AND u.approval_status = $2
+            LEFT JOIN designer_profiles dp ON u.id = dp.user_id
+            WHERE u.role = $1 AND u.approval_status = $2 AND u.is_email_verified
         `;
 
         // Filter for users who are 'designer' and are explicitly 'approved'
@@ -27,9 +26,9 @@ router.get('/designers', async (req, res) => {
             // Fallback to full_name + " Studio" since studio_name isn't a native schema column
             studio_name: designer.full_name ? `${designer.full_name} Studio` : "Independent Studio",
             // Fallback placeholder values to ensure the UI items map without errors
-            specialty: "Visual Designer", 
-            bio: designer.bio || "Custom streaming packages and premium digital production assets.",
-            starting_price: "75.00" // Hardcoded template value since pricing isn't in your designer_profiles layout
+            specialty: "Fashion designer",
+            bio: designer.bio || "",
+            starting_price: designer.starting_rate
         }));
         
         return res.status(200).json({
@@ -57,15 +56,14 @@ router.get('/designers/:id', async (req, res) => {
             SELECT 
                 u.id,
                 u.full_name,
-                u.email,
                 u.profile_image_url,
-                dp.bio,
+                dp.starting_rate, dp.bio,
                 dp.portfolio_url,
                 dp.avg_rating,
                 dp.total_completed_bookings
             FROM users u
-            INNER JOIN designer_profiles dp ON u.id = dp.user_id
-            WHERE u.id = $1 AND u.role = $2
+            LEFT JOIN designer_profiles dp ON u.id = dp.user_id
+            WHERE u.id = $1 AND u.role = $2 AND u.approval_status='approved' AND u.is_email_verified
         `;
 
         const result = await db.query(queryText, [designerId, 'designer']);
@@ -81,16 +79,21 @@ router.get('/designers/:id', async (req, res) => {
         const designer = result.rows[0];
 
         // Format the database properties to match what your React component is looking for
+        const { rows: designs } = await db.query(
+            "SELECT slug, title, watermarked_preview_url FROM designs WHERE owner_id=$1 AND is_public AND is_published ORDER BY created_at DESC LIMIT 48",
+            [designerId]
+        );
         const formattedStudio = {
+            designs,
             id: designer.id,
             studio_name: designer.full_name ? `${designer.full_name} Studio` : "Independent Studio",
-            specialty: "Visual Designer",
-            bio: designer.bio || "Custom streaming packages and premium digital production assets.",
+            specialty: "Fashion designer",
+            bio: designer.bio || "",
             portfolio_url: designer.portfolio_url || "",
             profile_image_url: designer.profile_image_url,
             avg_rating: designer.avg_rating || "0.0",
             total_bookings: designer.total_completed_bookings || 0,
-            starting_price: "75.00"
+            starting_price: designer.starting_rate
         };
 
         return res.status(200).json({

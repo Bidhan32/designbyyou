@@ -8,6 +8,7 @@ const stripe = process.env.STRIPE_SECRET_KEY
   ? new Stripe(process.env.STRIPE_SECRET_KEY)
   : null;
 
+const { designerTerms } = require("../services/designerAccess");
 const { bookingTerms } = require("../services/bookingMembership");
 const DEFAULT_BOOKING_TIMEZONE = "Asia/Kathmandu";
 
@@ -714,13 +715,15 @@ function buildPaymentSummary(booking, paymentIntent) {
 
   const totalCents = Number.isInteger(Number(metadata.total_charge_cents))
     ? Number(metadata.total_charge_cents)
-    : serviceCents(booking) + connectionFeeCents;
+    : serviceCents(booking) + connectionFeeCents + (booking.membership_terms?.access_cents ?? 0);
 
   return {
     currency: paymentIntent?.currency || "usd",
 
     baseAmount: centsToMoney(baseCents),
     discount: centsToMoney(booking.membership_terms?.discount_cents ?? 0),
+    accessFee: centsToMoney(booking.membership_terms?.access_cents ?? 0),
+    designerLevel: booking.membership_terms?.designer_level,
 
     connectionFee: centsToMoney(connectionFeeCents),
 
@@ -1192,7 +1195,7 @@ async function processRefundStateInternal(refundObject, client) {
     };
   }
 
-  if (booking.membership_terms ? refundCents !== serviceCents(booking) + booking.membership_terms.fee_cents : refundCents < moneyToCents(booking.agreed_price)) {
+  if (booking.membership_terms ? refundCents !== serviceCents(booking) + booking.membership_terms.fee_cents + (booking.membership_terms.access_cents ?? 0) : refundCents < moneyToCents(booking.agreed_price)) {
     return {
       success: false,
       reason: "The refund is lower than the booking's base amount.",
@@ -1856,6 +1859,17 @@ Only Designers currently eligible for NEW bookings appear.
 =========================================================
 */
 
+exports.getDesignerAccess = async (req,res) => {
+  const id = getAuthenticatedUserId(req);
+  if (!isUuid(req.params.id)) return res.sendStatus(404);
+  const { rows:[creator] } = await db.query("SELECT * FROM users WHERE id=$1 AND role='creator'",[id]);
+  if (!creator) return res.sendStatus(403);
+  const plan = await bookingTerms(db,creator,isActiveSubscription(creator),0);
+  const terms = await designerTerms(db,id,req.params.id,plan,0);
+  if (!terms) return res.sendStatus(404);
+  return res.set("Cache-Control","private, no-store").json(terms);
+};
+
 exports.getAvailableDesigners = async (req, res) => {
   const creatorId = getAuthenticatedUserId(req);
 
@@ -1881,7 +1895,7 @@ exports.getAvailableDesigners = async (req, res) => {
               u.profile_image_url,
               u.approval_status,
 
-              dp.tier,
+              dp.tier, dp.bio, dp.avg_rating, dp.starting_rate,
               dp.total_completed_bookings
 
             FROM users u
@@ -2302,9 +2316,12 @@ exports.createP2PBooking = async (req, res) => {
 
     const creatorSubscribed = isActiveSubscription(creator);
 
-    const terms = await bookingTerms(db, creator, creatorSubscribed, price.cents);
+    const plan = await bookingTerms(db, creator, creatorSubscribed, price.cents);
+    const terms = await designerTerms(db,creatorId,receiverId,plan,price.cents);
+    if (!terms) return sendError(res,409,"Designer unavailable.");
+    if (terms.unlock_pending) return sendError(res,409,"Finish or cancel your pending unlock booking before paying another access fee.");
     const connectionFeeCents = terms.fee_cents;
-    const totalChargeCents = price.cents - terms.discount_cents + connectionFeeCents;
+    const totalChargeCents = price.cents - terms.discount_cents + connectionFeeCents + terms.access_cents;
 
     /*
       Create Stripe PaymentIntent only AFTER initial
@@ -2338,6 +2355,7 @@ exports.createP2PBooking = async (req, res) => {
           discount_cents: String(terms.discount_cents),
 
           connection_fee_cents: String(connectionFeeCents),
+          access_cents: String(terms.access_cents),
 
           total_charge_cents: String(totalChargeCents),
 
@@ -2591,6 +2609,14 @@ exports.createP2PBooking = async (req, res) => {
           );
         }
 
+        await client.query("SELECT pg_advisory_xact_lock(hashtext('designer-access'),hashtext($1))",[creatorId]);
+        const latest = await designerTerms(client,creatorId,receiverId,plan,price.cents);
+        if (!latest || latest.unlock_pending || latest.access_cents !== terms.access_cents ||
+            latest.discount_cents !== terms.discount_cents || latest.access_rank !== terms.access_rank) {
+          await rollbackQuietly(client);
+          await cancelPaymentIntentQuietly(paymentIntent.id);
+          return sendError(res,409,"Your booking terms changed. Review your bookings before trying again.");
+        }
         const bookingResult = await client.query(
           `
                 INSERT INTO bookings (
@@ -2710,6 +2736,8 @@ exports.createP2PBooking = async (req, res) => {
 
             baseAmount: price.amount,
             discount: centsToMoney(terms.discount_cents),
+            accessFee: centsToMoney(terms.access_cents),
+            designerLevel: terms.designer_level,
 
             connectionFee: centsToMoney(connectionFeeCents),
 
@@ -2885,7 +2913,9 @@ exports.processEscrowLockInternal = async (paymentIntentObject, client) => {
       Number(metadata.discount_cents) !== booking.membership_terms.discount_cents)) {
     return { success: false, reason: "Payment terms differ from the booking quote." };
   }
-  const expectedTotalCents = serviceCents(booking) + connectionFeeCents;
+  const accessCents = booking.membership_terms?.access_cents ?? 0;
+  if (Number(metadata.access_cents ?? 0) !== accessCents) return { success:false, reason:"Designer access amount mismatch." };
+  const expectedTotalCents = serviceCents(booking) + connectionFeeCents + accessCents;
 
   if (metadataBaseCents !== baseCents) {
     return {
@@ -3006,7 +3036,7 @@ exports.processEscrowLockInternal = async (paymentIntentObject, client) => {
       booking.designer_id,
       bookingId,
       centsToMoney(receivedCents),
-      centsToMoney(connectionFeeCents),
+      centsToMoney(connectionFeeCents + accessCents),
       centsToMoney(serviceCents(booking)),
       paymentIntentId,
       String(paymentIntentObject.currency || "usd").toLowerCase(),
@@ -3023,6 +3053,7 @@ exports.processEscrowLockInternal = async (paymentIntentObject, client) => {
 
       connectionFee: centsToMoney(connectionFeeCents),
 
+      accessFee: centsToMoney(accessCents),
       totalCharged: centsToMoney(receivedCents),
 
       currency: "usd",
@@ -3216,6 +3247,9 @@ exports.getUnifiedPeerPipeline = async (req, res) => {
       `
             SELECT
               b.*,
+              booking_follow_up(b) AS follow_up_at,
+              (SELECT total_completed_bookings FROM designer_profiles WHERE user_id=b.designer_id) AS designer_completed,
+              (SELECT net_amount FROM transactions WHERE reference_id=b.id AND transaction_type='escrow_release' LIMIT 1) AS credited,
               CASE WHEN b.membership_terms IS NOT NULL THEN greatest(0,
                 (b.membership_terms->>'alterations')::int -
                 (SELECT count(*)::int FROM project_revisions r WHERE r.booking_id=b.id))
@@ -3269,7 +3303,16 @@ exports.getUnifiedPeerPipeline = async (req, res) => {
     return res.status(200).json({
       status: "success",
 
-      data: pipeline.rows,
+      data: pipeline.rows.map(({designer_completed,credited,designer_share_percent,...row}) => {
+        if (row.designer_id !== userId || row.status === "cancelled") return row;
+        if (row.status === "completed") return {...row, earnings: credited == null ? null :
+          {amount:credited, percent:designer_share_percent, final:true}};
+        if (designer_completed == null) return row;
+        const level = getDesignerTierForCompletedBookings(Number(designer_completed)+1);
+        const percent = getDesignerCommissionPolicy(level).commissionPercent;
+        return {...row, earnings:{percent,level,final:false,
+          amount:centsToMoney(Math.round(moneyToCents(row.agreed_price)*percent/100))}};
+      }),
     });
   } catch (error) {
     console.error("Unable to load the P2P pipeline:", error);
@@ -4247,6 +4290,11 @@ exports.releaseP2PPayout = async (req, res) => {
       );
     }
 
+    if (booking.dispute_hold) {
+      await rollbackQuietly(client);
+      return sendError(res,409,"Payment dispute under review. Earnings cannot be released.");
+    }
+
     /*
     A completed booking may have been completed before the
     reward feature existed.
@@ -4349,7 +4397,7 @@ exports.releaseP2PPayout = async (req, res) => {
     -> Designer receives $15
     -> Platform retains $85
     */
-    const designerCommissionCents = Math.round(grossCents * commissionRate);
+    const designerCommissionCents = Math.round(grossCents * commissionPercent / 100);
 
     const platformRetainedCents = serviceCents(booking) - designerCommissionCents;
 
@@ -4428,12 +4476,12 @@ exports.releaseP2PPayout = async (req, res) => {
             escrow_locked =
               false,
 
-            updated_at =
-              NOW()
+            designer_share_percent = $3,
+            updated_at = NOW()
 
           WHERE id = $2
         `,
-      [BOOKING_STATUS.COMPLETED, bookingId],
+      [BOOKING_STATUS.COMPLETED, bookingId, commissionPercent],
     );
 
     /*

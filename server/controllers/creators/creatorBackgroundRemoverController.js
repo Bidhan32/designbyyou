@@ -387,7 +387,7 @@ async function removeCreatorImageBackground(req, res, next) {
     const preparedImage = await preprocessImage(req.file);
 
     const result = await generateTemporaryImage(creatorId, "background_remover", req.body?.request_key,
-      () => removeBackground(preparedImage.dataUri), req.body?.confirm_five_credits === "true");
+      () => removeBackground(preparedImage.dataUri), req.body?.confirm_ten_credits === "true");
 
     const usage = incrementUsage(creatorId);
 

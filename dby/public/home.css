@@ -12,15 +12,34 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .header, footer { display: flex; align-items: center; gap: 24px; padding-block: 12px; }
 .header { border-bottom: 1px solid var(--ui-line); }
 .brand { font-weight: 750; font-size: 30px; line-height: 1; letter-spacing: -2px; text-decoration: none; }
-.brand-caption { margin-left: 12px; font: 11px var(--ui-mono); letter-spacing: .04em; }
+.brand-caption { display: block; margin-top: 6px; font: 11px system-ui, sans-serif; letter-spacing: .01em; }
+.header nav { margin-left: auto; }
 .header nav, .header-actions, .actions, footer > div { display: flex; align-items: center; gap: 16px; }
 .header-actions, footer > div { margin-left: auto; }
 .header nav a, .signin { text-decoration: none; font-size: 13px; }
 .header nav a:hover, .signin:hover { text-decoration: underline; }
-.hero { display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.15fr); gap: clamp(24px, 5vw, 72px); align-items: center; padding-block: 32px; }
+.hero { display: grid; grid-template-columns: 43% 57%; align-items: center; padding-block: clamp(32px, 5vw, 72px); }
+.film { position: relative; overflow: hidden; border-radius: 10px; background: #332e28; }
+.film video { display: block; width: 100%; aspect-ratio: 16/9; }
+.film button { position: absolute; bottom: 12px; right: 12px; background: #171714cc; color: white; border: 1px solid #ffffff68; padding: 10px 16px; font-size: 13px; border-radius: 24px; }
+.hero .button { padding: 13px 20px; font-size: 15px; }
+.hero .lead { width: 92%; line-height: 1.65; }
+.styles { border-top: 1px solid var(--ui-line); padding-block: 32px; }
+.styles > p { text-transform: uppercase; letter-spacing: .14em; font-size: 11px; color: var(--ui-muted); margin-bottom: 7px; }
+.style-grid { display: grid; grid-template-columns: repeat(8,minmax(0,1fr)); gap: 14px; margin-top: 22px; }
+.style-grid a { text-decoration: none; font-size: 13px; font-weight: 550; }
+.style-grid img { display: block; width: 100%; aspect-ratio: 3/4; object-fit: cover; border-radius: 6px; margin-bottom: 8px; transition: transform .25s; }
+.style-grid a:is(:hover,:focus-visible) img { transform: translateY(-4px); }
+.style-grid a:is(:hover,:focus-visible) { text-decoration: underline; }
+.demo { max-width: 640px; padding-block: 24px 48px; }
+.problems { padding-block: clamp(32px, 5vw, 56px); border-top: 1px solid var(--ui-line); }
+.problem-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 6%; margin-top: 28px; }
+.problem-grid article { border-inline-start: 2px solid var(--ui-action); padding-inline-start: 18px; }
+.problem-grid h3 { font: italic clamp(21px, 2vw, 26px)/1.25 Georgia, serif; letter-spacing: -.025em; text-wrap: balance; }
+.problem-grid p { margin-top: 8px; max-width: 55ch; color: var(--ui-muted); }
 h1, h2, h3, p { margin: 0; }
-h1 { font-size: clamp(48px, 6.6vw, 88px); line-height: 1.02; letter-spacing: -.06em; font-weight: 600; }
-h1 em { font-family: Georgia, serif; font-weight: 400; letter-spacing: -.065em; }
+h1 { font-size: min(4vw, 48px); line-height: 1.08; letter-spacing: -.055em; font-weight: 550; }
+h1 em { font: italic 1.55em/1.12 Georgia, serif; letter-spacing: -.06em; color: var(--ui-action); }
 h2 { font-weight: 600; font-size: clamp(24px, 3vw, 36px); letter-spacing: -.045em; line-height: 1.15; }
 h3 { font-size: 17px; }
 .lead, .tool p, .journey-list p, .questions p, footer p { color: var(--ui-muted); }
@@ -84,9 +103,17 @@ h3 { font-size: 17px; }
 .questions details[open] summary span { transform: rotate(45deg); }
 footer { border-top: 1px solid var(--ui-line); font-size: 12px; }
 .sr-only, .skip:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (max-width: 920px) {
+  .style-grid { grid-template-columns: repeat(4,minmax(0,1fr)); }
+}
 @media (max-width: 700px) {
-  .header nav, .brand-caption { display: none; }
-  .hero, .tool-grid, .journey-grid, .faq-section { grid-template-columns: 1fr; }
+  .header nav { display: none; }
+  .header { gap: 6px; }
+  h1 { font-size: min(9vw, 48px); }
+  .hero .lead { width: 100%; }
+  .style-grid { display: flex; overflow-x: auto; scroll-snap-type: x proximity; padding: 6px 4px 14px; }
+  .style-grid a { flex: 0 0 132px; scroll-snap-align: center; }
+  .hero, .tool-grid, .problem-grid, .journey-grid, .faq-section { grid-template-columns: 1fr; }
   .tool { grid-template-columns: minmax(95px, 32%) 1fr; }
   .hero { gap: 20px; padding-block: 20px; }
   .header-actions, footer { gap: 10px; }

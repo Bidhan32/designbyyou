@@ -176,7 +176,7 @@ export default function FittingPhotos({ onChange, onSaved, onBusy, embedded }) {
             {busy ? "Saving…" : failed.length ? "Retry "+queue.length+(queue.length===1?" photo":" photos") : queue.length ? `Save ${queue.length} ${queue.length===1?"photo":"photos"}` : "Save photo"}
           </button>
         </fieldset>}
-        <p className="studio-note">Photo uploads are free. Your first 10 new runway fittings each week are free, then each additional fitting costs 5 AI credits. Removing a photo also removes its runway lineup, but generated images stay in your private try-on history.</p>
+        <p className="studio-note">Photo uploads are free. Each new fitting costs 10 AI credits. Removing a photo also removes its runway lineup, but generated images stay in your private try-on history.</p>
         {formError && <p role="alert">{formError}</p>}
         {failed.map(q=><p role="alert" key={q.id}>Photo {savedCount+queue.indexOf(q)+1}: {q.error}</p>)}
         {progress && <p role="status">{progress}</p>}

@@ -24,18 +24,65 @@
 <body>
 <a class="skip" href="#main">Skip to main content</a>
 <header class="header wrap">
-  <a class="brand" href="/" aria-label="DesignByYou home">dby<span class="brand-dot">.</span><span class="brand-caption">DESIGN BY YOU</span></a>
-  <nav aria-label="Main navigation"><a href="#studio">The studio</a><a href="#tools">The toolkit</a><a href="#journey">How it works</a></nav>
+  <a class="brand" href="/" aria-label="DesignByYou home">dby<span class="brand-dot">.</span><span class="brand-caption">Introducing Design By You</span></a>
+  <nav aria-label="Main navigation"><a href="#styles">Styles</a><a href="#tools">Design tools</a><a href="#journey">How it works</a></nav>
   <div class="header-actions"><button id="theme-toggle" class="theme-toggle" type="button" aria-label="Switch to dark theme" hidden>Dark mode</button><a class="signin" href="/login">Sign in</a></div>
 </header>
 <main id="main">
   <section class="hero wrap" aria-labelledby="hero-title">
     <div class="hero-copy">
-      <h1 id="hero-title">Sketch it.<br>See it <em>in 3D.</em></h1>
-      <p class="lead">Create your own clothing in DesignByYou (DBY). Choose a garment template, add colour and artwork, then turn your design in 3D to see it from every angle.</p>
-      <div class="actions"><a class="button primary" href="/register">Create an account</a><a class="text-link" href="#studio">Try the jacket demo</a></div>
-
+      <h1 id="hero-title">You don’t just wear it.<br><em>You create it.</em></h1>
+      <p class="lead">Turn your ideas into a sketch, convert it into an image and see it from every angle in 3D. Try it on virtually. Book and co-create with our exclusive designers.</p>
+      <div class="actions"><a class="button primary" href="/register">Start designing ↗</a><a class="text-link" href="#studio">Try the jacket demo</a></div>
     </div>
+    <div class="film">
+      <video id="studio-film" src="/images/home/studio.mp4?v=2" poster="/images/home/studio.webp?v=2" muted playsinline loop controls preload="none" aria-label="A woman sketches an emerald gown, previews it in 3D, tries it on virtually and browses designers"></video>
+      <button id="film-toggle" type="button" aria-controls="studio-film" hidden>Play film</button>
+    </div>
+  </section>
+  <section id="styles" class="styles wrap" aria-labelledby="styles-title">
+    <p>From concept to culture</p>
+    <h2 id="styles-title">Choose your style</h2>
+    <div class="style-grid">
+      <a href="/register?style=Streetwear"><img src="/images/home/streetwear.webp" alt="" loading="lazy" decoding="async">Streetwear</a>
+      <a href="/register?style=Avant-Garde"><img src="/images/home/avant-garde.webp" alt="" loading="lazy" decoding="async">Avant-Garde</a>
+      <a href="/register?style=Minimalism"><img src="/images/home/minimalism.webp" alt="" loading="lazy" decoding="async">Minimalism</a>
+      <a href="/register?style=High-Fashion"><img src="/images/home/high-fashion.webp" alt="" loading="lazy" decoding="async">High fashion</a>
+      <a href="/register?style=Techwear"><img src="/images/home/techwear.webp" alt="" loading="lazy" decoding="async">Techwear</a>
+      <a href="/register?style=Sportswear"><img src="/images/home/sportswear.webp" alt="" loading="lazy" decoding="async">Sportswear</a>
+      <a href="/register?style=Formalwear"><img src="/images/home/formalwear.webp" alt="" loading="lazy" decoding="async">Formalwear</a>
+      <a href="/register?style=Accessories"><img src="/images/home/accessories.webp" alt="" loading="lazy" decoding="async">Accessories</a>
+    </div>
+  </section>
+  <section class="tools-section wrap" id="tools" aria-labelledby="tools-title">
+    <div class="section-heading"><h2 id="tools-title">Design tools</h2></div>
+    <div class="tool-grid">
+      <article class="tool tool-large"><div class="tool-image"><img src="/images/creator-tools/fashion-editor.webp" alt="Fashion design editor concept" width="800" height="600" loading="lazy" decoding="async"></div><div class="tool-copy"><h3>Fashion Editor</h3><p>Place artwork on a template and check its placement from every angle.</p><a href="/register">Explore the Fashion Editor</a></div></article>
+      <article class="tool"><div class="tool-image"><img src="/images/creator-tools/sketch-to-image.webp" alt="Sketch-to-image fashion concept illustration" width="600" height="600" loading="lazy" decoding="async"></div><div class="tool-copy"><h3>Sketch to image</h3><p>Turn a line drawing into a garment concept to explore its shape and details.</p><a href="/register">Discover creative tools</a></div></article>
+    </div>
+  </section>
+  <section class="problems wrap" id="problems" aria-labelledby="problems-title">
+    <h2 id="problems-title">Problems we solve</h2>
+    <div class="problem-grid">
+      <article>
+        <h3>I can picture the outfit, but I can’t draw it.</h3>
+        <p>Describe the cut, fabric and colour in Text to Image, or use Sketch to Image to turn a rough outline into a visual reference.</p>
+      </article>
+      <article>
+        <h3>A front view only tells me so much.</h3>
+        <p>Rotate a 3D garment in the Fashion Editor to check where a print ends at the side seam and how the design looks from the back.</p>
+      </article>
+      <article>
+        <h3>I’m unsure how a style will look on me.</h3>
+        <p>Add one photo of yourself to My Runway. Try different garments on that same photo to compare colours and silhouettes.</p>
+      </article>
+      <article>
+        <h3>It’s hard to explain the details to a designer.</h3>
+        <p>Include your design in the booking brief. When the prototype arrives, point out what you’d like to change, down to the neckline or hem.</p>
+      </article>
+    </div>
+  </section>
+  <section class="demo wrap" aria-label="Try the jacket demo">
     <div class="studio" id="studio" data-step="0" aria-label="Interactive illustration of a clothing design workflow">
       <div class="studio-top"><strong>Work jacket</strong><span>Front view</span></div>
       <div class="canvas">
@@ -66,13 +113,6 @@
       <div class="studio-controls"><div class="swatches" role="group" aria-label="Choose an illustration colour"><button class="swatch moss" data-colour="moss" aria-label="Moss green" aria-pressed="true"></button><button class="swatch clay" data-colour="clay" aria-label="Terracotta" aria-pressed="false"></button><button class="swatch blue" data-colour="blue" aria-label="Slate blue" aria-pressed="false"></button><button class="swatch ink" data-colour="ink" aria-label="Ink black" aria-pressed="false"></button></div><span class="try-label">Garment colour</span><button id="play-demo" aria-pressed="false" class="play" type="button">Play demo</button></div>
       <div class="demo-steps" role="group" aria-label="Demonstration stage"><button data-step="0" aria-pressed="true">01 <span>Sketch</span></button><button data-step="1" aria-pressed="false">02 <span>Colour</span></button><button data-step="2" aria-pressed="false">03 <span>Detail</span></button><button data-step="3" aria-pressed="false">04 <span>Save</span></button></div>
       <p class="sr-only" id="demo-status" aria-live="polite">Sketch stage. Choose a colour or play the demonstration.</p>
-    </div>
-  </section>
-  <section class="tools-section wrap" id="tools" aria-labelledby="tools-title">
-    <div class="section-heading"><h2 id="tools-title">Design tools</h2></div>
-    <div class="tool-grid">
-      <article class="tool tool-large"><div class="tool-image"><img src="/images/creator-tools/fashion-editor.webp" alt="Fashion design editor concept" width="800" height="600" loading="lazy" decoding="async"></div><div class="tool-copy"><h3>Fashion Editor</h3><p>Place artwork on a template and check its placement from every angle.</p><a href="/register">Explore the Fashion Editor</a></div></article>
-      <article class="tool"><div class="tool-image"><img src="/images/creator-tools/sketch-to-image.webp" alt="Sketch-to-image fashion concept illustration" width="600" height="600" loading="lazy" decoding="async"></div><div class="tool-copy"><h3>Sketch to image</h3><p>Turn a line drawing into a garment concept to explore its shape and details.</p><a href="/register">Discover creative tools</a></div></article>
     </div>
   </section>
   <section class="journey" id="journey" aria-labelledby="journey-title"><div class="wrap journey-grid"><div class="journey-intro"><h2 id="journey-title">From project to booking</h2><a class="button light" href="/register">Create an account</a></div><ol class="journey-list"><li><span>01</span><div><h3>Save a project</h3><p>Your work saves to My Projects as you design. Reopen it to pick up where you left off.</p></div></li><li><span>02</span><div><h3>Share a design</h3><p>Publish a design to the showcase when you're ready. Explore what other creators and designers are making.</p></div></li><li><span>03</span><div><h3>Book a designer</h3><p>Book a designer with a custom brief. Review prototypes, request revisions and follow the work through final delivery.</p></div></li></ol></div></section>

@@ -37,6 +37,7 @@ test("sandbox runner refuses live and unknown keys before side effects", () => {
 for (const [label, mutate] of [
   ["unpaid intent", (pi) => { pi.status = "requires_payment_method"; }],
   ["wrong currency", (pi) => { pi.currency = "npr"; }],
+  ["wrong access fee", (pi) => { pi.metadata.access_cents = "30000"; }],
   ["wrong purpose", (pi) => { pi.metadata.transaction_purpose = "other"; }],
   ["wrong creator", (pi) => { pi.metadata.creator_id = crypto.randomUUID(); }],
   ["wrong designer", (pi) => { pi.metadata.designer_id = crypto.randomUUID(); }],
@@ -51,6 +52,24 @@ for (const [label, mutate] of [
     assert.equal(result.success, false);
   });
 }
+
+test("Diamond fee is recorded separately from the discounted service escrow", async () => {
+  const current = {...booking, membership_terms:{fee_cents:0,access_cents:30000,discount_cents:1000}};
+  const {controller} = controllerFor(current);
+  const pi = payment();
+  pi.amount = pi.amount_received = 39000;
+  Object.assign(pi.metadata,{access_cents:"30000",connection_fee_cents:"0",discount_cents:"1000",total_charge_cents:"39000"});
+  let wallet,ledger;
+  const result = await controller.processEscrowLockInternal(pi,{async query(sql,args){
+    if (/SELECT \*\s+FROM bookings/i.test(sql)) return {rows:[current]};
+    if (/INSERT INTO designer_wallets/i.test(sql)) wallet=args;
+    if (/INSERT INTO transactions/i.test(sql)) ledger=args;
+    return {rows:[],rowCount:1};
+  }});
+  assert.equal(result.success,true);
+  assert.equal(Number(wallet[1]),90);
+  assert.deepEqual(ledger.slice(3,6).map(Number),[390,300,90]);
+});
 
 test("a repeated succeeded payment cannot credit escrow twice", async () => {
   const { controller, client } = controllerFor({ ...booking, status: "funded", escrow_locked: true });
@@ -105,6 +124,67 @@ for (const [completed, expectedTier, expectedCommission] of [[0, "bronze", 10], 
     assert.deepEqual(walletMovement, [100, expectedCommission, designer]);
   });
 }
+
+test("signed booking disputes hold payouts and tolerate duplicate and delayed events", async t => {
+  require("dotenv").config({quiet:true});
+  const sandbox = await require("./support/sandbox-database.cjs").sandboxDatabase();
+  t.after(()=>sandbox.dispose());
+  const db=sandbox.pool;
+  for (const [id,role] of [[creator,"creator"],[designer,"designer"]]) {
+    await db.query("INSERT INTO users(id,role,full_name,email,password_hash) VALUES($1,$2,'Fixture',$3,'fixture')",[id,role,id+"@example.invalid"]);
+  }
+  await db.query("INSERT INTO bookings(creator_id,designer_id,brief_text,agreed_price,deadline,status,stripe_payment_intent_id,stage_started_at) VALUES($1,$2,'Fixture',200,now(),'funded','pi_fixture',now()-interval '49 hours')",[creator,designer]);
+  const stripe=new Stripe("sk_test_offline");
+  const router=isolatedServer({db,stripe}).load("routes/webhookController.js");
+  const handle=router.stack.find(l=>l.route?.path==="/stripe").route.stack[0].handle;
+  async function event(id,type,status,created,hold,dispute="dp_one"){
+    const payload=JSON.stringify({id:"evt_"+id,type:"charge.dispute."+type,created,livemode:false,
+      data:{object:{id:dispute,object:"dispute",amount:20000,currency:"usd",status,livemode:false,payment_intent:"pi_fixture"}}});
+    const signature=stripe.webhooks.generateTestHeaderString({payload,secret:process.env.STRIPE_WEBHOOK_SECRET});
+    const res={status(code){this.code=code;return this;},json(body){this.body=body;}};
+    await handle({body:Buffer.from(payload),get:()=>signature},res);
+    assert.equal(res.code,200,JSON.stringify(res.body));
+    assert.equal(await require("../services/bookingDisputes").payoutHeld(db,designer),hold);
+  }
+  await event("one","created","needs_response",100,true);
+  await db.query("INSERT INTO designer_profiles(user_id,portfolio_url,total_completed_bookings) VALUES($1,'fixture',4)",[designer]);
+  const controller=isolatedServer({db,stripe}).load("controllers/P2PBookingController.js");
+  const pipeline={status(code){this.code=code;return this;},json(body){this.body=body;}};
+  await controller.getUnifiedPeerPipeline({user:{id:designer}},pipeline);
+  assert.equal(pipeline.code,200);
+  assert.equal(pipeline.body.data[0].dispute_hold,true);
+  assert.equal(Number(pipeline.body.data[0].earnings.amount),30);
+  await event("one","created","needs_response",100,true);
+  await event("two","closed","won",102,false);
+  await event("three","updated","under_review",101,false);
+  await event("four","closed","lost",103,true,"dp_two");
+  await event("five","created","needs_response",104,true,"dp_three");
+  const reviewer=crypto.randomUUID();
+  await db.query("INSERT INTO users(id,role,full_name,email,password_hash) VALUES($1,'superadmin','Fixture',$2,'fixture')",[reviewer,reviewer+"@example.invalid"]);
+  const admin=isolatedServer({db,stripe}).load("controllers/superAdminController.js");
+  await admin.listBookingFollowUps({query:{}},pipeline);
+  assert.equal(pipeline.body.data[0].status,"funded");
+  await db.query("UPDATE bookings SET status='review_final' WHERE stripe_payment_intent_id='pi_fixture'");
+  await admin.listBookingFollowUps({query:{}},pipeline);
+  assert.equal(pipeline.body.data.length,0);
+  await admin.listBookingDisputes({query:{}},pipeline);
+  const review=async (id,version=pipeline.body.data.find(d=>d.id===id).review_version)=>{
+    const res={status(n){this.code=n;return this;},sendStatus(n){this.code=n;},json(){}};
+    await admin.reconcileBookingDispute({params:{id},user:{id:reviewer,role:"superadmin"},
+      body:{version,coverage:"Platform reserve ref 123",confirmed:true}},res);
+    return res.code;
+  };
+  assert.equal(await review("dp_three"),409);
+  assert.equal(await review("dp_two","stale"),409);
+  assert.equal(await review("dp_two"),204);
+  assert.equal(await review("dp_two"),409);
+  assert.equal(await require("../services/bookingDisputes").payoutHeld(db,designer),true);
+  await event("six","closed","won",105,false,"dp_three");
+  await event("seven","updated","lost",106,false,"dp_two");
+  const publicPlan=require("../services/designerAccess").publicPlan;
+  assert.equal(publicPlan({tier:"pro",purchase_discount_percent:16}).purchase_discount_percent,null);
+  assert.equal(publicPlan({tier:"pro"}).discounts_by_level.Diamond,10);
+});
 
 function webhookHandler() {
   const stripe = new Stripe("sk_test_offline");

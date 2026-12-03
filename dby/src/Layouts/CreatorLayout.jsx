@@ -187,6 +187,7 @@ import {
   X,
 } from "lucide-react";
 
+import "./CreatorNavigation.css";
 import { useAuth } from "../context/AuthContext.helpers.js";
 
 import API from "../api/axios";
@@ -219,7 +220,7 @@ Primary Navigation
 
 const CREATOR_NAVIGATION = [
   {
-    name: "Discover",
+    name: "Showcase",
 
     path: "/creator/showcase",
 
@@ -262,7 +263,7 @@ const CREATOR_NAVIGATION = [
   },
 
   {
-    name: "Create",
+    name: "AI Tools",
 
     path: "/creator/tools",
 
@@ -804,51 +805,18 @@ export default function CreatorLayout() {
       ===================================================*/}
 
       <header
-        className="sticky top-0 z-50 border-b border-line bg-subtle transition-colors duration-300"
+        className="creator-bar sticky top-0 z-50"
       >
-        <div
-          className="mx-auto flex h-20 w-full max-w-[1800px] items-center justify-between gap-4 px-4 sm:px-6 md:px-8 lg:px-4 xl:px-8"
-        >
-          {/*===============================================
-          Brand
-          ===============================================*/}
-
-          <Link
-            to="/creator/showcase"
-            aria-label="DesignByYou Creator Hub"
-            className="group flex min-w-0 shrink-0 items-center gap-3"
-          >
-            <div
-              className="grid h-10 w-10 shrink-0 place-items-center rounded-md border border-line bg-subtle font-serif text-lg font-bold text-action transition group-hover:border-line group-hover:bg-subtle dark:bg-surface"
-            >
-              D
-            </div>
-
-            <div
-              className="hidden min-w-0 leading-tight min-[420px]:max-lg:block xl:block"
-            >
-              <span
-                className="block truncate font-serif text-sm tracking-normal text-ink transition group-hover:text-action"
-              >
-                DESIGNBYYOU
-              </span>
-
-              <span
-                className="block text-xs font-semibold tracking-normal text-muted"
-              >
-                Create
-              </span>
-            </div>
+        <div className="creator-bar-inner">
+          <Link to="/creator/showcase" aria-label="DesignByYou Creator Hub" className="creator-brand">
+            <span className="creator-monogram" aria-hidden="true">D</span>
+            <span>
+              <span className="creator-wordmark">DESIGNBYYOU</span>
+              <span className="creator-tagline">Let’s redesign fashion together.</span>
+            </span>
           </Link>
 
-          {/*===============================================
-          Desktop Navigation
-          ===============================================*/}
-
-          <nav
-            aria-label="Creator navigation"
-            className="hidden items-center gap-1 rounded-full border border-line bg-subtle p-1 dark:bg-surface lg:flex"
-          >
+          <nav aria-label="Creator navigation" className="creator-links hidden lg:flex">
             {CREATOR_NAVIGATION.map((item) => {
               const Icon = item.icon;
 
@@ -879,49 +847,10 @@ export default function CreatorLayout() {
 
               const active = isPathActive(pathname, item.path);
 
-              const sketchStudio = item.accent === "violet";
-
               return (
-                <Link
-                  key={item.path}
-                  to={item.path}
-                  title={item.description}
-                  className={`
-                    flex items-center gap-1.5 whitespace-nowrap rounded-md border px-2 py-2.5 text-xs font-semibold tracking-normal transition-all duration-200 xl:px-3 2xl:px-5 xl:text-xs xl:tracking-normal
-
-                    ${
-                      active && sketchStudio
-                        ? `
-                            border-line bg-canvas text-action dark:bg-subtle
-                          `
-                        : active
-                          ? `
-                              border-line bg-surface text-ink dark:bg-subtle
-                            `
-                          : sketchStudio
-                            ? `
-                                border-transparent text-action hover:bg-canvas hover:text-action dark:text-muted dark:hover:bg-subtle
-                              `
-                            : `
-                                border-transparent text-muted hover:bg-subtle hover:text-ink
-                              `
-                    }
-                  `}
-                >
-                  <Icon
-                    size={12}
-                    aria-hidden="true"
-                    className={
-                      active && sketchStudio
-                        ? "text-action"
-                        : active
-                          ? "text-action"
-                          : sketchStudio
-                            ? "text-action dark:text-muted"
-                            : "text-muted"
-                    }
-                  />
-
+                <Link key={item.path} to={item.path} title={item.description}
+                  aria-current={active ? "page" : undefined}>
+                  <Icon size={16} aria-hidden="true" />
                   {item.name}
                 </Link>
               );
@@ -934,13 +863,13 @@ export default function CreatorLayout() {
 
           <div
             ref={dropdownRef}
-            className="relative hidden shrink-0 items-center gap-2 lg:flex"
+            className="creator-actions relative hidden shrink-0 items-center lg:flex"
           >
             {/* New Commission */}
 
             <Link
               to="/creator/bookings/new"
-              aria-label="New booking"
+              aria-label="New booking" title="New booking"
               className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-action px-4 text-xs font-semibold tracking-normal text-on-action transition hover:bg-action hover:text-on-action"
             >
               <Plus size={13} />
@@ -1272,7 +1201,7 @@ export default function CreatorLayout() {
           ===============================================*/}
 
           <div
-            className="flex shrink-0 items-center gap-2 lg:hidden"
+            className="creator-actions flex shrink-0 items-center lg:hidden"
           >
             {/* Mobile Reward Points */}
 
@@ -1295,7 +1224,7 @@ export default function CreatorLayout() {
 
             <Link
               to="/creator/bookings/new"
-              aria-label="Create new commission"
+              aria-label="New booking" title="New booking"
               className="grid h-9 w-10 place-items-center rounded-md bg-action text-on-action"
             >
               <Plus size={17} />

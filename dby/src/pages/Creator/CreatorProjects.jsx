@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { FolderOpen, Plus, Search } from "lucide-react";
+import DeleteProjectButton from "./DeleteProjectButton";
 import API from "../../api/axios";
 
 export default function CreatorProjects() {
@@ -29,11 +30,15 @@ export default function CreatorProjects() {
     </header>
     <label className="mb-6 flex max-w-md items-center gap-3 rounded-md border border-line bg-surface px-3 dark:bg-subtle"><Search size={18} aria-hidden="true" /><input type="search" aria-label="Search projects" placeholder="Search your projects" value={query} onChange={event => setQuery(event.target.value)} className="min-w-0 flex-1 bg-transparent py-3 text-sm outline-none" /></label>
     {loading ? <p role="status">Loading your projects…</p> : error ? <div role="alert"><p>{error}</p><button className="mt-3 underline" onClick={() => { setError(""); setLoading(true); setAttempt(value => value + 1); }}>Try again</button></div> : filtered.length ?
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{filtered.map(project => <Link key={project.id} to={`/creator/fashion-editor/${encodeURIComponent(project.id)}`} className="group rounded-md border border-line bg-surface p-4 transition hover:border-line focus-visible:outline-2 focus-visible:outline-offset-4 dark:bg-subtle">
-        <FolderOpen size={28} className="mb-5 text-muted" aria-hidden="true" />
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{filtered.map(project => <article key={project.id} className="min-w-0 rounded-md border border-line bg-surface p-4"><Link to={`/creator/fashion-editor/${encodeURIComponent(project.id)}`} className="group block focus-visible:outline-2">
+        <div className="relative mb-4 grid aspect-[4/3] place-items-center overflow-hidden rounded-md bg-subtle">
+          <FolderOpen size={32} className="text-muted" aria-hidden="true" />
+          {project.thumbnail && <img loading="lazy" alt="" src={project.thumbnail.startsWith("/") ? new URL(API.defaults.baseURL, location.origin).origin + project.thumbnail : project.thumbnail}
+            onError={e => { e.currentTarget.hidden = true; }} className="absolute inset-0 h-full w-full bg-subtle object-contain" />}
+        </div>
         <h2 className="break-words font-semibold">{project.title || "Untitled design"}</h2>
         <p className="mt-2 text-xs text-muted">Saved {new Date(project.updated_at).toLocaleString()}</p>
         <span className="mt-5 inline-block text-sm font-medium underline underline-offset-4">Open design</span>
-      </Link>)}</div> : <div className="rounded-md border border-dashed border-line p-4 text-center"><FolderOpen className="mx-auto mb-4 text-muted" size={32} /><h2 className="font-semibold">{query ? "No matching projects" : "Your designs will appear here"}</h2><p className="mt-2 text-sm text-muted">{query ? "Try another project name." : "Start a design in Fashion Editor. Your changes will save to your account automatically."}</p></div>}
+      </Link><DeleteProjectButton item={project} onDeleted={id => setProjects(rows => rows.filter(row => row.id !== id))} /></article>)}</div> : <div className="rounded-md border border-dashed border-line p-4 text-center"><FolderOpen className="mx-auto mb-4 text-muted" size={32} /><h2 className="font-semibold">{query ? "No matching projects" : "Your designs will appear here"}</h2><p className="mt-2 text-sm text-muted">{query ? "Try another project name." : "Start a design in Fashion Editor. Your changes will save to your account automatically."}</p></div>}
   </main>;
 }

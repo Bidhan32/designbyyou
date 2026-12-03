@@ -1491,6 +1491,12 @@ function DesignerBookingDetail() {
               </p>
 
               <BookingNextStep booking={booking} role="designer" />
+              {booking.dispute_hold && <p role="alert" className="mt-3 font-semibold">Payment disputed. Payouts are on hold pending review.</p>}
+              {booking.earnings && <aside className="mt-4 rounded-lg border border-line p-3 text-sm">
+                <strong>{booking.earnings.final ? "Credited to your wallet" : "Estimated earnings"} {formatCurrency(booking.earnings.amount)}</strong>
+                {booking.earnings.percent && <p>Your share is {booking.earnings.percent}% of {formatCurrency(booking.agreed_price)} before creator discounts. Fees are excluded.</p>}
+                {!booking.earnings.final && <p>Estimated at <span className="capitalize">{booking.earnings.level}</span>. Your level at completion determines the final amount.</p>}
+              </aside>}
 
               <div className="mt-7 space-y-3">
                 {primaryAction && (

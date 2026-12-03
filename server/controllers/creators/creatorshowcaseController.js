@@ -387,6 +387,16 @@ is_trending = TRUE
 exports.getShowcaseDiscovery = async (req, res) => {
 
   try {
+    const categories = req.query?.gallery === "1" ? (await db.query(`
+      SELECT dc.slug, dc.name
+      FROM design_categories dc
+      JOIN designs d ON d.category_id = dc.id
+      JOIN users u ON u.id = d.owner_id
+      WHERE d.is_public AND d.is_published
+        AND (u.role = 'creator' OR (u.role = 'designer' AND u.approval_status = 'approved'))
+      GROUP BY dc.slug, dc.name
+      ORDER BY count(*) DESC, dc.name, dc.slug
+    `)).rows : undefined;
 
     const result = await db.query(
 
@@ -510,6 +520,7 @@ exports.getShowcaseDiscovery = async (req, res) => {
 
       data: {
 
+        categories,
         styles,
 
         garments,

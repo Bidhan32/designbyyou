@@ -6,6 +6,7 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { bookingRewardEstimate } from "../../Creator/bookingRewards";
+import DesignerAccess from "../../Creator/DesignerAccess";
 import API from "/src/api/axios";
 import { Link } from "react-router-dom";
 
@@ -346,6 +347,7 @@ export default function FashionEditorBookingModal({
               </div>
               <div><label htmlFor="booking-schedule" className={LABEL}>Scheduled meeting (optional)</label><input id="booking-schedule" type="datetime-local" value={scheduledAt} onChange={(event) => setScheduledAt(event.target.value)} disabled={busy || !!preparedRequestRef.current} className={INPUT} /></div>
               {Number(price) > 0 && <p className="text-sm text-muted">{bookingRewardEstimate(price)}</p>}
+              {selectedDesigner && <DesignerAccess id={designerId} />}
               {selectedDesigner && <p className="text-xs text-muted">Selected: <span className="font-semibold text-ink">{selectedDesigner.full_name}</span>. Your booking price and deadline must already be agreed.</p>}
               <p className="rounded-md border border-line bg-subtle p-3 text-xs leading-5 text-action">Creating a booking starts your existing Stripe checkout and may reserve this designer’s date. Your actual total, including any applicable connection fee, appears on the payment screen. Please confirm the price with the designer before proceeding.</p>
               {preparedRequestRef.current && <p className="text-xs text-action">Retrying the same booking request and saved design version. Do not open another booking for this request.</p>}
@@ -357,6 +359,7 @@ export default function FashionEditorBookingModal({
                 <p className="text-xs font-semibold text-action">Private design booking created</p>
                 <p className="mt-1 break-all font-mono text-xs text-muted">Booking #{booking?.id}</p>
                 <div className="mt-3 flex justify-between text-sm"><span className="text-muted">Designer price</span><span>{formatDollars(paymentSummary?.baseAmount)}</span></div>
+                {paymentSummary?.accessFee > 0 && <p className="mt-2 text-sm font-semibold">One-time {paymentSummary.designerLevel} unlock {formatDollars(paymentSummary.accessFee)}. Permanent after booking completion.</p>}
                 {paymentSummary?.discount > 0 && <div className="mt-1 flex justify-between text-sm"><span>Membership discount</span><span>−{formatDollars(paymentSummary.discount)}</span></div>}
                 <div className="mt-1 flex justify-between text-sm"><span className="text-muted">Booking fee</span><span>{formatDollars(paymentSummary?.connectionFee)}</span></div>
                 <p className="mt-2 text-sm text-muted">{bookingRewardEstimate(paymentSummary?.baseAmount)}</p>

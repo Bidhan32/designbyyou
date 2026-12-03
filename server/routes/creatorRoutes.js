@@ -359,8 +359,10 @@ router.post(
   )
 );
 
+router.delete("/studio/assets/:assetId", creatorController.deleteSavedProject);
 router
   .route("/editor-projects/:projectId")
+  .delete(creatorController.deleteSavedProject)
   .get(
     requireHandler(
       "creatorController.getEditorProject",

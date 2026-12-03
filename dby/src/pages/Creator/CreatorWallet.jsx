@@ -508,7 +508,7 @@ const membershipCardDetails = {
       "1,500 AI credits each month",
       "10% of unused credits roll into the next month for AI tools",
       "Booking connection fee waived",
-      "6% off eligible booking design charges",
+      "1% to 5% off by designer level. Bronze discounts start at $200 in completed bookings.",
       "5 reward points per $1,000 spent on eligible bookings",
       "2 alterations per booking",
     ],
@@ -519,7 +519,7 @@ const membershipCardDetails = {
       "4,500 AI credits each month",
       "10% of unused credits roll into the next month for AI tools",
       "Booking connection fee waived",
-      "16% off eligible booking design charges",
+      "2% to 10% off by designer level. Bronze discounts start at $200 in completed bookings.",
       "10 reward points per $1,000 spent on eligible bookings",
       "3 alterations per booking",
     ],
@@ -1982,6 +1982,7 @@ function CreatorWalletCore({ stripe, elements, stripeElementsEnabled }) {
                 </div>
               )}
 
+              {currentSubscription.legacy_discount_percent && <p className="text-sm font-semibold">Your current subscription retains a {currentSubscription.legacy_discount_percent}% booking discount. The rates below apply to new subscriptions.</p>}
               {currentSubscription.needs_billing_attention && (
                 <div
                   className="mb-6 flex items-start gap-3 rounded-md border border-line bg-subtle p-4 text-xs leading-5 text-action"

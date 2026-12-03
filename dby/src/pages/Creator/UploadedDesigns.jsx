@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import ToolBookingAction from "../../components/ToolBookingAction";
+import DeleteProjectButton from "./DeleteProjectButton";
 import API from "../../api/axios";
 
 function imageUrl(path) {
@@ -8,7 +9,7 @@ function imageUrl(path) {
   return new URL(path, origin).href;
 }
 
-function UploadCard({ design, role }) {
+function UploadCard({ design, role, onDeleted }) {
   const images = design.images || [];
   const cover = design.preview_url || design.watermarked_preview_url || images[0]?.image_url;
   return (
@@ -24,6 +25,7 @@ function UploadCard({ design, role }) {
           {images.map((image, index) => <img key={image.id || index} src={imageUrl(image.image_url)} alt={`Gallery image ${index + 1}`} loading="lazy" className="mt-2 w-full rounded" />)}
         </details>}
         {design.is_public && design.is_published && design.slug && <Link to={`/${role}/showcase/${encodeURIComponent(design.slug)}`} className="mt-3 inline-block text-sm underline">View in Showcase</Link>}
+        {role === "creator" && <DeleteProjectButton upload item={design} onDeleted={onDeleted} />}
       </div>
     </article>
   );
@@ -77,7 +79,11 @@ export default function UploadedDesigns({ role = "creator" }) {
       </header>
       {failed ? <div role="alert">Your uploads could not be loaded. <button className="underline" onClick={() => { setFailed(false); setAttempt(value => value + 1); }}>Try again</button></div>
         : !result ? <p role="status">Loading your uploads…</p>
-        : designs.length ? <div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">{designs.map(design => <UploadCard key={design.id} design={design} role={role} />)}</div>
+        : designs.length ? <div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">{designs.map(design => <UploadCard key={design.id} design={design} role={role} onDeleted={() => {
+          setResult(null);
+          if (page > 1 && designs.length === 1) setPage(page - 1);
+          setAttempt(value => value + 1);
+        }} />)}</div>
         : <p className="text-muted">No uploaded designs on this page.</p>}
       {result && (page > 1 || hasMore) && (
         <nav aria-label="Upload pages" className="mt-6 flex items-center gap-4 text-sm">

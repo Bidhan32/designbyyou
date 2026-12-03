@@ -88,6 +88,7 @@ import { loadStripe } from "@stripe/stripe-js";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { bookingRewardEstimate } from "./bookingRewards";
+import DesignerAccess from "./DesignerAccess";
 import API from "../../api/axios";
 import useModalFocus from "../../components/useModalFocus";
 
@@ -586,6 +587,7 @@ function CheckoutForm({
 
         <div className="px-5 py-5 text-sm">
           <p className="mb-3 text-xs text-muted">Designer price {formatMoney(payment?.baseAmount, paymentCurrency)} · Membership discount {formatMoney(payment?.discount || 0, paymentCurrency)} · Booking fee {formatMoney(payment?.connectionFee, paymentCurrency)}</p>
+          {payment?.accessFee > 0 && <p className="mb-3 text-sm font-semibold">One-time {payment.designerLevel} unlock {formatMoney(payment.accessFee, paymentCurrency)}. Permanent after booking completion.</p>}
           <div className="flex items-end justify-between gap-4">
             <div>
               <p className="text-xs font-bold tracking-normal text-muted">
@@ -1119,6 +1121,8 @@ export default function CreatorCreateBooking() {
       setPayment({
         currency: authoritativePayment?.currency || "usd",
 
+        accessFee: authoritativePayment.accessFee,
+        designerLevel: authoritativePayment.designerLevel,
         discount: Number(authoritativePayment.discount || 0),
         baseAmount: Number(authoritativePayment?.baseAmount ?? baseAmount),
 
@@ -1884,7 +1888,7 @@ export default function CreatorCreateBooking() {
                     <p className="mt-4 text-sm leading-6 text-muted">Contact options appear in your booking after the designer accepts, when they have enabled contact sharing.</p>
                   )}
 
-                  {/* Amount + Deadline */}
+                  {selectedDesigner && <DesignerAccess id={designerId(selectedDesigner)} />}
 
                   <div
                     className="grid gap-5 md:grid-cols-2"

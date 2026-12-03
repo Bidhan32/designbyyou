@@ -48,6 +48,9 @@ Supported Stripe Events
 =========================================================*/
 
 const PLATFORM_SUPPORTED_EVENT_TYPES = new Set([
+  "charge.dispute.created",
+  "charge.dispute.updated",
+  "charge.dispute.closed",
   "payment_intent.succeeded",
 
   "refund.created",
@@ -329,6 +332,7 @@ Workflow Resolver
 =========================================================*/
 
 function getWorkflowType(event) {
+  if (event.type.startsWith("charge.dispute.")) return "booking_dispute";
   const eventObject = getEventObject(event);
 
   if (!eventObject) {
@@ -434,6 +438,12 @@ Provider Preparation
 const { grantInvoiceCredits, stripeMode } = require("../services/membershipInvoiceCredits");
 
 async function prepareSupportedEvent(event, workflowType) {
+  if (workflowType === "booking_dispute") {
+    const dispute = getEventObject(event);
+    const intent = getStripeObjectId(dispute.payment_intent) ||
+      getStripeObjectId((await stripe.charges.retrieve(getStripeObjectId(dispute.charge))).payment_intent);
+    return {intent};
+  }
   if (!requiresOrderedCreatorSubscriptionProcessing(workflowType)) {
     return {};
   }
@@ -1904,6 +1914,9 @@ async function processSupportedEvent(
   client,
   preparedContext = {},
 ) {
+  if (workflowType === "booking_dispute") {
+    return require("../services/bookingDisputes").recordDispute(client,event,preparedContext.intent);
+  }
   const eventObject = getEventObject(event);
 
   /*
@@ -2398,6 +2411,9 @@ async function handleStripeWebhook(
   }
 
   const workflowType = getWorkflowType(event);
+  if (workflowType === "booking_dispute" && (event.account ||
+      typeof event.livemode !== "boolean" || event.livemode !== stripeMode() ||
+      event.data?.object?.livemode !== event.livemode)) return res.sendStatus(400);
   if (ORDERED_CREATOR_SUBSCRIPTION_WORKFLOWS.has(workflowType) &&
       (event.account || typeof event.livemode !== "boolean" || event.livemode !== stripeMode() ||
        event.data?.object?.livemode !== event.livemode)) {

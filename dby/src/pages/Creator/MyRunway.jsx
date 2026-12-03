@@ -32,7 +32,7 @@ function centerItem(el) {
 
 export default function MyRunway() {
   const [revision,refresh]=useState(0);
-  const [remaining,setRemaining]=useState(null);
+
   const [photos,setPhotos]=useState([]);
   const [photosLoaded,setPhotosLoaded]=useState(false);
   const [photoId,setPhotoId]=useState("");
@@ -83,14 +83,23 @@ export default function MyRunway() {
     }catch(err){setRackError(err.response?.data?.message || "Could not save your garments. Try uploading again.");}
     finally{setSavingRack(false);}
   }
-  async function removeGarment(id){
+  async function restoreImages(){
+    setSavingRack(true);setRackError("");
+    try{
+      await API.delete(root+"/hidden-images");
+      setEditingRack(false);
+      refresh(n=>n+1);
+    }catch{setRackError("Could not restore hidden images. Try again.");}
+    finally{setSavingRack(false);}
+  }
+  async function removeGarment({id,from_project}){
+    if(!from_project && !window.confirm("Remove this upload from your rack? Saved fittings for this upload will no longer be available here."))return;
     setSavingRack(true);setRackError("");
     try{
       await API.delete(root+"/garments/"+id);
-      if(uploadCount===1)setEditingRack(false);
       setLooks(items=>items.filter(item=>item.id!==id));
       if(selected===id){setSelected(null);setWaiting(false);}
-      setResult(r=>r?.lookId===id ? null : r); // don't keep showing a garment that no longer exists
+      // Keep the displayed fitting until the creator chooses another look.
     }catch{setRackError("Could not remove this garment. Try again.");}
     finally{setSavingRack(false);}
   }
@@ -157,7 +166,7 @@ export default function MyRunway() {
       try {
         const {data:reply}=jobId
           ? await API.get("/creators/ai/virtual-try-on/"+jobId,options)
-          : await API.post(root+"/weekly/"+look.id,{photo_id:photoId,confirm_five_credits:confirmedFor===look.id,retry:look.status==="failed" || retryFor===look.id},options);
+          : await API.post(root+"/weekly/"+look.id,{photo_id:photoId,confirm_ten_credits:confirmedFor===look.id,retry:look.status==="failed" || retryFor===look.id},options);
         if(controller.signal.aborted)return;
         if(reply.active_job_id){
           timer=setTimeout(()=>run(reply.active_job_id,true),1800);
@@ -178,7 +187,7 @@ export default function MyRunway() {
       }catch(err){
         if(controller.signal.aborted)return;
         if(err.response?.data?.code==="RUNWAY_CONFIRM_COST"){
-          setRemaining(0);setWaiting(false);setCostFor(look.id);
+          setWaiting(false);setCostFor(look.id);
           return;
         }
         setError(err.response?.data?.message || err.message || "Could not prepare this fitting.");
@@ -186,16 +195,16 @@ export default function MyRunway() {
       }
     }
     const existing=look.job_id && look.status!=="failed" ? look.job_id : null;
+    if (!existing && confirmedFor !== look.id) {
+      setWaiting(false);
+      setCostFor(look.id);
+      return;
+    }
     if(existing) run(existing);
     else timer=setTimeout(()=>run(null),220);
     return ()=>{controller.abort();clearTimeout(timer);};
   },[selected,photoId,looks,manage,loaded,attempt,costFor,confirmedFor,retryFor,result]);
-  useEffect(()=>{
-    if(waiting)return;
-    const controller=new AbortController();
-    API.get(root+"/allowance",{signal:controller.signal}).then(({data})=>setRemaining(data.remaining)).catch(()=>{});
-    return ()=>controller.abort();
-  },[waiting,revision,manage]);
+
   useEffect(()=>{
     if(!waiting){setTick(0);return;}
     if(tick>=fitMessages.length-1)return;
@@ -249,11 +258,14 @@ export default function MyRunway() {
     <div className="runway-layout">
       <header className="runway-intro">
         <div>
-        <h1>My <em>Runway</em></h1>
+          <p className="runway-identity">Wear your identity</p>
+          <h1>My <em>Runway</em></h1>
+          <p className="runway-caption">The world’s most personal fashion brand.</p>
         </div>
         <nav aria-label="Showcase actions">
-          <Link className="runway-primary" to="/creator/fashion-editor">Create your own <ArrowUpRight size={17}/></Link>
+          <Link className="runway-primary" to="/creator/fashion-editor">Design Without Limits <ArrowUpRight size={17}/></Link>
           <Link to="/creator/designs">Explore designs</Link>
+          <Link to="/creator/directory">Designers</Link>
           <Link to="/creator/tools">AI tools</Link>
           <Link to="/creator/wallet#subscription">View subscription</Link>
         </nav>
@@ -275,10 +287,10 @@ export default function MyRunway() {
               <span className="mirror-floor" aria-hidden="true"/>
               {costFor && <div className="runway-cost" role="alertdialog" aria-labelledby="cost-title" aria-describedby="cost-desc">
                 <Sparkles size={22} aria-hidden="true"/>
-                <h3 id="cost-title">Free fittings used</h3>
-                <p id="cost-desc">You have used your 10 free fittings this week. This fitting costs 5 AI credits.</p>
+                <h3 id="cost-title">Try this garment?</h3>
+                <p id="cost-desc">This new fitting costs 10 AI credits.</p>
                 <div>
-                  <button type="button" className="cost-yes" onClick={()=>{setConfirmedFor(costFor);setCostFor(null);}}>Use 5 credits</button>
+                  <button type="button" className="cost-yes" onClick={()=>{setConfirmedFor(costFor);setCostFor(null);}}>Use 10 credits</button>
                   <button type="button" autoFocus onClick={()=>{setCostFor(null);setSelected(null);}}>Not now</button>
                 </div>
               </div>}
@@ -289,10 +301,7 @@ export default function MyRunway() {
             <div className="garment-selection">
               <h2>Your clothing <em>rack</em></h2>
               <p className="rack-hint">{looks.length?"Tap a garment to try it on. Your project images and published Showcase covers appear here automatically.":"Save a project image, publish a design to Showcase, or upload a garment."}</p>
-              <div className="allowance" role="group" aria-label="Free fittings this week">
-                <span className="allow-bar" aria-hidden="true">{Array.from({length:10},(_,i)=><i key={i} style={{"--i":i}} data-on={remaining===null || i<remaining}/>)}</span>
-                <span className="allow-text">{remaining===null?"10 free fittings each week":`${remaining} of 10 free fittings left`}<small>Resets Monday (UTC). Extra fittings cost 5 AI credits.</small></span>
-              </div>
+              <p className="allow-text">10 AI credits per new fitting. Reopen saved fittings for free.</p>
               <div className="rack-controls">
                 <button type="button" className="room-action rack-project-choice" aria-pressed={projectsOnly} onClick={()=>{setProjectsOnly(value=>!value);setEditingRack(false);}}>Projects &amp; Showcase</button>
                 <label className="room-action">Upload garments
@@ -300,21 +309,25 @@ export default function MyRunway() {
                 </label>
                 <span className="rack-count">{savingRack?"Saving…":uploadCount+" / 10 uploads"}</span>
                 <span className="rack-meter" aria-hidden="true"><i style={{width:uploadCount*10+"%"}}/></span>
-                {!!uploadCount && !projectsOnly && <button type="button" disabled={savingRack} onClick={()=>{setEditingRack(!editingRack);setSelected(null);setWaiting(false);setCostFor(null);}}>{editingRack?"Done":"Edit uploads"}</button>}
+                {loaded && <button type="button" aria-pressed={editingRack} disabled={savingRack || waiting || !!costFor} onClick={()=>{setEditingRack(!editingRack);setSelected(null);setWaiting(false);setCostFor(null);}}>{editingRack?"Done":"Edit rack"}</button>}
               </div>
+              {editingRack && <div className="rack-controls">
+                <p className="rack-hint">Tap Remove to take an image off your rack. Projects and Showcase posts stay intact.</p>
+                <button type="button" disabled={savingRack} onClick={restoreImages}>Restore all hidden project &amp; Showcase images</button>
+              </div>}
               {rackLoadError && <p role="alert">{rackLoadError} <button onClick={()=>refresh(n=>n+1)}>Reload rack</button></p>}
               {rackError && <p role="alert">{rackError}</p>}
-              {projectsOnly && loaded && !visibleLooks.length && <p className="rack-hint">No saved project or Showcase images yet. <Link to="/creator/projects">Open My Projects</Link></p>}
+              {projectsOnly && loaded && !visibleLooks.length && <p className="rack-hint">No project or Showcase images on your rack. <Link to="/creator/projects">Open My Projects</Link></p>}
               <div className="garment-rail" data-editing={editingRack} onKeyDown={railKeys} aria-label={projectsOnly?"Project and Showcase garments":"Project garments and uploads"}>{visibleLooks.map((l,i)=>
-                <button key={l.id} type="button" style={{"--i":i}} data-label={l.from_project ? l.title : "Try on"} disabled={editingRack && (savingRack || l.from_project)} data-fitting={waiting && selected===l.id}
-                  aria-label={l.from_project ? "Project garment: "+l.title : (editingRack?"Remove garment ":"Try on garment ")+(i+1)} aria-pressed={selected===l.id}
+                <button key={l.id} type="button" style={{"--i":i}} data-label={l.from_project ? l.title : "Try on"} disabled={savingRack || !loaded} data-fitting={waiting && selected===l.id}
+                  aria-label={(editingRack?"Remove from rack, ":"Try on ")+(l.from_project ? l.title : "garment "+(i+1))} aria-pressed={selected===l.id}
                   onPointerMove={tilt} onPointerLeave={untilt}
-                  onClick={e=>{ if(editingRack){removeGarment(l.id);return;} selectLook(l.id); centerItem(e.currentTarget); }}>
+                  onClick={e=>{ if(editingRack){removeGarment(l);return;} selectLook(l.id); centerItem(e.currentTarget); }}>
                   <span className="rack-hanger" aria-hidden="true">
                     <span className="hanger-hook"/><span className="hanger-wood"/>
                     <span className="rack-image"><PrivateImage path={root+"/garments/"+l.id} alt="" fold/></span>
                   </span>
-                  {editingRack && <span className="rack-name">{l.from_project?"My Projects":"Remove"}</span>}
+                  {editingRack && <span className="rack-name">Remove</span>}
                 </button>)}</div>
               <p role="status" className="rack-status" data-busy={waiting}>{waiting ? fitMessage : !loaded && !rackLoadError ? "Loading the rack…" : current ? "Your fitting is ready." : ""}</p>
               <p className="runway-tip"><Lightbulb size={15} aria-hidden="true"/><span>Garments look best with the background removed. <Link to="/creator/tools/background-remover" target="_blank" rel="noopener" className="runway-remover-link" aria-label="Background Remover (opens in a new tab)">Background Remover</Link> · {backgroundRemovalPricing}</span></p>
@@ -324,7 +337,8 @@ export default function MyRunway() {
         {error && <p role="alert">{error} <button onClick={()=>{setError("");setRetryFor(selected);retry(n=>n+1);refresh(n=>n+1);}}>Retry</button></p>}
       </div>
       {!manage && <section className="runway-tools" aria-labelledby="runway-tools-title">
-        <h2 id="runway-tools-title">Make it <em>yours</em></h2>
+        <h2 id="runway-tools-title">From vision to <em>wardrobe</em></h2>
+        <p className="runway-caption">Your signature. Your style. Your story.</p>
         <div className="runway-tool-grid">
           {featuredTools.map(tool => (
             <Link key={tool.slug} className="runway-tool" to={`/creator/tools/${tool.slug}`}>
@@ -335,6 +349,10 @@ export default function MyRunway() {
               </div>
             </Link>
           ))}
+        </div>
+        <div className="runway-signature">
+          <p>The wear that speaks your language.</p>
+          <p className="runway-caption">Your imagination, our craftsmanship.</p>
         </div>
       </section>}
     </div>

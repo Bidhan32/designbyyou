@@ -52,7 +52,7 @@ export default function DesignerDirectory() {
 
   const [selectedSpecialty, setSelectedSpecialty] = useState("All");
 
-  const [maxBudget, setMaxBudget] = useState(2000);
+  const [maxBudget, setMaxBudget] = useState(200);
 
   const [sortBy, setSortBy] = useState("top_rated");
 
@@ -169,7 +169,7 @@ export default function DesignerDirectory() {
           designer.starting_rate || designer.base_rate || 0,
         );
 
-        const matchesPrice = startingRate <= maxBudget;
+        const matchesPrice = startingRate ? startingRate <= maxBudget : maxBudget === 200;
 
         return matchesSearch && matchesSpecialty && matchesPrice;
       })
@@ -178,9 +178,9 @@ export default function DesignerDirectory() {
 
         const rateB = parseFloat(b.starting_rate || b.base_rate || 0);
 
-        const ratingA = parseFloat(a.avg_rating || 5.0);
+        const ratingA = parseFloat(a.avg_rating || 0);
 
-        const ratingB = parseFloat(b.avg_rating || 5.0);
+        const ratingB = parseFloat(b.avg_rating || 0);
 
         const bookingsA = parseInt(a.total_completed_bookings || 0, 10);
 
@@ -446,9 +446,9 @@ export default function DesignerDirectory() {
 
               <input
                 type="range"
-                min="50"
-                max="5000"
-                step="50"
+                min="1"
+                max="200"
+                step="1"
                 value={maxBudget}
                 onChange={(event) => setMaxBudget(Number(event.target.value))}
                 className="
@@ -538,7 +538,7 @@ export default function DesignerDirectory() {
 
                 setSelectedSpecialty("All");
 
-                setMaxBudget(5000);
+                setMaxBudget(200);
               }}
               className="
                 mt-4 px-6 py-2.5 bg-subtle hover:bg-subtle text-action text-[11px] uppercase tracking-widest font-bold rounded-md border border-line transition-colors
@@ -560,7 +560,7 @@ export default function DesignerDirectory() {
                 designer.starting_rate || designer.base_rate || 0,
               );
 
-              const rating = parseFloat(designer.avg_rating || 5.0).toFixed(1);
+              const rating = parseFloat(designer.avg_rating || 0).toFixed(1);
 
               const completedBookings = parseInt(
                 designer.total_completed_bookings || 0,
@@ -629,7 +629,7 @@ export default function DesignerDirectory() {
                             text-[10px] font-mono font-bold text-ink
                           "
                         >
-                          {rating}
+                          {Number(rating) ? rating : "Unrated"}
                         </span>
                       </div>
                     </div>
@@ -660,7 +660,7 @@ export default function DesignerDirectory() {
                       "
                     >
                       {designer.bio ||
-                        "Crafting avant-garde silhouettes and digital apparel concepts for modern creators."}
+                        "Open the portfolio to see published designs."}
                     </p>
 
                     {/* Stats Row */}
@@ -708,7 +708,7 @@ export default function DesignerDirectory() {
                             text-sm font-mono font-bold text-action mt-0.5
                           "
                         >
-                          ${startingRate.toFixed(0)}
+                          {startingRate ? "$" + startingRate.toFixed(2) : "By quote"}
                         </p>
                       </div>
                     </div>
@@ -783,7 +783,7 @@ export default function DesignerDirectory() {
                     "
                   >
                     <Link
-                      to={`/creator/bookings/new?designer_id=${designerId}&budget=${startingRate}`}
+                      to={`/creator/bookings/new?designer_id=${designerId}${startingRate ? "&budget=" + startingRate : ""}`}
                       className="
                         w-full py-3.5 bg-action hover:bg-action dark:hover:bg-surface text-on-action text-[11px] uppercase tracking-normal font-semibold rounded-md transition-all flex items-center justify-center gap-2
                       "
@@ -794,7 +794,7 @@ export default function DesignerDirectory() {
 
                     <button
                       type="button"
-                      onClick={() => navigate(`/directory/${designerId}`)}
+                      onClick={() => navigate(`/creator/studio/${designerId}`)}
                       className="
                         w-full py-2.5 bg-transparent hover:bg-subtle text-muted hover:text-ink text-[11px] uppercase tracking-normal font-bold rounded-md transition-colors flex items-center justify-center gap-1
                       "

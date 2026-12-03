@@ -57,6 +57,38 @@
   }));
   document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
   motion.addEventListener('change', () => { if (motion.matches) stop(); });
-  // One short introduction, then leave the controls to the visitor.
-  if (!motion.matches) play.click();
+  const film = document.getElementById('studio-film');
+  const toggle = document.getElementById('film-toggle');
+  if (!film || !toggle || typeof window.IntersectionObserver !== 'function') return;
+  let requested = !motion.matches && !navigator.connection?.saveData;
+  let visible = false;
+  function syncPlayback() {
+    if (requested && visible && !document.hidden) {
+      film.play().catch(() => { /* Manual playback remains available. */ });
+    } else {
+      film.pause();
+    }
+  }
+  film.controls = false;
+  toggle.hidden = false;
+  film.addEventListener('play', () => { toggle.textContent = 'Pause film'; });
+  film.addEventListener('pause', () => { toggle.textContent = 'Play film'; });
+  film.addEventListener('error', () => {
+    toggle.hidden = true;
+    film.removeAttribute('src');
+    film.load();
+  }, { once: true });
+  toggle.addEventListener('click', () => {
+    requested = film.paused;
+    syncPlayback();
+  });
+  document.addEventListener('visibilitychange', syncPlayback);
+  motion.addEventListener('change', () => {
+    if (motion.matches) requested = false;
+    syncPlayback();
+  });
+  new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting;
+    syncPlayback();
+  }).observe(film);
 })();

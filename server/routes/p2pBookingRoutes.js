@@ -308,6 +308,7 @@ router.get("/pipeline", protect, p2pController.getUnifiedPeerPipeline);
    booking creation to close race conditions.
    ========================================================= */
 
+router.get("/designers/:id/access", ...creatorAccess, p2pController.getDesignerAccess);
 router.get("/designers", ...creatorAccess, p2pController.getAvailableDesigners);
 router.get("/:id/payment", ...creatorAccess, p2pController.getBookingPayment);
 

@@ -2087,6 +2087,10 @@ exports.updateProfile = async (req, res) => {
 
   const { bio, portfolio_url, address_line, city, country } = req.body || {};
 
+  const rate = req.body?.starting_rate;
+  if (rate != null && rate !== "" && (!/^\d+(\.\d{1,2})?$/.test(String(rate)) || Number(rate) <= 0 || Number(rate) > 200)) {
+    return res.status(400).json({ message: "Enter a starting rate between $0.01 and $200." });
+  }
   const newProfileImage = req.file?.path || null;
 
   const safeBio = bio === undefined ? null : cleanText(bio, 2000);
@@ -2191,6 +2195,9 @@ exports.updateProfile = async (req, res) => {
       [userId, safeBio, safePortfolio, safeAddress, safeCity, safeCountry],
     );
 
+    if (rate !== undefined) {
+      await client.query("UPDATE designer_profiles SET starting_rate=$1 WHERE user_id=$2", [rate || null, userId]);
+    }
     const updatedRecord = await client.query(
       `
             SELECT
@@ -2202,7 +2209,7 @@ exports.updateProfile = async (req, res) => {
               u.approval_status,
 
               dp.bio,
-              dp.portfolio_url,
+              dp.starting_rate, dp.portfolio_url,
               dp.address_line,
               dp.city,
               dp.country,
@@ -2266,7 +2273,7 @@ exports.getMe = async (req, res) => {
               u.approval_status,
 
               dp.bio,
-              dp.portfolio_url,
+              dp.starting_rate, dp.portfolio_url,
               dp.address_line,
               dp.city,
               dp.country,

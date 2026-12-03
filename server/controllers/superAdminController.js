@@ -219,6 +219,7 @@ const manualPayoutResponse = (row) => {
     designer_country: row.designer_country || null,
 
     amount: row.amount,
+    held_booking: row.held_booking ?? null,
 
     currency: row.currency,
 
@@ -339,7 +340,55 @@ const getAttachedManualPayoutBankAccount = async (queryable, payout) => {
   return result.rows[0] || null;
 };
 
-const validateAttachedBankForManualPayout = async (queryable, payout) => {
+exports.listBookingFollowUps = async (req,res) => {
+  const offset = Number(req.query.offset ?? 0);
+  if (!Number.isSafeInteger(offset) || offset < 0) return res.sendStatus(400);
+  const {rows} = await db.query(`SELECT b.id,b.status,b.dispute_hold,booking_follow_up(b) AS due,
+      c.full_name AS creator,d.full_name AS designer,
+      CASE WHEN b.status IN ('review_prototype','review_final') THEN c.email ELSE d.email END AS contact
+    FROM bookings b JOIN users c ON c.id=b.creator_id JOIN users d ON d.id=b.designer_id
+    WHERE booking_follow_up(b)<=now() ORDER BY due,b.id LIMIT 25 OFFSET $1`,[offset]);
+  res.json({data:rows});
+};
+
+exports.listBookingDisputes = async (req,res) => {
+  const offset = Number(req.query.offset ?? 0);
+  if (!Number.isSafeInteger(offset) || offset < 0) return res.sendStatus(400);
+  const {rows} = await db.query(`SELECT d.*,d.dispute_id AS id,b.designer_id,b.dispute_hold,
+    u.full_name,b.agreed_price,b.stripe_payment_intent_id,r.coverage,r.reviewed_at,r.reviewer,
+    (SELECT json_agg(t) FROM (
+      SELECT amount,currency,provider_transaction_id,sent_before_hold FROM designer_payout_requests
+      WHERE designer_id=b.designer_id AND provider_transaction_id IS NOT NULL
+      ORDER BY completed_at DESC NULLS LAST, requested_at DESC LIMIT 10) t) AS transfers
+    FROM booking_disputes d JOIN bookings b ON b.id=d.booking_id JOIN users u ON u.id=b.designer_id
+    LEFT JOIN booking_dispute_reviews r ON r.review_version=d.review_version
+    ORDER BY b.dispute_hold DESC,d.event_time DESC,d.dispute_id LIMIT 25 OFFSET $1`,[offset]);
+  res.json({data:rows});
+};
+
+exports.reconcileBookingDispute = async (req,res) => {
+  const {coverage,confirmed,version} = req.body ?? {};
+  if (confirmed !== true || typeof version !== "string" || typeof coverage !== "string" ||
+      coverage.trim().length < 12 || coverage.length > 1000)
+    return res.status(400).json({message:"Confirm the loss is covered and describe how."});
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    const saved = await require("../services/bookingDisputes").reconcile(
+      client,req.params.id,version,req.user.id,coverage.trim());
+    await client.query("COMMIT");
+    if (!saved) return res.status(409).json({message:"Review unavailable or already recorded. Refresh the dispute."});
+    return res.sendStatus(204);
+  } catch(error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally { client.release(); }
+};
+
+const validateAttachedBankForManualPayout = async (queryable, payout, alreadySent = false) => {
+  if (await require("../services/bookingDisputes").payoutHeld(queryable,payout.designer_id) && !alreadySent) {
+    return {success:false,code:"PAYOUT_DISPUTED",message:"Disputed booking. Do not transfer funds. Reconcile any transfer already sent."};
+  }
   const bankAccount = await getAttachedManualPayoutBankAccount(
     queryable,
     payout,
@@ -1755,6 +1804,7 @@ exports.getManualPayoutRequests = async (req, res) => {
                   AS designer_country,
 
               pr.amount,
+              (SELECT b.id FROM bookings b WHERE b.designer_id=pr.designer_id AND b.dispute_hold LIMIT 1) AS held_booking,
               pr.currency,
 
               pr.payout_method,
@@ -1880,6 +1930,7 @@ exports.getManualPayoutRequest = async (req, res) => {
                   AS designer_country,
 
               pr.amount,
+              (SELECT b.id FROM bookings b WHERE b.designer_id=pr.designer_id AND b.dispute_hold LIMIT 1) AS held_booking,
               pr.currency,
 
               pr.payout_method,
@@ -1976,6 +2027,7 @@ exports.getManualPayoutRequest = async (req, res) => {
       });
     }
 
+    if (payout.held_booking) return res.status(409).json({message:"Disputed payment. Do not transfer funds."});
     if (!payout.bank_account_id) {
       return res.status(409).json({
         status: "fail",
@@ -2637,6 +2689,7 @@ exports.completeManualPayout = async (req, res) => {
     const bankValidation = await validateAttachedBankForManualPayout(
       client,
       payout,
+      req.body?.sent_before_hold === true,
     );
 
     if (!bankValidation.success) {
@@ -2811,7 +2864,7 @@ exports.completeManualPayout = async (req, res) => {
 
               provider_status =
                   'bank_transfer_completed',
-
+              sent_before_hold = $3,
               provider_transaction_id =
                   $1,
 
@@ -2831,7 +2884,7 @@ exports.completeManualPayout = async (req, res) => {
 
           RETURNING *
         `,
-      [transferReference, payout.id],
+      [transferReference, payout.id, req.body?.sent_before_hold === true],
     );
 
     await activity.record(client, req.user, "manual_payout", payoutId, payout.status, "completed");

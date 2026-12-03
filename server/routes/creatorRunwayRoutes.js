@@ -152,7 +152,15 @@ router.post("/garments",mutations,(req,res,next)=>garmentUpload(req,res,err=>err
 router.delete("/garments/:id",mutations,async(req,res)=>{
   if(!uuid.test(req.params.id))return res.sendStatus(404);
   const result=await db.query("DELETE FROM creator_runway_garments WHERE creator_id=$1 AND id=$2",[req.user.id,req.params.id]);
-  res.sendStatus(result.rowCount?204:404);
+  if(result.rowCount)return res.sendStatus(204);
+  const hidden=await db.query(`INSERT INTO creator_runway_hidden_images(creator_id,image_id)
+    SELECT $1::uuid,id FROM (${libraryImages}) images WHERE id=$2
+    ON CONFLICT DO NOTHING`,[req.user.id,req.params.id]);
+  res.sendStatus(hidden.rowCount?204:404);
+});
+router.delete("/hidden-images",mutations,async(req,res)=>{
+  await db.query("DELETE FROM creator_runway_hidden_images WHERE creator_id=$1",[req.user.id]);
+  res.sendStatus(204);
 });
 const libraryImages = `WITH covers AS (
   SELECT 'design:' || d.id AS source,d.title,
@@ -205,6 +213,7 @@ async function garmentFile(owner,id,thumbnail=false){
 const weeklyPairs = `WITH collection AS (
   SELECT id, title, slot, false AS from_project FROM creator_runway_garments WHERE creator_id=$1
   UNION ALL SELECT id,title,0,true FROM (${libraryImages}) images
+    WHERE NOT EXISTS (SELECT 1 FROM creator_runway_hidden_images h WHERE h.creator_id=$1 AND h.image_id=images.id)
 ), poses AS (
   SELECT id
   FROM creator_runway_photos WHERE creator_id=$1 AND active AND ($2::uuid IS NULL OR id=$2) ORDER BY slot LIMIT 1
@@ -262,7 +271,7 @@ async function startWeekly(req,res){
   req.files={person_image:[{buffer:picture,mimetype:"image/webp"}],
     garment_image:[{buffer:garment,mimetype:"image/webp"}]};
   req.weeklyRunway=true;
-  req.runwayPaidConfirmed=req.body?.confirm_five_credits===true;
+  req.runwayPaidConfirmed=req.body?.confirm_ten_credits===true;
   req.body={mode:"performance",action:"try_on",request_key:keys[0].request_key};
   return require("../controllers/creators/creatorVirtualTryOnController").start(req,res);
 }

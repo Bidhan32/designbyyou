@@ -80,7 +80,6 @@ import {
 
   ImageOff,
 
-  ImagePlus,
 
   Images,
 
@@ -136,7 +135,7 @@ const PHOTOS = Object.freeze({
   multiView: `${IMAGE_ROOT}/multi-view-generator.webp?v=20261020`,
   imageTo3D: `${IMAGE_ROOT}/image-to-3d.webp`,
 
-  edit: `${IMAGE_ROOT}/image-editor.webp`,
+
 
 });
 
@@ -500,37 +499,7 @@ const TOOLS = Object.freeze([
     available: true,
   },
 
-  // 10. AI Image Editor — Upcoming
-
-  // =======================================================
-
-  {
-
-    id: "image-editor",
-
-    title: "AI Image Editor",
-
-    eyebrow: "CREATIVE IMAGE EDITING",
-
-    description:
-
-      "Experiment with colors, details and creative variations in fashion images.",
-
-    outcome: "Image → New variation",
-
-    categories: ["ai", "image"],
-
-    icon: ImagePlus,
-
-    image: PHOTOS.edit,
-
-    imageAlt: "White sneaker beside a restyled sneaker design",
-
-    available: false,
-
-  },
-
-]);
+].filter(tool => tool.available));
 
 // =========================================================
 
@@ -840,9 +809,9 @@ export default function CreatorToolsPage() {
 
   }, [search, activeFilter]);
 
-  const readyTools = filteredTools.filter((tool) => tool.available);
+  const readyTools = filteredTools;
 
-  const upcomingTools = filteredTools.filter((tool) => !tool.available);
+
 
   // =======================================================
 
@@ -861,7 +830,8 @@ export default function CreatorToolsPage() {
           =================================================== */}
 
       <header className="mx-auto max-w-7xl px-5 pt-8 sm:px-8 lg:px-10">
-        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Create</h1>
+        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">AI Tools</h1>
+        <p className="mt-2 text-sm text-muted">10 AI credits per generated image or view. Image to 3D costs 30 credits per model.</p>
         <CreatorCreditBalance />
         <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">Start with a garment, upload a design, or choose an image tool below.</p>
         <Link to="/creator/projects" className="mt-6 flex items-center gap-4 rounded-md border border-line bg-surface p-4 transition hover:border-line focus-visible:outline-2 focus-visible:outline-offset-4 dark:bg-subtle sm:p-4">
@@ -1059,42 +1029,6 @@ export default function CreatorToolsPage() {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
 
               {readyTools.map((tool) => (
-
-                <ToolCard key={tool.id} tool={tool} />
-
-              ))}
-
-            </div>
-
-          </section>
-
-        )}
-
-        {/* ===============================================
-
-            UPCOMING AI TOOLS
-
-            =============================================== */}
-
-        {upcomingTools.length > 0 && (
-
-          <section className="mt-10" aria-label="Upcoming AI tools">
-
-            <SectionHeading
-
-              eyebrow="What's Next"
-
-              title="More AI Tools on the Way"
-
-              description="Explore upcoming features. These previews are illustrative; generation is not yet enabled."
-
-              count={upcomingTools.length}
-
-            />
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-
-              {upcomingTools.map((tool) => (
 
                 <ToolCard key={tool.id} tool={tool} />
 

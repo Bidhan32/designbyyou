@@ -14,9 +14,12 @@ for (const reduced of [false, true]) {
   window.eval(script);
   const doc = window.document;
   const play = doc.getElementById('play-demo');
-  assert.equal(play.getAttribute('aria-pressed'), String(!reduced));
+  assert.equal(play.getAttribute('aria-pressed'), 'false');
+  assert.ok(doc.getElementById('studio-film').controls);
+  assert.ok(doc.getElementById('film-toggle').hidden);
   assert.equal(doc.querySelectorAll('h1').length, 1);
   if (!reduced) {
+    play.click();
     for (let index = 0; index < 4; index++) { const callback = pending; pending = null; callback(); }
     assert.equal(doc.querySelector('.studio').dataset.step, '3');
     assert.equal(play.getAttribute('aria-pressed'), 'false');
@@ -34,7 +37,7 @@ for (const reduced of [false, true]) {
   play.click();
   assert.equal(play.getAttribute('aria-pressed'), 'false');
   assert.equal(pending, null);
-  for (const image of doc.images) assert.ok(fs.existsSync(path.join(__dirname, '../public', image.getAttribute('src'))));
+  for (const image of doc.images) assert.ok(fs.existsSync(path.join(__dirname, '../public', new URL(image.src).pathname)));
   dom.window.close();
 }
-console.log('PASS: homepage demo stages, colour controls, pause/replay, finite autoplay, reduced-motion default and local images.');
+console.log('PASS: homepage demo stages, colour controls, pause/replay, native video controls and local images.');

@@ -355,7 +355,7 @@ async function loadCreator(queryable, creatorId) {
           subscription_current_period_start,
 
           stripe_customer_id,
-          stripe_subscription_id,
+          legacy_discount_subscription_id, stripe_subscription_id,
           stripe_subscription_price_id
 
         FROM users
@@ -381,6 +381,9 @@ function serializeSubscriptionRow(
 
   return {
     plan: tier,
+    legacy_discount_percent: tier === "monthly" && PAID_ACCESS_STATUSES.has(status) &&
+      row.stripe_subscription_id && row.legacy_discount_subscription_id === row.stripe_subscription_id
+      ? ({basic:6,pro:16}[membershipTier(row.stripe_subscription_price_id,stripeMode())] ?? null) : null,
     membership_tier: tier === "monthly" && membershipCheckoutPlans().length
       ? membershipTier(row.stripe_subscription_price_id, stripeMode()) : null,
 
@@ -675,7 +678,7 @@ async function resolveCreatorForSubscription(queryable, subscription) {
             subscription_current_period_start,
 
             stripe_customer_id,
-            stripe_subscription_id,
+            legacy_discount_subscription_id, stripe_subscription_id,
             stripe_subscription_price_id
 
           FROM users
@@ -707,7 +710,7 @@ async function resolveCreatorForSubscription(queryable, subscription) {
             subscription_current_period_start,
 
             stripe_customer_id,
-            stripe_subscription_id,
+            legacy_discount_subscription_id, stripe_subscription_id,
             stripe_subscription_price_id
 
           FROM users
@@ -887,7 +890,7 @@ async function applySubscriptionObjectInternal(subscription, queryable = db) {
           subscription_cancel_at_period_end,
           subscription_current_period_start,
           stripe_customer_id,
-          stripe_subscription_id,
+          legacy_discount_subscription_id, stripe_subscription_id,
           stripe_subscription_price_id
       `,
     [
@@ -1781,7 +1784,7 @@ exports.listMembershipPlans = async (_req, res, next) => {
       WHERE version = 1
       ORDER BY monthly_price_usd_cents NULLS LAST
     `);
-    return res.json({ plans: rows, ai_credits_per_usd: 10 });
+    return res.json({ plans: rows.map(require("../../services/designerAccess").publicPlan), ai_credits_per_usd: 10 });
   } catch (error) {
     return next(error);
   }

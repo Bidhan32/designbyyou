@@ -7,7 +7,7 @@ const sharp = require("sharp");
 const { isolatedServer } = require("./support/isolated-app.cjs");
 const { sandboxDatabase } = require("./support/sandbox-database.cjs");
 
-test("zero-credit runway fitting supports uploads, retries and weekly looks while standalone try-on stays paid", async t => {
+test("uploads and saved looks are free; each new fitting reserves 10 credits", async t => {
   require("dotenv").config({quiet:true});
   const sandbox = await sandboxDatabase();
   const db = sandbox.pool, owner = randomUUID();
@@ -105,7 +105,9 @@ test("zero-credit runway fitting supports uploads, retries and weekly looks whil
     const worker=loader.load("services/runwayWorker.js");
     await worker.processNext();
     assert.equal(submissions,0);
-    assert.equal((await fetch(root+"/weekly/"+rack[0].id,{method:"POST"})).status,202);
+    assert.equal((await fetch(root+"/weekly/"+rack[0].id,{method:"POST"})).status,409);
+    await db.query("UPDATE free_ai_credit_months SET allocated=allowance-10 WHERE user_id=$1",[owner]);
+    assert.equal((await fetch(root+"/billing/"+rack[0].id,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({photo_id:id,confirm_ten_credits:true})})).status,202);
     assert.equal(submissions,1);
     const {rows:[generated]}=await db.query("SELECT id,request_key,provider FROM creator_virtual_tryon_jobs WHERE creator_id=$1 AND status='processing'",[owner]);
     assert.ok(generated);
@@ -114,7 +116,7 @@ test("zero-credit runway fitting supports uploads, retries and weekly looks whil
     await worker.processNext();
     const completed=await (await fetch(root+"/job/"+generated.id)).json();
     assert.equal(completed.data.status,"completed");
-    assert.equal(Number(completed.data.credits_used),0);
+    assert.equal(Number(completed.data.credits_used),10);
     const lineup=await (await fetch(root+"/weekly")).json();
     assert.equal(lineup.length,10);
     const done=lineup.find(look=>look.job_id===generated.id);
@@ -131,25 +133,20 @@ test("zero-credit runway fitting supports uploads, retries and weekly looks whil
     assert.equal((await fetch(root+"/garments/"+rack[0].id,{method:"DELETE"})).status,204);
     assert.equal((await fetch(root+"/garments/"+rack[0].id)).status,404);
     assert.equal((await uploadGarments(10,1)).status,200);
-    // Deleting a saved look does not return its free slot. Simulate nine other
-    // fittings this week, plus one from the prior week.
-    await db.query("DELETE FROM creator_virtual_tryon_jobs WHERE id=$1",[generated.id]);
-    await db.query(`INSERT INTO runway_free_fittings SELECT $1,date_trunc('week',now() AT TIME ZONE 'UTC')::date,gen_random_uuid() FROM generate_series(1,9)`,[owner]);
-    await db.query("INSERT INTO runway_free_fittings VALUES($1,date_trunc('week',now() AT TIME ZONE 'UTC')::date-7,gen_random_uuid())",[owner]);
     assert.equal((await (await fetch(root+"/allowance")).json()).remaining,0);
-    const fit=(index,paid)=>fetch(root+"/billing/"+rack[index].id,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({photo_id:id,confirm_five_credits:paid})});
+    const fit=(index,paid)=>fetch(root+"/billing/"+rack[index].id,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({photo_id:id,confirm_ten_credits:paid})});
     assert.equal((await (await fit(1,false)).json()).code,"RUNWAY_CONFIRM_COST");
     assert.equal((await fit(1,true)).status,402);
     assert.equal(submissions,1);
-    await db.query("UPDATE free_ai_credit_months SET allocated=allowance-5 WHERE user_id=$1",[owner]);
+    await db.query("UPDATE free_ai_credit_months SET allocated=allowance-10 WHERE user_id=$1",[owner]);
     const paid=await (await fit(1,true)).json();
     assert.equal(paid.data.status,"processing");
     assert.equal(await balance(),0);
     await db.query("UPDATE creator_virtual_tryon_jobs SET status='failed' WHERE id=$1",[paid.data.id]);
-    assert.equal(await balance(),5);
+    assert.equal(await balance(),10);
     const next=await (await fit(2,true)).json();
     const saved=await (await fetch(root+"/job/"+next.data.id)).json();
-    assert.equal(Number(saved.data.credits_used),5);
+    assert.equal(Number(saved.data.credits_used),10);
     assert.equal(await balance(),0);
     assert.equal((await (await fit(2,false)).json()).reused,true);
 
@@ -170,6 +167,13 @@ test("zero-credit runway fitting supports uploads, retries and weekly looks whil
       assert.equal((await sharp(Buffer.from(await response.arrayBuffer())).metadata()).format,"webp");
     }
     assert.equal((await (await fetch(root+"/billing/"+library[0].id,{method:"POST"})).json()).code,"RUNWAY_CONFIRM_COST");
+    for(const {id} of library.slice(1)){
+      assert.equal((await fetch(root+"/garments/"+id,{method:"DELETE"})).status,204);
+    }
+    const libraryIds=async()=> (await (await fetch(root+"/weekly")).json()).filter(l=>l.from_project).map(l=>l.id);
+    assert.deepEqual(await libraryIds(),[library[0].id]);
+    assert.equal((await fetch(root+"/hidden-images",{method:"DELETE"})).status,204);
+    assert.deepEqual(await libraryIds(),library.map(l=>l.id));
   } finally {
     if(server){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
     await sandbox.dispose();
