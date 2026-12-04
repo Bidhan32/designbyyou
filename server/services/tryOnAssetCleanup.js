@@ -1,6 +1,7 @@
 "use strict";
 
 const db = require("../config/db");
+const { createHash } = require("node:crypto");
 const { destroyResult } = require("./FashnCreatorTryOnService");
 
 async function processNext() {
@@ -15,7 +16,10 @@ async function processNext() {
   try {
     await destroyResult(asset.public_id);
   } catch (err) {
-    console.warn("[CreatorTryOn] Storage cleanup pending", err.code || err.name, "attempt", asset.attempts);
+    console.warn("[CreatorTryOn] Storage cleanup pending", {
+      assetRef: createHash("sha256").update(asset.public_id).digest("hex").slice(0, 16),
+      attempt: asset.attempts, code: err.code || err.name, ...err.cleanupTrace,
+    });
     const minutes = Math.min(360, 2 ** Math.min(asset.attempts, 9));
     await db.query(`UPDATE public.tryon_asset_cleanup SET next_attempt_at = now() + $3 * interval '1 minute'
       WHERE public_id=$1 AND attempts=$2`, [...params, minutes]);

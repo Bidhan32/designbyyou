@@ -206,29 +206,43 @@ async function destroyResult(publicId) {
   // Results are served through private_download_url. Only the authenticated asset needs deleting.
   const options = { resource_type: "image", type: "authenticated", invalidate: true };
   const httpStatus = err => Number(err?.error?.http_code ?? err?.http_code);
+  const trace = {};
+  // Record short provider status labels only. SDK errors can contain request credentials.
+  const label = value => typeof value === "string" && /^[a-z_ -]{1,32}$/i.test(value)
+    ? value : value == null ? "missing" : "unrecognized";
   try {
     const result = await cloudinary.uploader.destroy(publicId, options);
+    trace.destroy = label(result?.result);
     if (["ok", "not found"].includes(result?.result)) return;
   } catch (err) {
-    if (httpStatus(err) !== 403) throw err;
+    trace.destroyHttp = httpStatus(err) || null;
+    if (trace.destroyHttp !== 403) {
+      throw Object.assign(new TryOnServiceError("Storage deletion failed.", 503, "STORAGE_DESTROY_FAILED"), { cleanupTrace: trace });
+    }
   }
 
   try {
+    trace.stage = "admin_delete";
     const response = await cloudinary.api.delete_resources([publicId], options);
+    trace.adminDelete = label(response?.deleted?.[publicId]);
+    trace.partial = response?.partial === true;
     if (["deleted", "not_found", "not found"].includes(response?.deleted?.[publicId])) return;
     // An ambiguous delete response isn't proof of removal. Check the exact private asset.
     try {
-      await cloudinary.api.resource(publicId, options);
+      trace.stage = "lookup";
+      const resource = await cloudinary.api.resource(publicId, options);
+      trace.lookup = resource?.public_id === publicId ? "matched" : "unconfirmed";
     } catch (lookupError) {
       if (httpStatus(lookupError) === 404) return;
       throw lookupError;
     }
-    throw new TryOnServiceError("The image is still in storage. Your saved result has been kept.", 503, "STORAGE_ASSET_STILL_PRESENT");
+    throw new TryOnServiceError("Storage cleanup is pending.", 503,
+      trace.lookup === "matched" ? "STORAGE_ASSET_STILL_PRESENT" : "STORAGE_LOOKUP_UNCONFIRMED");
   } catch (err) {
-    if ([401, 403].includes(httpStatus(err))) {
-      throw new TryOnServiceError("Image storage denied the deletion. Your try-on remains in your history. Contact support if this continues.", 503, "STORAGE_DELETE_FORBIDDEN");
-    }
-    throw err;
+    trace.httpStatus = httpStatus(err) || null;
+    const failure = err instanceof TryOnServiceError ? err : new TryOnServiceError("Storage cleanup is pending.", 503,
+      [401, 403].includes(trace.httpStatus) ? "STORAGE_DELETE_FORBIDDEN" : "STORAGE_CLEANUP_FAILED");
+    throw Object.assign(failure, { cleanupTrace: trace });
   }
 }
 
