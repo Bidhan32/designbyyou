@@ -202,7 +202,16 @@ async function destroyResult(publicId) {
   if (!publicId || !publicId.startsWith("designbyyou_ai/creator_virtual_tryon/")) {
     throw new TryOnServiceError("Invalid stored image identifier.", 400);
   }
-  const result = await cloudinary.uploader.destroy(publicId, { resource_type: "image", type: "authenticated", invalidate: true });
+  // Results are served through private_download_url. Only the authenticated asset needs deleting.
+  let result;
+  try {
+    result = await cloudinary.uploader.destroy(publicId, { resource_type: "image", type: "authenticated" });
+  } catch (err) {
+    if (Number(err?.http_code) === 403) {
+      throw new TryOnServiceError("Image storage denied the deletion. Your try-on remains in your history. Contact support if this continues.", 503, "STORAGE_DELETE_FORBIDDEN");
+    }
+    throw err;
+  }
   if (!result || !["ok", "not found"].includes(result.result)) {
     throw new TryOnServiceError("Could not delete the stored image.", 503, "DELETE_FAILED");
   }

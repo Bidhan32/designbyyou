@@ -250,6 +250,7 @@ exports.remove = async (req, res) => {
     return res.json({ status: "success", message: "Saved Virtual Try-On deleted." });
   } catch (err) {
     console.error("[CreatorTryOn] Delete:", err.code || err.message);
+    if (err.code === "STORAGE_DELETE_FORBIDDEN") return error(res, 503, err.code, err.message);
     return error(res, 503, "DELETE_FAILED", "Could not delete the generation yet. Please try again.");
   }
 };
