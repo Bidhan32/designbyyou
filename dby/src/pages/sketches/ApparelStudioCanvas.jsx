@@ -1,3 +1,4 @@
+import { useConfirmation } from "../../components/ConfirmationProvider";
 import React, {
     useCallback,
     useRef,
@@ -54,6 +55,7 @@ export default function ApparelStudioCanvas({
     role = "designer"
 }) {
 
+    const confirmAction = useConfirmation();
     const navigate =
         useNavigate();
 
@@ -445,15 +447,13 @@ export default function ApparelStudioCanvas({
     =====================================================*/
 
     const clearDocument =
-        useCallback(() => {
+        useCallback(async () => {
 
             if (lines.length === 0)
                 return;
 
             const confirmed =
-                window.confirm(
-                    "Clear the complete drawing, recognition data, and generated 3D pattern?"
-                );
+                await confirmAction({title:"Clear this drawing?", label:"Clear drawing", description:"This clears the complete drawing, recognition data, and generated 3D pattern."});
 
             if (!confirmed)
                 return;
@@ -463,6 +463,7 @@ export default function ApparelStudioCanvas({
             setStatusMessage("");
 
         }, [
+            confirmAction,
             clearSketch,
             lines.length
         ]);

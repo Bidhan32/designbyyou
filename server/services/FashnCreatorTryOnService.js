@@ -199,11 +199,12 @@ function signedResultUrls(publicId) {
 }
 
 async function destroyResult(publicId) {
-  if (!publicId || !publicId.startsWith("designbyyou_ai/creator_virtual_tryon/")) {
+  const folders = ["designbyyou_ai/creator_virtual_tryon/", "designbyyou_ai/creator_multi_view/", "designbyyou_runway/"];
+  if (typeof publicId !== "string" || !folders.some(folder => publicId.startsWith(folder))) {
     throw new TryOnServiceError("Invalid stored image identifier.", 400);
   }
   // Results are served through private_download_url. Only the authenticated asset needs deleting.
-  const options = { resource_type: "image", type: "authenticated" };
+  const options = { resource_type: "image", type: "authenticated", invalidate: true };
   const httpStatus = err => Number(err?.error?.http_code ?? err?.http_code);
   try {
     const result = await cloudinary.uploader.destroy(publicId, options);

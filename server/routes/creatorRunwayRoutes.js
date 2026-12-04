@@ -100,13 +100,13 @@ router.post(["/photos","/photos/prepare"],mutations,readUpload,savePhoto);
 
 router.delete("/photos/:id",mutations,async(req,res)=>{
   const id=req.params.id,owner=req.user.id;
-  const photo=uuid.test(id) && (await photos(owner)).find(p=>p.id===id);
-  if(!photo) return res.sendStatus(404);
-  if (!photo.thumbnail) {
-    const result=await cloud.uploader.destroy(asset(owner,id),{type:"authenticated",invalidate:true});
-  if(!["ok","not found"].includes(result.result)) return res.sendStatus(502);
-  }
-  await db.query("DELETE FROM creator_runway_photos WHERE id=$1 AND creator_id=$2",[id,owner]);
+  if(!uuid.test(id)) return res.sendStatus(404);
+  const removed=await db.query(`WITH removed AS (
+    DELETE FROM creator_runway_photos WHERE id=$1 AND creator_id=$2 AND active RETURNING thumbnail IS NULL AS legacy
+  ), queued AS (
+    INSERT INTO public.tryon_asset_cleanup (public_id) SELECT $3 FROM removed WHERE legacy ON CONFLICT DO NOTHING
+  ) SELECT 1 FROM removed`,[id,owner,asset(owner,id)]);
+  if(!removed.rowCount) return res.sendStatus(404);
   res.sendStatus(204);
 });
 

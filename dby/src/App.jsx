@@ -1,3 +1,4 @@
+import ConfirmationProvider from "./components/ConfirmationProvider";
 "use strict";
 
 /*
@@ -399,6 +400,7 @@ Application
 function App() {
   return (
     <Router>
+      <ConfirmationProvider>
       <SkipToContent />
       <CreatorScrollReset />
       <AuthProvider>
@@ -753,6 +755,7 @@ Normal admins, creators and designers cannot enter.
           </Elements>
         </ToastProvider>
       </AuthProvider>
+      </ConfirmationProvider>
     </Router>
   );
 }

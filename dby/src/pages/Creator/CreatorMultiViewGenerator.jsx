@@ -1,3 +1,4 @@
+import { useConfirmation } from "../../components/ConfirmationProvider";
 import { useGenerationSelection } from "../../components/generationImage";
 import { useToolHandoff } from "../../components/toolHandoff";
 import ToolBookingAction from "../../components/ToolBookingAction";
@@ -87,6 +88,7 @@ function ViewCard({ title, subtitle, url, state, error, onOpen, onDownload }) {
 }
 
 export default function CreatorMultiViewGenerator() {
+  const confirmAction = useConfirmation();
   const [source, setSource] = useState(null);
   const [context, setContext] = useState(null);
   const [sourcePreview, setSourcePreview] = useState("");
@@ -277,14 +279,17 @@ export default function CreatorMultiViewGenerator() {
   };
   const remove = async entry => {
     if (isActive(entry) || deletingId) return;
-    if (!window.confirm("Permanently delete this multi-view set and its stored images?")) return;
-    setDeletingId(entry.id);
-    try {
-      await API.delete(`${ENDPOINT}/${encodeURIComponent(entry.id)}`);
-      setHistory(old => old.filter(item => item.id !== entry.id));
-      if (job?.id === entry.id) setJob(null);
-    } catch (err) { setError(errorMessage(err, "Could not delete this set.")); }
-    finally { setDeletingId(null); }
+    await confirmAction({ title: "Delete this view set?", label: "Delete set",
+      image: entry.front?.image_url || entry.source?.image_url,
+      description: "All views in this set will be removed from your history. Its stored images will be deleted in the background." }, async () => {
+      setDeletingId(entry.id);
+      try {
+        await API.delete(`${ENDPOINT}/${encodeURIComponent(entry.id)}`);
+        setHistory(old => old.filter(item => item.id !== entry.id));
+        setJob(current => current?.id === entry.id ? null : current);
+      } catch (err) { throw new Error(errorMessage(err, "Could not delete this set.")); }
+      finally { setDeletingId(null); }
+    });
   };
 
   const prepareSelection = useGenerationSelection(acceptPrepared,setError);

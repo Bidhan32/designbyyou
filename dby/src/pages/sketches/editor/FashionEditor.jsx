@@ -1,3 +1,4 @@
+import { useConfirmation } from "../../../components/ConfirmationProvider";
 import { useToolHandoff } from "../../../components/toolHandoff";
 import ToolBookingAction from "../../../components/ToolBookingAction";
 import CreatorCreditBalance from "../../../components/CreatorCreditBalance";
@@ -1546,6 +1547,7 @@ function ClothingMultiRegionColourPanel({
   onApply = null, onApplyArtwork = null, onTransferArtwork = null,
   onEditText = null, onEditPattern = null, onManageArtwork = null, artwork = {}, artworkLayers = {},
 }) {
+  const confirmAction = useConfirmation();
   const [selectedIds, setSelectedIds] = useState([]);
   const [artworkType, setArtworkType] = useState("image");
   const [artworkText, setArtworkText] = useState("DesignByYou");
@@ -1692,7 +1694,7 @@ function ClothingMultiRegionColourPanel({
     const label = operation === "clear-patterns" ? "all fabric patterns"
       : operation === "clear-logos" ? "all logos" : operation === "clear-text" ? "all text layers"
       : operation === "remove-layer" ? "the selected artwork layer" : "all artwork";
-    if (!window.confirm(`Remove ${label} from ${ids.length} garment region(s)? Garment colors stay unchanged. Undo is available.`)) return false;
+    if (!(await confirmAction({ title:"Remove artwork?", label:"Remove artwork", description:`Remove ${label} from ${ids.length} garment region(s)? Garment colors stay unchanged. Undo is available.` }))) return false;
     setCleanupBusy(true);
     try {
       const saved = await onManageArtwork({ operation, regionIds: ids, layerId });
@@ -1722,8 +1724,7 @@ function ClothingMultiRegionColourPanel({
   const transferArtwork = async (operation, mirrorX) => {
     if (disabled || applyingArtwork || transferBusy || !artworkClipboard || !targetIds.length ||
         typeof onTransferArtwork !== "function") return;
-    if (operation === "sync" && !window.confirm(
-      `Replace ALL artwork on ${targetIds.length} selected target region(s)? You can Undo this.`)) return;
+    if (operation === "sync" && !(await confirmAction({ title:"Replace artwork?", label:"Replace artwork", description:`Replace ALL artwork on ${targetIds.length} selected target region(s)? You can Undo this.` }))) return;
     setTransferBusy(true);
     try { await onTransferArtwork({ clipboard: artworkClipboard, targetRegionIds: targetIds, operation, mirrorX }); }
     finally { setTransferBusy(false); }
@@ -1938,6 +1939,7 @@ Fashion Editor
 =========================================================*/
 
 function FashionEditor() {
+  const confirmAction = useConfirmation();
   const navigate = useNavigate();
 
   const { projectId: routeProjectId } = useParams();
@@ -4539,21 +4541,19 @@ function FashionEditor() {
     [layers, moveLayer],
   );
 
-  const handleDeleteActiveLayer = useCallback(() => {
+  const handleDeleteActiveLayer = useCallback(async () => {
     if (!activeLayer || layers.length <= 1) {
       return;
     }
 
-    const confirmed = window.confirm(
-      `Delete "${activeLayer.name}" and all objects inside it?`,
-    );
+    const confirmed = await confirmAction({ title:"Delete this layer?", label:"Delete layer", description:`Remove "${activeLayer.name}" and all objects inside it?` });
 
     if (!confirmed) {
       return;
     }
 
     deleteLayer(activeLayer.id);
-  }, [activeLayer, layers.length, deleteLayer]);
+  }, [activeLayer, layers.length, deleteLayer, confirmAction]);
 
   const handleBrushPresetChange = useCallback(
     (presetId) => {
@@ -11528,7 +11528,7 @@ function FashionEditor() {
           {recoveryDrafts.map(row => <div key={row.key} className="flex flex-wrap items-center gap-3 border-t border-line py-2">
             <span className="min-w-0 flex-1 break-words">{row.project.document.name || "Untitled design"} · {new Date(row.updatedAt).toLocaleString()}</span>
             <button type="button" disabled={projectSaving} className="rounded bg-surface px-3 py-2 text-ink disabled:opacity-50" onClick={() => restoreDraft(row)}>Recover copy</button>
-            <button type="button" className="px-3 py-2 underline" onClick={() => { if (window.confirm("Permanently remove this browser draft?")) void discardDraft(row); }}>Remove</button>
+            <button type="button" className="px-3 py-2 underline" onClick={() => confirmAction({ title:"Remove this browser draft?", label:"Remove draft", description:"This permanently removes the recovery copy stored in this browser." }, () => discardDraft(row))}>Remove</button>
           </div>)}
         </div>}
       </div>}

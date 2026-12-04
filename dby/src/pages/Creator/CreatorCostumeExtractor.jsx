@@ -1,3 +1,4 @@
+import { useConfirmation } from "../../components/ConfirmationProvider";
 import { useGenerationSelection } from "../../components/generationImage";
 import { useToolHandoff } from "../../components/toolHandoff";
 import ToolBookingAction from "../../components/ToolBookingAction";
@@ -396,6 +397,7 @@ function ResultCard({
    ========================================================= */
 
 export default function CreatorCostumeExtractor() {
+  const confirmAction = useConfirmation();
   const fileInputRef = useRef(null);
 
   const requestKeyRef = useRef(null);
@@ -990,13 +992,6 @@ export default function CreatorCostumeExtractor() {
       return;
     }
 
-    if (
-      !window.confirm(
-        "Discard this unconfirmed request? The server might already have created a job that counts toward your hourly limit.",
-      )
-    ) {
-      return;
-    }
 
     requestKeyRef.current = null;
 
@@ -1024,16 +1019,6 @@ export default function CreatorCostumeExtractor() {
       return;
     }
 
-    if (
-      !window.confirm(
-        "Clear all generated image previews from this page?\n\n" +
-          "Any images you already downloaded will stay on your device. " +
-          "Your job and generated results will not be deleted or cancelled. " +
-          "You can load individual results again while they remain available.",
-      )
-    ) {
-      return;
-    }
 
     // Ignore result requests that were already in flight.
     resultsEpochRef.current += 1;
@@ -1480,7 +1465,7 @@ export default function CreatorCostumeExtractor() {
               selection and request key to avoid duplicates.
               <button
                 type="button"
-                onClick={discardAttempt}
+                onClick={() => confirmAction({title:"Discard this attempt?", label:"Discard attempt", description:"A server job may already exist and count toward your hourly limit."}, discardAttempt)}
                 className="mt-1 block font-semibold underline"
               >
                 Discard unconfirmed attempt
@@ -1634,7 +1619,7 @@ export default function CreatorCostumeExtractor() {
               {job && completedCount > 0 && (
                 <button
                   type="button"
-                  onClick={clearGeneratedImages}
+                  onClick={() => confirmAction({title:"Clear generated previews?", label:"Clear previews", description:"This clears the previews from this page. You can reload available results. Downloads and the server job stay available."}, clearGeneratedImages)}
                   disabled={!canClear || restoring || busy}
                   aria-label="Clear all generated image previews"
                   title="Clear generated previews from this page, not from the provider or your downloads"

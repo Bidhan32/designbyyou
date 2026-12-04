@@ -1,3 +1,4 @@
+import { useConfirmation } from "../../components/ConfirmationProvider";
 import { useGenerationSelection } from "../../components/generationImage";
 import { backgroundRemovalPricing } from "../../components/backgroundRemovalPricing";
 import { useEffect, useRef, useState } from "react";
@@ -18,6 +19,7 @@ const uid = () => globalThis.crypto?.randomUUID?.() ||
   });
 
 export default function FittingPhotos({ onChange, onSaved, onBusy, embedded }) {
+  const confirmAction = useConfirmation();
   const isEmbedded = embedded ?? !!onChange;
   const [photos,setPhotos] = useState(null);
   const [queue,setQueue] = useState([]);
@@ -27,7 +29,6 @@ export default function FittingPhotos({ onChange, onSaved, onBusy, embedded }) {
   const [loadError,setLoadError] = useState("");
   const [formError,setFormError] = useState("");
   const [attempt,setAttempt] = useState(0);
-  const [confirmId,setConfirmId] = useState(null);
   const [dragging,setDragging] = useState(false);
   const mounted = useRef(true);
   const saving = useRef(false);
@@ -123,9 +124,9 @@ export default function FittingPhotos({ onChange, onSaved, onBusy, embedded }) {
     } finally {saving.current=false; if (mounted.current) setBusy(false);}
   }
   async function remove(id) {
-    setConfirmId(null); setBusy(true); setFormError("");
+    setBusy(true); setFormError("");
     try {await API.delete(endpoint+"/"+id); setPhotos(prev=>prev.filter(p=>p.id!==id)); onChange?.();}
-    catch {setFormError("Could not remove the photo.");} finally {setBusy(false);}
+    catch {throw new Error("Could not remove the photo. Please try again.");} finally {setBusy(false);}
   }
 
   const cells = [...(photos||[]).map(p=>({kind:"saved",p})),...queue.map(q=>({kind:"queue",q}))];
@@ -149,11 +150,9 @@ export default function FittingPhotos({ onChange, onSaved, onBusy, embedded }) {
           if (c?.kind==="saved") { const p=c.p; return <li key={p.id} className="ps-slot" data-kind="saved" style={style}>
             <PrivateImage path={endpoint+"/"+p.id+"/file"} fallback={p.url} alt={"Fitting photo "+p.slot}/>
             <span className="ps-badge"><Check size={12} aria-hidden="true"/> Saved</span>
-            {confirmId===p.id
-              ? <div className="ps-confirm" role="group" aria-label="Confirm removal"><span>Remove?</span>
-                  <button type="button" disabled={busy} onClick={()=>remove(p.id)}>Yes</button>
-                  <button type="button" onClick={()=>setConfirmId(null)}>No</button></div>
-              : <button type="button" className="ps-x" aria-label={"Remove photo "+p.slot} disabled={busy} onClick={()=>setConfirmId(p.id)}><X size={16}/></button>}
+            <button type="button" className="ps-x" aria-label={"Remove photo "+p.slot} disabled={busy}
+                onClick={() => confirmAction({title:"Remove your model photo?", label:"Remove photo", image:p.url,
+                  description:"This also removes its runway lineup. Generated images stay in your private try-on history."}, () => remove(p.id))}><X size={16}/></button>
           </li>; }
           if (c?.kind==="queue") { const q=c.q; return <li key={q.id} className="ps-slot" data-kind="queue" data-state={q.state} style={style}>
             <img src={q.url} alt={"Selected fitting photo "+(i+1)} draggable={false}/>

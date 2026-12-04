@@ -1,3 +1,4 @@
+import { useConfirmation } from "../../components/ConfirmationProvider";
 import { useGenerationSelection } from "../../components/generationImage";
 import { useToolHandoff } from "../../components/toolHandoff";
 import ToolBookingAction from "../../components/ToolBookingAction";
@@ -110,6 +111,7 @@ async function croppedFile(file, crop, nativeSize = false) {
 }
 
 export default function CreatorPatternExtractor() {
+  const confirmAction = useConfirmation();
   const inputRef = useRef(null);
   const imageSurfaceRef = useRef(null);
   const dragStartRef = useRef(null);
@@ -405,7 +407,6 @@ export default function CreatorPatternExtractor() {
   }
   function discardAttempt() {
     if (busy || job || !pendingAttempt) return;
-    if (!window.confirm("Discard this unconfirmed job-creation attempt? A server job may already exist and count toward your limit.")) return;
     dropSession(ATTEMPT_KEY); setPendingAttempt(null); setError("");
   }
 
@@ -517,7 +518,7 @@ export default function CreatorPatternExtractor() {
             {statusText && <p className="mt-2 text-center text-xs" role="status">{statusText}</p>}
           {pendingAttempt && !job && <div className="mt-3 rounded-md border border-line bg-canvas p-3 text-xs text-action dark:bg-subtle">
             Previous creation attempt is unconfirmed. The same request ID will be reused to avoid duplicate jobs.
-            <button type="button" onClick={discardAttempt} className="mt-2 block font-semibold underline">Discard unconfirmed attempt</button>
+            <button type="button" onClick={() => confirmAction({ title:"Discard this attempt?", label:"Discard attempt", description:"A server job may already exist and count toward your limit." }, discardAttempt)} className="mt-2 block font-semibold underline">Discard unconfirmed attempt</button>
           </div>}
           {error && <div role="alert" className="mt-3 flex items-start gap-2 rounded-md border border-line bg-canvas p-3 text-xs text-action dark:bg-subtle">
             <AlertCircle size={16} className="shrink-0"/><span className="flex-1">{error}</span>
@@ -544,7 +545,7 @@ export default function CreatorPatternExtractor() {
             {image && <div className="flex gap-2">
               <button type="button" onClick={() => {try {pngDownload(image);} catch(e) {setError(errorMessage(e));}}}
                 className="inline-flex min-h-9 items-center gap-2 rounded-md bg-subtle px-4 text-xs font-bold text-ink hover:bg-subtle"><Download size={15}/> Download PNG</button>
-              <button type="button" onClick={clearImage} className="inline-flex min-h-9 items-center gap-2 rounded-md border border-line px-3 text-xs font-semibold text-action"><Trash2 size={14}/> Clear</button>
+              <button type="button" onClick={() => confirmAction({ title:"Clear the preview?", label:"Clear preview", description:"This clears the preview from this browser. Your extraction job stays available." }, clearImage)} className="inline-flex min-h-9 items-center gap-2 rounded-md border border-line px-3 text-xs font-semibold text-action"><Trash2 size={14}/> Clear</button>
             </div>}
           </div>
           <ToolBookingAction tool="Pattern Extractor" src={image} />

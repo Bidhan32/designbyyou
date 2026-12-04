@@ -367,10 +367,20 @@ exports.remove = async (req, res) => {
     if (!["completed", "partial", "failed"].includes(state)) {
       return fail(res, 409, "GENERATION_ACTIVE", "Wait until all view generations finish before deleting.");
     }
-    const assets = [current.row.source_public_id, current.row.context_public_id,
-      ...current.views.map(v => v.output_public_id)].filter(Boolean);
-    await Promise.all(assets.map(id => multi.destroyImage(id)));
-    await db.query(`DELETE FROM public.creator_multi_view_jobs WHERE id=$1 AND creator_id=$2`, [jobId, creatorId]);
+    // All CTEs see the same snapshot, including view rows removed by the cascade.
+    const removed = await db.query(`WITH removed AS (
+      DELETE FROM public.creator_multi_view_jobs j WHERE j.id=$1 AND j.creator_id=$2
+      AND NOT EXISTS (SELECT 1 FROM public.creator_multi_view_images v WHERE v.job_id=j.id
+        AND v.status NOT IN ('completed','failed'))
+      RETURNING id, source_public_id, context_public_id
+    ), assets(public_id) AS (
+      SELECT source_public_id FROM removed UNION SELECT context_public_id FROM removed
+      UNION SELECT v.output_public_id FROM public.creator_multi_view_images v JOIN removed r ON v.job_id=r.id
+    ), queued AS (
+      INSERT INTO public.tryon_asset_cleanup (public_id) SELECT public_id FROM assets WHERE public_id IS NOT NULL
+      ON CONFLICT DO NOTHING
+    ) SELECT id FROM removed`, [jobId, creatorId]);
+    if (!removed.rowCount) return fail(res, 409, "SET_CHANGED", "Refresh your history to see the current view set.");
     return res.json({ status: "success", message: "Multi-view set deleted." });
   } catch (err) {
     console.error("[MultiView] Delete failed:", err.code || err.message);

@@ -1,3 +1,4 @@
+import { useConfirmation } from "../../components/ConfirmationProvider";
 import { previewableImage } from "../../components/generationImage";
 import { backgroundRemovalPricing } from "../../components/backgroundRemovalPricing";
 import { useEffect, useRef, useState } from "react";
@@ -31,6 +32,7 @@ function centerItem(el) {
 }
 
 export default function MyRunway() {
+  const confirmAction = useConfirmation();
   const [revision,refresh]=useState(0);
 
   const [photos,setPhotos]=useState([]);
@@ -93,15 +95,19 @@ export default function MyRunway() {
     finally{setSavingRack(false);}
   }
   async function removeGarment({id,from_project}){
-    if(!from_project && !window.confirm("Remove this upload from your rack? Saved fittings for this upload will no longer be available here."))return;
-    setSavingRack(true);setRackError("");
-    try{
-      await API.delete(root+"/garments/"+id);
-      setLooks(items=>items.filter(item=>item.id!==id));
-      if(selected===id){setSelected(null);setWaiting(false);}
-      // Keep the displayed fitting until the creator chooses another look.
-    }catch{setRackError("Could not remove this garment. Try again.");}
-    finally{setSavingRack(false);}
+    await confirmAction({ title: from_project ? "Hide this design from your rack?" : "Remove this uploaded garment?",
+      label: from_project ? "Hide design" : "Remove garment",
+      description: from_project ? "Your original project or Showcase design stays available. You can restore hidden rack images later."
+        : "Saved fittings for this upload will no longer be available on this rack." }, async () => {
+      setSavingRack(true);setRackError("");
+      try{
+        await API.delete(root+"/garments/"+id);
+        setLooks(items=>items.filter(item=>item.id!==id));
+        if(selected===id){setSelected(null);setWaiting(false);}
+        // Keep the displayed fitting until the creator chooses another look.
+      }catch(err){throw new Error(err.response?.data?.message || "Could not remove this garment. Try again.");}
+      finally{setSavingRack(false);}
+    });
   }
   const photo=photos.find(p=>p.id===photoId);
   useEffect(()=>{

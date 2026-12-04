@@ -25,7 +25,7 @@ function UploadCard({ design, role, onDeleted }) {
           {images.map((image, index) => <img key={image.id || index} src={imageUrl(image.image_url)} alt={`Gallery image ${index + 1}`} loading="lazy" className="mt-2 w-full rounded" />)}
         </details>}
         {design.is_public && design.is_published && design.slug && <Link to={`/${role}/showcase/${encodeURIComponent(design.slug)}`} className="mt-3 inline-block text-sm underline">View in Showcase</Link>}
-        {role === "creator" && <DeleteProjectButton upload item={design} onDeleted={onDeleted} />}
+        {role === "creator" && <DeleteProjectButton upload item={design} preview={cover && imageUrl(cover)} onDeleted={onDeleted} />}
       </div>
     </article>
   );

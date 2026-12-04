@@ -1,3 +1,4 @@
+import { useConfirmation } from "../../components/ConfirmationProvider";
 import { useGenerationSelection } from "../../components/generationImage";
 import { useToolHandoff } from "../../components/toolHandoff";
 import ToolBookingAction from "../../components/ToolBookingAction";
@@ -78,6 +79,7 @@ function UploadField({ id, label, help, file, preview, disabled, onChange, input
 }
 
 export default function CreatorVirtualTryOn({ initialGarment = null, embedded = false, campaign = false, bookingUrl }) {
+  const confirmAction = useConfirmation();
   const [person, setPerson] = useState(null);
   const [garment, setGarment] = useState(initialGarment);
   const [original, setOriginal] = useState(null);
@@ -95,10 +97,7 @@ export default function CreatorVirtualTryOn({ initialGarment = null, embedded = 
   const [historyError, setHistoryError] = useState("");
   const [progressError, setProgressError] = useState("");
   const [deletingId, setDeletingId] = useState(null);
-  const [deleteTarget, setDeleteTarget] = useState(null);
-  const deleteDialog = useRef(null);
   const historyHeading = useRef(null);
-  const [deleteError, setDeleteError] = useState("");
   const requestKey = useRef(null);
   const personInput = useRef(null);
   const garmentInput = useRef(null);
@@ -272,17 +271,13 @@ export default function CreatorVirtualTryOn({ initialGarment = null, embedded = 
 
   const deleteJob = async (entry) => {
     if (!entry || isActive(entry) || deletingId) return;
-    if (deleteTarget?.id !== entry.id) return;
-    setDeleteError("");
     setDeletingId(entry.id);
     try {
       await API.delete(`${ENDPOINT}/${encodeURIComponent(entry.id)}`);
       setHistory((old) => old.filter((item) => item.id !== entry.id));
       setJob(current => current?.id === entry.id ? null : current);
-      deleteDialog.current?.close();
-      historyHeading.current?.focus();
     } catch (err) {
-      setDeleteError(getMessage(err, "Could not delete this generation."));
+      throw new Error(getMessage(err, "Could not delete this generation."));
     } finally {
       setDeletingId(null);
     }
@@ -394,34 +389,13 @@ export default function CreatorVirtualTryOn({ initialGarment = null, embedded = 
                     {entry.image_url ? <img src={entry.image_url} loading="lazy" alt="Saved Virtual Try-On" className="aspect-[3/4] w-full object-cover" /> : <div className="flex aspect-[3/4] items-center justify-center bg-subtle text-xs text-muted">{isActive(entry) ? "Generating..." : entry.status}</div>}
                     <div className="p-3"><p className="text-xs font-semibold capitalize">{entry.category} · {entry.mode}</p><p className="mt-1 text-xs text-muted">{dateLabel(entry.created_at)}</p></div>
                   </button>
-                  {!isActive(entry) && <button type="button" aria-haspopup="dialog" onClick={() => {
-                    setDeleteError("");
-                    setDeleteTarget(entry);
-                    deleteDialog.current.showModal();
+                  {!isActive(entry) && <button type="button" aria-haspopup="dialog" onClick={async () => {
+                    if (await confirmAction({ title:"Delete this try-on?", label:"Delete result", image:entry.image_url, detail:dateLabel(entry.created_at),
+                      description:"This removes the result from your history immediately. The stored image is deleted in the background." }, () => deleteJob(entry))) historyHeading.current?.focus();
                   }} className="flex min-h-11 w-full items-center justify-center gap-2 border-t border-line text-xs font-semibold text-muted hover:bg-subtle hover:text-ink"><Trash2 size={14} />Delete result</button>}
                 </article>
               ))}
             </div>}
-          <dialog ref={deleteDialog} aria-labelledby="delete-tryon-title" aria-describedby="delete-tryon-description"
-            onCancel={event => { if (deletingId) event.preventDefault(); }}
-            onClose={() => setDeleteTarget(null)}
-            className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-sm overflow-y-auto rounded-2xl border border-line bg-surface p-5 text-ink shadow-2xl backdrop:bg-black/65 sm:p-6">
-            <div className="flex items-center gap-4">
-              {deleteTarget?.image_url && <img src={deleteTarget.image_url} alt="Selected try-on" className="h-20 w-16 shrink-0 rounded-lg bg-subtle object-contain" />}
-              <div>
-                <h2 id="delete-tryon-title" className="text-xl font-semibold">Delete this try-on?</h2>
-                <p className="mt-1 text-xs text-muted">{dateLabel(deleteTarget?.created_at)}</p>
-              </div>
-            </div>
-            <p id="delete-tryon-description" className="mt-4 text-sm text-muted">This removes the result from your history immediately. The stored image is deleted in the background.</p>
-            {deleteError && <p role="alert" className="mt-3 rounded-md bg-subtle p-3 text-sm">{deleteError}</p>}
-            <div className="mt-6 grid grid-cols-2 gap-3">
-              <button type="button" autoFocus disabled={!!deletingId} onClick={() => deleteDialog.current.close()} className="min-h-11 rounded-lg border border-line text-sm font-semibold hover:bg-subtle disabled:opacity-50">Cancel</button>
-              <button type="button" disabled={!!deletingId || !deleteTarget} onClick={() => deleteJob(deleteTarget)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-red-700 px-3 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-60">
-                {deletingId && <Loader2 size={15} className="animate-spin" />}{deletingId ? "Deleting…" : "Delete result"}
-              </button>
-            </div>
-          </dialog>
         </section>}
       </div>
     </div>

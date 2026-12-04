@@ -1,3 +1,4 @@
+import { useConfirmation } from "../../../components/ConfirmationProvider";
 import TryOnButton from "../../Creator/TryOnButton";
 import { projectedUvToArtworkOffset } from "./Garment3DViewer.helpers.js";
 import "./Garment3DViewer.css";
@@ -476,6 +477,7 @@ export default function Garment3DViewer({
   canTryOn = false, disabled = false, onUndo, onRedo, canUndo = false, canRedo = false,
   modelUrl = null, className = "", onError = null, onExit = null,
 }) {
+  const confirmAction = useConfirmation();
   const modelConfig = getGarment3DConfig(templateId);
   const supported = Boolean(modelConfig?.url && getClothingTemplate(templateId));
   // Existing explicit modelUrl overrides stay supported, but do not turn an
@@ -902,7 +904,7 @@ export default function Garment3DViewer({
       : operation === "clear-text" ? "text layers"
       : operation === "clear-patterns" ? "fabric patterns"
       : operation === "remove-layer" ? "the selected layer" : "all artwork";
-    if (!window.confirm(`Remove ${label} from ${targetIds.length} region(s)? Colors will remain unchanged and Undo can restore the artwork.`)) return false;
+    if (!(await confirmAction({ title:"Remove artwork?", label:"Remove artwork", description:`Remove ${label} from ${targetIds.length} region(s)? Colors will remain unchanged and Undo can restore the artwork.` }))) return false;
     setCleanupBusy(true);
     try {
       const saved = await onManageArtwork({ operation, regionIds: targetIds, layerId });
@@ -936,8 +938,7 @@ export default function Garment3DViewer({
     typeof onArtworkTransfer === "function");
   const transferArtwork = async (operation, mirrorX = false) => {
     if (!canTransfer || (operation === "sync" && artworkClipboard.scope !== "region")) return;
-    if (operation === "sync" && !window.confirm(
-      `Replace ALL artwork on ${transferTargets.length} selected region(s)? This can be undone.`)) return;
+    if (operation === "sync" && !(await confirmAction({ title:"Replace artwork?", label:"Replace artwork", description:`Replace ALL artwork on ${transferTargets.length} selected region(s)? This can be undone.` }))) return;
     setBusy(true);
     try {
       await onArtworkTransfer({ clipboard: artworkClipboard,
@@ -1021,9 +1022,9 @@ export default function Garment3DViewer({
     finally { setBusy(false); }
   };
 
-  const clearRegionArtwork = () => {
+  const clearRegionArtwork = async () => {
     if (!editable || busy || cleanupBusy || placementSaving || placementRef.current || transformRef.current || layers.length === 0) return;
-    if (!window.confirm(`Clear all logos, text, and patterns from ${selectedRegion}? You can Undo this.`)) return;
+    if (!(await confirmAction({ title:"Clear region artwork?", label:"Clear artwork", description:`Remove all logos, text, and patterns from ${selectedRegion}? You can undo this.` }))) return;
     setPlacementMode(false);
     updateArtwork({ pattern: null, logos: [], texts: [] }, "Clear all 3D region artwork");
     setSelectedLayerId("");

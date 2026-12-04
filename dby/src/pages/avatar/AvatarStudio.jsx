@@ -1,3 +1,4 @@
+import { useConfirmation } from "../../components/ConfirmationProvider";
 import React, {
   useCallback,
   useEffect,
@@ -1193,6 +1194,7 @@ function DesignCard({
    ========================================================= */
 
 export default function AvatarStudio() {
+  const confirmAction = useConfirmation();
   const { user } =
     useAuth();
 
@@ -1899,9 +1901,7 @@ export default function AvatarStudio() {
         }
 
         const confirmed =
-          window.confirm(
-            "Reset your Fashion Persona to the default avatar? Your current avatar customization and featured design will be removed.",
-          );
+          await confirmAction({ title:"Reset your Fashion Persona?", label:"Reset avatar", description:"Your avatar will return to its default appearance and its featured design will be unlinked." });
 
         if (!confirmed) {
           return;
@@ -1958,6 +1958,7 @@ export default function AvatarStudio() {
       },
       [
         applyAvatarResponse,
+        confirmAction,
         resetting,
         saving,
       ],
