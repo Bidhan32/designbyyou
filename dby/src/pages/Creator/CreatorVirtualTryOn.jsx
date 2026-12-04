@@ -413,7 +413,7 @@ export default function CreatorVirtualTryOn({ initialGarment = null, embedded = 
                 <p className="mt-1 text-xs text-muted">{dateLabel(deleteTarget?.created_at)}</p>
               </div>
             </div>
-            <p id="delete-tryon-description" className="mt-4 text-sm text-muted">This permanently removes the saved result from your try-on history.</p>
+            <p id="delete-tryon-description" className="mt-4 text-sm text-muted">This removes the result from your history immediately. The stored image is deleted in the background.</p>
             {deleteError && <p role="alert" className="mt-3 rounded-md bg-subtle p-3 text-sm">{deleteError}</p>}
             <div className="mt-6 grid grid-cols-2 gap-3">
               <button type="button" autoFocus disabled={!!deletingId} onClick={() => deleteDialog.current.close()} className="min-h-11 rounded-lg border border-line text-sm font-semibold hover:bg-subtle disabled:opacity-50">Cancel</button>

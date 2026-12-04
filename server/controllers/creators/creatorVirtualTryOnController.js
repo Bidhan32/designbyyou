@@ -245,12 +245,19 @@ exports.remove = async (req, res) => {
     if (["submitting", "processing", "saving"].includes(job.status)) {
       return error(res, 409, "JOB_ACTIVE", "Wait until generation finishes before deleting it.");
     }
-    if (job.output_public_id) await tryOn.destroyResult(job.output_public_id);
-    await db.query(`DELETE FROM public.creator_virtual_tryon_jobs WHERE id=$1 AND creator_id=$2`, [jobId, id]);
+    // Commit the history removal and its durable storage cleanup request together.
+    const removed = await db.query(`WITH removed AS (
+      DELETE FROM public.creator_virtual_tryon_jobs WHERE id=$1 AND creator_id=$2
+        AND status IN ('completed','failed') RETURNING output_public_id
+    ), queued AS (
+      INSERT INTO public.tryon_asset_cleanup (public_id)
+      SELECT output_public_id FROM removed WHERE output_public_id IS NOT NULL
+      ON CONFLICT (public_id) DO NOTHING
+    ) SELECT 1 FROM removed`, [jobId, id]);
+    if (!removed.rowCount) return error(res, 409, "JOB_CHANGED", "Refresh your history to see the current generation status.");
     return res.json({ status: "success", message: "Saved Virtual Try-On deleted." });
   } catch (err) {
     console.error("[CreatorTryOn] Delete:", err.code || err.message);
-    if (["STORAGE_DELETE_FORBIDDEN", "STORAGE_ASSET_STILL_PRESENT"].includes(err.code)) return error(res, 503, err.code, err.message);
     return error(res, 503, "DELETE_FAILED", "Could not delete the generation yet. Please try again.");
   }
 };
