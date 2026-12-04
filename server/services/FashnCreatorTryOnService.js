@@ -203,25 +203,31 @@ async function destroyResult(publicId) {
     throw new TryOnServiceError("Invalid stored image identifier.", 400);
   }
   // Results are served through private_download_url. Only the authenticated asset needs deleting.
-  let result;
+  const options = { resource_type: "image", type: "authenticated" };
+  const httpStatus = err => Number(err?.error?.http_code ?? err?.http_code);
   try {
-    result = await cloudinary.uploader.destroy(publicId, { resource_type: "image", type: "authenticated" });
+    const result = await cloudinary.uploader.destroy(publicId, options);
+    if (["ok", "not found"].includes(result?.result)) return;
   } catch (err) {
-    if (Number(err?.http_code) !== 403) throw err;
-    // Request deletion of this one asset through the authenticated asset-management API.
-    try {
-      const response = await cloudinary.api.delete_resources([publicId], { resource_type: "image", type: "authenticated" });
-      if (["deleted", "not_found"].includes(response?.deleted?.[publicId])) return;
-      throw new TryOnServiceError("Image storage did not confirm deletion.", 503, "DELETE_FAILED");
-    } catch (managementError) {
-      if ([401, 403].includes(Number(managementError?.error?.http_code ?? managementError?.http_code))) {
-        throw new TryOnServiceError("Image storage denied the deletion. Your try-on remains in your history. Contact support if this continues.", 503, "STORAGE_DELETE_FORBIDDEN");
-      }
-      throw managementError;
-    }
+    if (httpStatus(err) !== 403) throw err;
   }
-  if (!result || !["ok", "not found"].includes(result.result)) {
-    throw new TryOnServiceError("Could not delete the stored image.", 503, "DELETE_FAILED");
+
+  try {
+    const response = await cloudinary.api.delete_resources([publicId], options);
+    if (["deleted", "not_found", "not found"].includes(response?.deleted?.[publicId])) return;
+    // An ambiguous delete response isn't proof of removal. Check the exact private asset.
+    try {
+      await cloudinary.api.resource(publicId, options);
+    } catch (lookupError) {
+      if (httpStatus(lookupError) === 404) return;
+      throw lookupError;
+    }
+    throw new TryOnServiceError("The image is still in storage. Your saved result has been kept.", 503, "STORAGE_ASSET_STILL_PRESENT");
+  } catch (err) {
+    if ([401, 403].includes(httpStatus(err))) {
+      throw new TryOnServiceError("Image storage denied the deletion. Your try-on remains in your history. Contact support if this continues.", 503, "STORAGE_DELETE_FORBIDDEN");
+    }
+    throw err;
   }
 }
 
