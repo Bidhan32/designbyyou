@@ -95,6 +95,8 @@ export default function CreatorVirtualTryOn({ initialGarment = null, embedded = 
   const [historyError, setHistoryError] = useState("");
   const [progressError, setProgressError] = useState("");
   const [deletingId, setDeletingId] = useState(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [deleteError, setDeleteError] = useState("");
   const requestKey = useRef(null);
   const personInput = useRef(null);
   const garmentInput = useRef(null);
@@ -268,14 +270,16 @@ export default function CreatorVirtualTryOn({ initialGarment = null, embedded = 
 
   const deleteJob = async (entry) => {
     if (isActive(entry) || deletingId) return;
-    if (!window.confirm("Delete this saved Virtual Try-On image permanently?")) return;
+    if (confirmDeleteId !== entry.id) return;
+    setDeleteError("");
     setDeletingId(entry.id);
     try {
       await API.delete(`${ENDPOINT}/${encodeURIComponent(entry.id)}`);
       setHistory((old) => old.filter((item) => item.id !== entry.id));
-      if (job?.id === entry.id) setJob(null);
+      setJob(current => current?.id === entry.id ? null : current);
+      setConfirmDeleteId(null);
     } catch (err) {
-      setError(getMessage(err, "Could not delete this generation."));
+      setDeleteError(getMessage(err, "Could not delete this generation."));
     } finally {
       setDeletingId(null);
     }
@@ -387,7 +391,14 @@ export default function CreatorVirtualTryOn({ initialGarment = null, embedded = 
                     {entry.image_url ? <img src={entry.image_url} loading="lazy" alt="Saved Virtual Try-On" className="aspect-[3/4] w-full object-cover" /> : <div className="flex aspect-[3/4] items-center justify-center bg-subtle text-xs text-muted">{isActive(entry) ? "Generating..." : entry.status}</div>}
                     <div className="p-3"><p className="text-xs font-semibold capitalize">{entry.category} · {entry.mode}</p><p className="mt-1 text-xs text-muted">{dateLabel(entry.created_at)}</p></div>
                   </button>
-                  {!isActive(entry) && <button type="button" disabled={deletingId === entry.id} onClick={() => deleteJob(entry)} className="flex min-h-9 w-full items-center justify-center gap-2 border-t border-line p-2 text-xs text-action disabled:opacity-50"><Trash2 size={14} />{deletingId === entry.id ? "Deleting..." : "Delete result"}</button>}
+                  {!isActive(entry) && (confirmDeleteId === entry.id ? <div className="space-y-2 border-t border-line p-3 text-xs">
+                    <p>Permanently delete this try-on?</p>
+                    {deleteError && <p role="alert">{deleteError}</p>}
+                    <div className="flex gap-3">
+                      <button type="button" disabled={!!deletingId} onClick={() => setConfirmDeleteId(null)} className="min-h-9 px-2">Cancel</button>
+                      <button type="button" disabled={!!deletingId} onClick={() => deleteJob(entry)} className="min-h-9 px-2 font-semibold text-action">{deletingId ? "Deleting..." : "Delete"}</button>
+                    </div>
+                  </div> : <button type="button" disabled={!!deletingId} onClick={() => { setDeleteError(""); setConfirmDeleteId(entry.id); }} className="flex min-h-9 w-full items-center justify-center gap-2 border-t border-line p-2 text-xs text-action disabled:opacity-50"><Trash2 size={14} />Delete result</button>)}
                 </article>
               ))}
             </div>}

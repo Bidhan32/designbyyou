@@ -207,10 +207,18 @@ async function destroyResult(publicId) {
   try {
     result = await cloudinary.uploader.destroy(publicId, { resource_type: "image", type: "authenticated" });
   } catch (err) {
-    if (Number(err?.http_code) === 403) {
-      throw new TryOnServiceError("Image storage denied the deletion. Your try-on remains in your history. Contact support if this continues.", 503, "STORAGE_DELETE_FORBIDDEN");
+    if (Number(err?.http_code) !== 403) throw err;
+    // Request deletion of this one asset through the authenticated asset-management API.
+    try {
+      const response = await cloudinary.api.delete_resources([publicId], { resource_type: "image", type: "authenticated" });
+      if (["deleted", "not_found"].includes(response?.deleted?.[publicId])) return;
+      throw new TryOnServiceError("Image storage did not confirm deletion.", 503, "DELETE_FAILED");
+    } catch (managementError) {
+      if ([401, 403].includes(Number(managementError?.error?.http_code ?? managementError?.http_code))) {
+        throw new TryOnServiceError("Image storage denied the deletion. Your try-on remains in your history. Contact support if this continues.", 503, "STORAGE_DELETE_FORBIDDEN");
+      }
+      throw managementError;
     }
-    throw err;
   }
   if (!result || !["ok", "not found"].includes(result.result)) {
     throw new TryOnServiceError("Could not delete the stored image.", 503, "DELETE_FAILED");
