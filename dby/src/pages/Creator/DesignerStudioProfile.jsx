@@ -5,13 +5,16 @@ import API from "../../api/axios";
 
 export default function DesignerStudioProfile() {
   const { designerId } = useParams();
+  return <Studio key={designerId} designerId={designerId} />;
+}
+
+function Studio({ designerId }) {
   const [studio, setStudio] = useState(null);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
-    setError("");
     API.get("/all/designers/" + encodeURIComponent(designerId), { signal: controller.signal })
       .then(({ data }) => {
         if (!controller.signal.aborted) setStudio(data.data);
@@ -28,7 +31,7 @@ export default function DesignerStudioProfile() {
 
   return <main className="mx-auto max-w-6xl space-y-8 p-4 text-ink sm:p-8">
     <Link className="text-sm underline underline-offset-4" to="/creator/directory">Back to designers</Link>
-    {error ? <p role="alert">{error} <button className="underline" onClick={() => setAttempt(attempt + 1)}>Retry</button></p>
+    {error ? <p role="alert">{error} <button className="underline" onClick={() => { setError(""); setAttempt(attempt + 1); }}>Retry</button></p>
       : studio?.id !== designerId ? <p role="status">Loading portfolio...</p> : <>
       <header className="flex flex-wrap items-center gap-5 border-b border-line py-8">
         {studio.profile_image_url && <img className="size-20 rounded-full object-cover" src={media(studio.profile_image_url)} alt="" />}

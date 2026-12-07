@@ -1,12 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export default function BookingReferenceInput({ file, onChange, disabled }) {
-  const [preview, setPreview] = useState("");
+  const preview = useRef(null);
   const [error, setError] = useState("");
   useEffect(() => {
-    if (!file) { setPreview(""); return; }
+    if (!file || !preview.current) return;
     const url = URL.createObjectURL(file);
-    setPreview(url);
+    preview.current.src = url;
     return () => URL.revokeObjectURL(url);
   }, [file]);
 
@@ -28,7 +28,7 @@ export default function BookingReferenceInput({ file, onChange, disabled }) {
     </label>
     {error && <p role="alert">{error}</p>}
     {file && <div className="flex items-center gap-3">
-      {preview && <img className="h-20 w-20 rounded object-contain" src={preview} alt="Selected booking reference" />}
+      <img ref={preview} className="h-20 w-20 rounded object-contain" alt="Selected booking reference" />
       <button type="button" className="underline" onClick={() => { onChange(null); setError(""); }}>Remove image</button>
     </div>}
   </fieldset>;

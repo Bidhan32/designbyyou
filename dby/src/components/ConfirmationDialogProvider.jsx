@@ -1,8 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 
-const ConfirmationContext = createContext(null);
-export const useConfirmation = () => useContext(ConfirmationContext);
+import { ConfirmationContext } from "./confirmationContext";
 
 export default function ConfirmationProvider({ children }) {
   const { key } = useLocation();
@@ -10,6 +9,7 @@ export default function ConfirmationProvider({ children }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const current = useRef(null);
+  const running = useRef(null);
   const dialog = useRef(null);
   const confirm = useCallback((options, action) => new Promise(resolve => {
     if (current.current) return resolve(false);
@@ -22,6 +22,7 @@ export default function ConfirmationProvider({ children }) {
     const pending = current.current;
     if (!pending) return;
     current.current = null;
+    running.current = null;
     dialog.current?.close();
     setRequest(null);
     pending.resolve(accepted);
@@ -31,8 +32,8 @@ export default function ConfirmationProvider({ children }) {
     if (request) dialog.current?.showModal();
   }, [request]);
   async function accept() {
-    if (!request || current.current !== request || request.running) return;
-    request.running = true;
+    if (!request || current.current !== request || running.current === request) return;
+    running.current = request;
     setBusy(true);
     setError("");
     try {
@@ -40,7 +41,7 @@ export default function ConfirmationProvider({ children }) {
       if (current.current === request) finish(true);
     } catch (err) {
       if (current.current !== request) return;
-      request.running = false;
+      running.current = null;
       setBusy(false);
       setError(err.response?.data?.message || err.message || "Please try again.");
     }
@@ -48,7 +49,7 @@ export default function ConfirmationProvider({ children }) {
   return <ConfirmationContext.Provider value={confirm}>
     {children}
     {request && <dialog ref={dialog} aria-labelledby="confirm-action-title" aria-describedby="confirm-action-description"
-      onCancel={event => { event.preventDefault(); if (!request.running) finish(false); }}
+      onCancel={event => { event.preventDefault(); if (running.current !== request) finish(false); }}
       className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-sm overflow-y-auto rounded-2xl border border-line bg-surface p-5 text-ink shadow-2xl backdrop:bg-black/65 sm:p-6">
       <div className="flex items-center gap-4">
         {request.image && <img src={request.image} alt="" className="h-20 w-16 shrink-0 rounded-lg bg-subtle object-contain" />}

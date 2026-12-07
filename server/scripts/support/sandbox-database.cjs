@@ -11,7 +11,7 @@ const { prepareRestoreSql, compareRestoredSchema } = require("../../database/bas
 async function sandboxDatabase() {
   const directory = path.resolve(__dirname, "../../database");
   const baseline = fs.readFileSync(path.join(directory, "schema.baseline.sql"), "utf8");
-  const expected = JSON.parse(fs.readFileSync(path.join(directory, "schema.snapshot.json"), "utf8"));
+  const expected = JSON.parse(fs.readFileSync(path.join(__dirname, "baseline-schema.json"), "utf8"));
   const config = connectionConfig();
   const name = `dby_stripe_test_${crypto.randomBytes(12).toString("hex")}`;
   function checkTarget() {
