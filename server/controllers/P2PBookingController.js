@@ -578,6 +578,14 @@ function isEligibleDesignerForNewBooking(user) {
   );
 }
 
+// Older deployments supply the publishable key through Vite alone.
+function bookingPublishableKey(intent) {
+  const key = (process.env.STRIPE_PUBLISHABLE_KEY || process.env.STRIPE_PUB_KEY || "").trim();
+  if (!key) return undefined;
+  const prefix = intent.livemode ? "pk_live_" : "pk_test_";
+  return key.startsWith(prefix) && /^pk_(test|live)_[a-zA-Z0-9]+$/.test(key) ? key : "";
+}
+
 function sendError(res, statusCode, message, code = null) {
   return res.status(statusCode).json({
     status: "error",
@@ -844,6 +852,8 @@ async function returnExistingBookingResponse(res, booking, context) {
     message: "The existing booking was returned for this request.",
 
     booking,
+
+    publishableKey: bookingPublishableKey(paymentIntent),
 
     clientSecret: paymentIntent.client_secret,
 
@@ -2616,6 +2626,8 @@ exports.createP2PBooking = async (req, res) => {
           idempotent: false,
 
           booking: bookingResult.rows[0],
+
+          publishableKey: bookingPublishableKey(paymentIntent),
 
           clientSecret: paymentIntent.client_secret,
 
@@ -4573,6 +4585,7 @@ exports.getBookingPayment = async (req, res) => {
     const { designer_name, designer_approval, designer_verified, ...booking } = row;
     res.set('Cache-Control', 'private, no-store');
     return res.json({ status: 'success', booking, designerName: designer_name,
+      publishableKey: bookingPublishableKey(intent),
       clientSecret: intent.client_secret, paymentIntentStatus: intent.status, payment: buildPaymentSummary(booking, intent) });
   } catch (error) {
     console.error('Booking payment resume failed:', error.message);

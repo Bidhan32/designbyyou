@@ -24,12 +24,32 @@ async function deliverNext() {
       const format = date => new Intl.DateTimeFormat("en-GB",{timeZone:timezone,dateStyle:"medium",timeStyle:"short"}).format(date);
       const link = new URL("/"+item.recipient+"/bookings/"+item.booking_id,
         process.env.FRONTEND_URL || process.env.CLIENT_URL || "https://dby.studio").href;
-      await sendEmail({email:designer ? b.designer_email : b.creator_email, subject:"DesignByYou | "+title,
-        html:`<h2>${title}</h2><p>${confirmed ? "Your designer has accepted and payment has been received." :
-          designer ? "Open the booking to review the creator’s request." : "Your request has been sent to the designer."}</p>
-          <p>Appointment: ${b.scheduled_at ? format(b.scheduled_at)+" ("+timezone+"), 30 minutes" : "No meeting requested"}<br>
-          Project deadline: ${format(b.deadline)} (${timezone})</p><p>Booking reference: ${item.booking_id}</p>
-          <p><a href="${link}">View booking</a></p>`});
+      const description = confirmed
+        ? "Payment has been received and the designer has accepted the booking. You can now follow the project in DesignByYou."
+        : designer
+          ? "A creator has sent you a design brief. Open the request to review the project and its schedule."
+          : "Your design brief has been sent. We will send a separate confirmation once payment is received and the designer accepts.";
+      const details = [
+        ["Appointment", b.scheduled_at ? format(b.scheduled_at) + " (" + timezone + ") for 30 minutes" : "Project only"],
+        ["Project deadline", format(b.deadline) + " (" + timezone + ")"],
+        ["Booking reference", "#" + item.booking_id.slice(0,8).toUpperCase()],
+      ];
+      const action = designer && !confirmed ? "Review booking request" : "View booking";
+      const rows = details.map(([label,value]) => `<tr><td style="padding:12px 0;border-bottom:1px solid #e4e0e7;color:#625869">${label}</td>
+        <td align="right" style="padding:12px 0 12px 8px;border-bottom:1px solid #e4e0e7;color:#261d2e">${value}</td></tr>`).join("");
+      await sendEmail({
+        email: designer ? b.designer_email : b.creator_email,
+        subject: "DesignByYou | " + title,
+        text: [title, description, ...details.map(([label,value]) => label + ": " + value), link].join("\n\n"),
+        html: `<div style="background:#f6f3f7;padding:24px 10px;font-family:Arial,sans-serif;color:#261d2e">
+          <table role="presentation" align="center" width="100%" cellspacing="0" cellpadding="0" style="max-width:540px;background:#fff;border:1px solid #e4e0e7;border-radius:16px">
+          <tr><td style="background:#241b2b;color:#fff;border-radius:16px 16px 0 0;padding:20px 24px;font: bold 21px Georgia,serif">DesignByYou</td></tr>
+          <tr><td style="padding:24px"><h1 style="margin:0 0 12px;font: bold 30px Georgia,serif;color:#241b2b">${title}</h1>
+          <p style="margin:0 0 18px;font-size:16px;line-height:1.55">${description}</p>
+          <table width="100%" cellspacing="0" cellpadding="0" style="font-size:14px;line-height:1.5">${rows}</table>
+          <p style="margin:24px 0 4px"><a href="${link}" style="display:inline-block;padding:13px 20px;background:#492858;color:#fff;font-weight:bold;text-decoration:none;border-radius:8px">${action}</a></p>
+          </td></tr></table></div>`
+      });
     }
     await db.query("UPDATE booking_emails SET due_at=NULL WHERE booking_id=$1 AND event=$2 AND recipient=$3 AND attempts=$4",key);
   } catch(err) {

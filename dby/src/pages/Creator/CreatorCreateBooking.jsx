@@ -120,9 +120,12 @@ const STRIPE_PUBLISHABLE_KEY = String(
     "",
 ).trim();
 
-const stripePromise = STRIPE_PUBLISHABLE_KEY
-  ? loadStripe(STRIPE_PUBLISHABLE_KEY)
-  : null;
+function cardErrorMessage(error) {
+  if (error?.code === "resource_missing" || /no such payment_intent/i.test(error?.message || "")) {
+    return "Checkout could not connect to this booking payment. Reopen the booking from My Bookings. If this continues, contact support with your booking reference.";
+  }
+  return error?.message || "Could not check payment status. Please retry.";
+}
 
 /*=========================================================
 Stripe Card Styling
@@ -464,7 +467,7 @@ function CheckoutForm({
 
     try {
       const existing = await stripe.retrievePaymentIntent(clientSecret);
-      if (existing.error) throw new Error(existing.error.message || "Could not check payment status. Please retry.");
+      if (existing.error) throw new Error(cardErrorMessage(existing.error));
       if (["succeeded", "processing"].includes(existing.paymentIntent?.status)) {
         onPaymentAccepted();
         await onPaymentSuccess();
@@ -484,7 +487,7 @@ function CheckoutForm({
 
       if (result.error) {
         setCardError(
-          result.error.message || "Stripe could not complete the payment.",
+          cardErrorMessage(result.error),
         );
 
         return;
@@ -726,6 +729,8 @@ export default function CreatorCreateBooking() {
 
   const [createdBooking, setCreatedBooking] = useState(null);
 
+  const [checkoutKey, setCheckoutKey] = useState("");
+  const stripePromise = useMemo(() => checkoutKey ? loadStripe(checkoutKey) : null, [checkoutKey]);
   const [clientSecret, setClientSecret] = useState("");
 
   const [payment, setPayment] = useState(null);
@@ -750,6 +755,7 @@ export default function CreatorCreateBooking() {
       if (controller.signal.aborted) return;
       const data = response.data;
       setCreatedBooking(data.booking);
+      setCheckoutKey(data.publishableKey ?? STRIPE_PUBLISHABLE_KEY);
       setClientSecret(data.clientSecret || "");
       setPayment(data.payment);
       setPaymentNeedsVerification(["succeeded", "processing"].includes(data.paymentIntentStatus));
@@ -1016,10 +1022,6 @@ export default function CreatorCreateBooking() {
       }
     }
 
-    if (!STRIPE_PUBLISHABLE_KEY) {
-      return "Stripe card payments are not configured. Add VITE_STRIPE_PUBLISHABLE_KEY to the frontend environment.";
-    }
-
     return "";
   };
 
@@ -1107,6 +1109,7 @@ export default function CreatorCreateBooking() {
       setPaymentNeedsVerification(["succeeded", "processing"].includes(response.data.paymentIntentStatus));
       setSearchParams(previous => { const next = new URLSearchParams(previous); next.set("booking_id", booking.id); next.delete("tool_draft"); return next; }, { replace: true });
 
+      setCheckoutKey(response.data.publishableKey ?? STRIPE_PUBLISHABLE_KEY);
       setClientSecret(secret);
 
       setPayment({

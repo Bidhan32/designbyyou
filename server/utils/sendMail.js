@@ -95,6 +95,7 @@ async function sendEmail(options) {
     subject: String(options.subject).trim(),
 
     html: options.html,
+    text: options.text,
   };
 
   try {
