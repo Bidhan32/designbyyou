@@ -1,3 +1,4 @@
+import DesignerHours from "../../components/DesignerHours";
 import MetricList from "../../components/MetricList";
 import { deadlineMessage as getDeadlineMessage, paymentLabel } from "../../components/bookingProgress";
 /*
@@ -610,6 +611,7 @@ function DesignerBookings() {
           ["Completed", summary.completed],
         ]} />
 
+        <DesignerHours />
         <section className="overflow-hidden rounded-md border border-line bg-subtle">
           <div className="border-b border-line p-4">
             <div className="flex flex-col gap-5 xl:flex-row xl:items-center xl:justify-between">

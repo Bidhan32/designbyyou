@@ -10,11 +10,7 @@ const stripe = process.env.STRIPE_SECRET_KEY
 
 const { designerTerms } = require("../services/designerAccess");
 const { bookingTerms } = require("../services/bookingMembership");
-const DEFAULT_BOOKING_TIMEZONE = "Asia/Kathmandu";
-
-const BOOKING_TIMEZONE = String(
-  process.env.BOOKING_TIMEZONE || DEFAULT_BOOKING_TIMEZONE,
-).trim();
+const availability = require("../services/bookingAvailability");
 
 const BOOKING_TYPES = new Set(["commission", "marketplace"]);
 
@@ -631,19 +627,6 @@ async function loadBookingForUpdate(client, bookingId) {
   );
 
   return result.rows[0] || null;
-}
-
-function getCalendarDateKey(date, timeZone = BOOKING_TIMEZONE) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(date);
-
-  const map = Object.fromEntries(parts.map((part) => [part.type, part.value]));
-
-  return `${map.year}-${map.month}-${map.day}`;
 }
 
 function sameDateValue(left, right) {
@@ -2043,11 +2026,11 @@ exports.createP2PBooking = async (req, res) => {
     );
   }
 
-  if (scheduledAt && scheduledAt.getTime() >= deadline.getTime()) {
+  if (scheduledAt && scheduledAt.getTime() + 30 * 60000 > deadline.getTime()) {
     return sendError(
       res,
       400,
-      "The scheduled date must be earlier than the project deadline.",
+      "The appointment must finish by the project deadline.",
     );
   }
 
@@ -2268,50 +2251,8 @@ exports.createP2PBooking = async (req, res) => {
       }
     }
 
-    const scheduleReference = scheduledAt || deadline;
-
-    const scheduleDateKey = getCalendarDateKey(scheduleReference);
-
-    const preliminaryConflict = await db.query(
-      `
-            SELECT id
-
-            FROM bookings
-
-            WHERE
-              designer_id = $1
-
-              AND DATE(
-                COALESCE(
-                  scheduled_at,
-                  deadline
-                )
-                AT TIME ZONE $4
-              ) = DATE(
-                $2::timestamptz
-                AT TIME ZONE $4
-              )
-
-              AND status = ANY(
-                $3::varchar[]
-              )
-
-            LIMIT 1
-          `,
-      [
-        receiverId,
-        scheduleReference.toISOString(),
-        ACTIVE_SCHEDULE_STATUSES,
-        BOOKING_TIMEZONE,
-      ],
-    );
-
-    if (preliminaryConflict.rows.length > 0) {
-      return sendError(
-        res,
-        409,
-        "The designer already has an active booking on the selected date.",
-      );
+    if (scheduledAt && !(await availability.isOpen(db,receiverId,scheduledAt,ACTIVE_SCHEDULE_STATUSES))) {
+      return sendError(res,409,"This appointment is unavailable. Choose another time.","SLOT_UNAVAILABLE");
     }
 
     const creatorSubscribed = isActiveSubscription(creator);
@@ -2546,67 +2487,13 @@ exports.createP2PBooking = async (req, res) => {
           }
         }
 
-        /*
-          Serialize bookings for this Designer + calendar day.
-        */
-
-        await client.query(
-          `
-              SELECT
-                pg_advisory_xact_lock(
-                  hashtext($1),
-                  hashtext($2)
-                )
-            `,
-          [receiverId, scheduleDateKey],
-        );
-
-        const finalConflict = await client.query(
-          `
-                SELECT id
-
-                FROM bookings
-
-                WHERE
-                  designer_id = $1
-
-                  AND DATE(
-                    COALESCE(
-                      scheduled_at,
-                      deadline
-                    )
-                    AT TIME ZONE $4
-                  ) = DATE(
-                    $2::timestamptz
-                    AT TIME ZONE $4
-                  )
-
-                  AND status = ANY(
-                    $3::varchar[]
-                  )
-
-                LIMIT 1
-
-                FOR UPDATE
-              `,
-          [
-            receiverId,
-            scheduleReference.toISOString(),
-            ACTIVE_SCHEDULE_STATUSES,
-            BOOKING_TIMEZONE,
-          ],
-        );
-
-        if (finalConflict.rows.length > 0) {
-          await rollbackQuietly(client);
-
-          await cancelPaymentIntentQuietly(paymentIntent.id);
-
-          return sendError(
-            res,
-            409,
-            "The designer became unavailable for the selected date.",
-          );
+        if (scheduledAt) {
+          await availability.lock(client,receiverId);
+          if (!(await availability.isOpen(client,receiverId,scheduledAt,ACTIVE_SCHEDULE_STATUSES))) {
+            await rollbackQuietly(client);
+            await cancelPaymentIntentQuietly(paymentIntent.id);
+            return sendError(res,409,"This appointment was just taken. Choose another time.","SLOT_UNAVAILABLE");
+          }
         }
 
         await client.query("SELECT pg_advisory_xact_lock(hashtext('designer-access'),hashtext($1))",[creatorId]);
@@ -2634,6 +2521,7 @@ exports.createP2PBooking = async (req, res) => {
                   stripe_payment_intent_id,
                   client_request_id,
                   membership_terms,
+                  creator_timezone,
                   created_at,
                   updated_at
                 )
@@ -2653,6 +2541,7 @@ exports.createP2PBooking = async (req, res) => {
                   $11,
                   $12,
                   $13,
+                  $14,
                   NOW(),
                   NOW()
                 )
@@ -2673,6 +2562,7 @@ exports.createP2PBooking = async (req, res) => {
             paymentIntent.id,
             clientRequestId,
             terms,
+            availability.validZone(body.creator_timezone) ? body.creator_timezone : null,
           ],
         );
 
@@ -4689,3 +4579,14 @@ exports.getBookingPayment = async (req, res) => {
     return sendError(res, 503, 'Could not load this payment. Please try again.');
   }
 };
+
+exports.availableAppointments = async (req,res) => {
+  const {id} = req.params;
+  const {first} = req.query;
+  if (!isUuid(id) || !availability.validDate(first)) return sendError(res,400,"Choose a valid designer and date.");
+  const {rows} = await db.query("SELECT role,approval_status,is_email_verified FROM users WHERE id=$1",[id]);
+  if (!isEligibleDesignerForNewBooking(rows[0])) return sendError(res,404,"Designer unavailable.");
+  return res.json({slots:await availability.slots(db,id,first,34,ACTIVE_SCHEDULE_STATUSES)});
+};
+exports.myHours = async (req,res) => res.json(await availability.hours(db,req.user.id));
+exports.saveHours = availability.save;

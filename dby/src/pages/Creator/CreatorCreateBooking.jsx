@@ -1,3 +1,4 @@
+import AppointmentPicker from "../../components/AppointmentPicker";
 "use strict";
 
 /*
@@ -219,20 +220,6 @@ function localDateInput(date = new Date()) {
   const day = String(date.getDate()).padStart(2, "0");
 
   return `${year}-${month}-${day}`;
-}
-
-function localDateTimeInput(date = new Date()) {
-  const year = date.getFullYear();
-
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-
-  const day = String(date.getDate()).padStart(2, "0");
-
-  const hours = String(date.getHours()).padStart(2, "0");
-
-  const minutes = String(date.getMinutes()).padStart(2, "0");
-
-  return `${year}-${month}-${day}T${hours}:${minutes}`;
 }
 
 function deadlineToIso(value) {
@@ -708,6 +695,7 @@ export default function CreatorCreateBooking() {
 
   const [deadline, setDeadline] = useState("");
 
+  const [availabilityRevision, refreshAvailability] = useState(0);
   const [scheduledAt, setScheduledAt] = useState("");
 
   const [brief, setBrief] = useState("");
@@ -768,6 +756,7 @@ export default function CreatorCreateBooking() {
       setAgreedPrice(String(data.booking.agreed_price));
       setBrief(data.booking.brief_text || "");
       setDeadline(data.booking.deadline ? localDateInput(new Date(data.booking.deadline)) : "");
+      setScheduledAt(data.booking.scheduled_at || "none");
       setSelectedDesigner({ id: data.booking.designer_id, full_name: data.designerName || "Your selected designer" });
       if (data.booking.escrow_locked) setSuccess(true);
       else setCheckoutOpen(true);
@@ -783,9 +772,6 @@ export default function CreatorCreateBooking() {
 
   const minimumDeadline = localDateInput();
 
-  const minimumSchedule = localDateTimeInput(
-    new Date(Date.now() + 30 * 60 * 1000),
-  );
 
   /*=======================================================
   Subscription Status
@@ -1017,15 +1003,16 @@ export default function CreatorCreateBooking() {
       return "Select a valid future project deadline.";
     }
 
-    if (scheduledAt) {
+    if (!scheduledAt) return "Choose an appointment or select project only.";
+    if (scheduledAt !== "none") {
       const scheduleIso = dateTimeToIso(scheduledAt);
 
       if (!scheduleIso || new Date(scheduleIso).getTime() <= Date.now()) {
         return "Select a valid future preferred start time.";
       }
 
-      if (new Date(scheduleIso).getTime() >= new Date(deadlineIso).getTime()) {
-        return "The preferred start time must be earlier than the final deadline.";
+      if (new Date(scheduleIso).getTime() + 1800000 > new Date(deadlineIso).getTime()) {
+        return "The appointment must finish by the project deadline.";
       }
     }
 
@@ -1087,7 +1074,8 @@ export default function CreatorCreateBooking() {
 
         deadline: deadlineToIso(deadline),
 
-        scheduled_at: scheduledAt ? dateTimeToIso(scheduledAt) : null,
+        scheduled_at: scheduledAt === "none" ? null : dateTimeToIso(scheduledAt),
+        creator_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
 
         /*
               Backend database still uses "marketplace" as
@@ -1147,7 +1135,10 @@ export default function CreatorCreateBooking() {
 
       const code = requestError?.response?.data?.code;
 
-      if (code === "CLIENT_REQUEST_ID_REUSED") {
+      if (code === "SLOT_UNAVAILABLE") {
+        refreshAvailability(v=>v+1); setScheduledAt(""); clientRequestIdRef.current=createClientRequestId();
+        setFormError(apiError(requestError,"Choose another time."));
+      } else if (code === "CLIENT_REQUEST_ID_REUSED") {
         setFormError(
           "This booking request was already used with different booking details. Refresh the page before starting a different booking.",
         );
@@ -1565,6 +1556,7 @@ export default function CreatorCreateBooking() {
                           type="button"
                           disabled={Boolean(createdBooking)}
                           onClick={() => {
+                            setScheduledAt("");
                             setSelectedDesigner(candidate);
 
                             setFormError("");
@@ -1972,43 +1964,8 @@ export default function CreatorCreateBooking() {
                     </label>
                   </div>
 
-                  {/* Schedule */}
-
-                  <label className="block">
-                    <span
-                      className="mb-2.5 flex flex-wrap items-center gap-2 text-xs font-semibold tracking-normal text-muted"
-                    >
-                      <Clock3
-                        size={13}
-                        className="text-action"
-                      />
-                      Preferred start time
-                      <span
-                        className="rounded-md bg-subtle px-2 py-0.5 text-xs tracking-normal text-muted"
-                      >
-                        Optional
-                      </span>
-                    </span>
-
-                    <input
-                      type="datetime-local"
-                      min={minimumSchedule}
-                      disabled={!selectedDesigner || Boolean(createdBooking)}
-                      value={scheduledAt}
-                      onChange={(event) => {
-                        setScheduledAt(event.target.value);
-
-                        setFormError("");
-                      }}
-                      className="h-[54px] w-full rounded-md border border-line bg-canvas px-4 text-sm outline-none transition focus:border-line focus:bg-surface focus:ring-4 focus:ring-action disabled:cursor-not-allowed disabled:opacity-50 dark:bg-subtle dark:text-ink dark:[color-scheme:dark] dark:focus:bg-subtle"
-                    />
-
-                    <p
-                      className="mt-2 text-xs text-muted"
-                    >
-                      Availability is checked when you continue.
-                    </p>
-                  </label>
+                  <AppointmentPicker designerId={designerId(selectedDesigner)} value={scheduledAt} onChange={setScheduledAt}
+                    deadline={deadline} disabled={Boolean(createdBooking)} revision={availabilityRevision} />
 
                   {/* Brief */}
 

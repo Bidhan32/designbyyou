@@ -1,3 +1,4 @@
+import AppointmentPicker from "../../../components/AppointmentPicker";
 /*
  * DesignByYou — Phase 5.1B: Fashion Editor -> Private Commission Booking
  * This component does NOT publish a design to Showcase.
@@ -74,6 +75,7 @@ export default function FashionEditorBookingModal({
   const [referenceFile, setReferenceFile] = useState(null);
   const [price, setPrice] = useState("");
   const [deadline, setDeadline] = useState("");
+  const [availabilityRevision, refreshAvailability] = useState(0);
   const [scheduledAt, setScheduledAt] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -208,10 +210,11 @@ export default function FashionEditorBookingModal({
       const deadlineIso = localDeadlineAsIso(deadline);
       if (!deadlineIso) { setError("Select a future project deadline."); return; }
       let scheduledIso = null;
-      if (scheduledAt) {
+      if (!scheduledAt) {setError("Choose an appointment or select project only."); return;}
+      if (scheduledAt !== "none") {
         const appointment = new Date(scheduledAt);
-        if (Number.isNaN(appointment.getTime()) || appointment.getTime() <= Date.now() || appointment.getTime() >= new Date(deadlineIso).getTime()) {
-          setError("The optional appointment must be in the future and before the deadline."); return;
+        if (Number.isNaN(appointment.getTime()) || appointment.getTime() <= Date.now() || appointment.getTime()+1800000 > new Date(deadlineIso).getTime()) {
+          setError("Choose a future appointment that finishes by the deadline."); return;
         }
         scheduledIso = appointment.toISOString();
       }
@@ -238,6 +241,7 @@ export default function FashionEditorBookingModal({
           tool_reference: await attachBookingImage(null, referenceFile),
           agreed_price: Number(dollars.toFixed(2)),
           deadline: deadlineIso,
+          creator_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           ...(scheduledIso ? { scheduled_at: scheduledIso } : {}),
         };
       } catch (cause) {
@@ -257,6 +261,9 @@ export default function FashionEditorBookingModal({
       setPhase("payment");
       onComplete?.({ type: "booking_created", bookingId: data.booking.id });
     } catch (cause) {
+      if (cause.response?.data?.code === "SLOT_UNAVAILABLE") {
+        preparedRequestRef.current=null; setScheduledAt(""); refreshAvailability(v=>v+1);
+      }
       setError(apiMessage(cause, "Could not create a booking. Retry uses the same request ID."));
     } finally {
       setBusy(false);
@@ -336,7 +343,7 @@ export default function FashionEditorBookingModal({
               </div>
               <div>
                 <label htmlFor="booking-designer" className={LABEL}>Choose an approved designer *</label>
-                <select id="booking-designer" required value={designerId} onChange={(event) => setDesignerId(event.target.value)} disabled={loadingDesigners || busy || !!preparedRequestRef.current} className={INPUT}>
+                <select id="booking-designer" required value={designerId} onChange={(event) => {setScheduledAt("");setDesignerId(event.target.value);}} disabled={loadingDesigners || busy || !!preparedRequestRef.current} className={INPUT}>
                   <option value="">{loadingDesigners ? "Loading designers…" : "Select a designer"}</option>
                   {designers.map((designer) => <option key={designer.id} value={designer.id}>{designer.full_name || "Designer"} {designer.tier ? `(${designer.tier})` : ""}</option>)}
                 </select>
@@ -351,7 +358,8 @@ export default function FashionEditorBookingModal({
                 <div><label htmlFor="booking-price" className={LABEL}>Agreed designer price (USD) *</label><input id="booking-price" required type="number" min="0.5" step="0.01" value={price} onChange={(event) => setPrice(event.target.value)} disabled={busy || !!preparedRequestRef.current} className={INPUT} placeholder="e.g. 100.00" /></div>
                 <div><label htmlFor="booking-deadline" className={LABEL}>Project deadline *</label><input id="booking-deadline" required type="date" value={deadline} onChange={(event) => setDeadline(event.target.value)} disabled={busy || !!preparedRequestRef.current} className={INPUT} /></div>
               </div>
-              <div><label htmlFor="booking-schedule" className={LABEL}>Scheduled meeting (optional)</label><input id="booking-schedule" type="datetime-local" value={scheduledAt} onChange={(event) => setScheduledAt(event.target.value)} disabled={busy || !!preparedRequestRef.current} className={INPUT} /></div>
+              <AppointmentPicker designerId={designerId} value={scheduledAt} onChange={setScheduledAt} deadline={deadline}
+                disabled={busy || !!preparedRequestRef.current} revision={availabilityRevision} />
               {Number(price) > 0 && <p className="text-sm text-muted">{bookingRewardEstimate(price)}</p>}
               {selectedDesigner && <DesignerAccess id={designerId} />}
               {selectedDesigner && <p className="text-xs text-muted">Selected: <span className="font-semibold text-ink">{selectedDesigner.full_name}</span>. Your booking price and deadline must already be agreed.</p>}

@@ -66,6 +66,7 @@ const showcaseHeroRoutes = require("./routes/showcaseHeroRoutes");
 const creatorCostumeExtractorRoutes = require("./routes/creatorCostumeExtractorRoutes");
 const { startRunwayWorker, stopRunwayWorker } = require("./services/runwayWorker");
 const { startCleanup, stopCleanup } = require("./services/tryOnAssetCleanup");
+const { startBookingEmails, stopBookingEmails } = require("./services/bookingEmailWorker");
 const { startModelWorker, stopModelWorker } = require("./services/ai/modelJobs");
 const creatorPatternExtractorRoutes = require("./routes/creatorPatternExtractorRoutes");
 /*=========================================================
@@ -625,6 +626,7 @@ function startServer() {
       startModelWorker();
       startRunwayWorker();
       startCleanup();
+      startBookingEmails();
       startP2PBookingExpiryJob();
     } catch (error) {
       /*
@@ -651,7 +653,7 @@ Stop Background Jobs
 
 async function stopBackgroundJobs() {
   try {
-    await Promise.all([stopRunwayWorker(), stopCleanup(), stopModelWorker(), stopP2PBookingExpiryJob()]);
+    await Promise.all([stopRunwayWorker(), stopCleanup(), stopBookingEmails(), stopModelWorker(), stopP2PBookingExpiryJob()]);
 
     console.log("P2P unpaid-booking expiry job stopped.");
   } catch (error) {
