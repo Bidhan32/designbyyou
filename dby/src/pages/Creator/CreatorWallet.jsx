@@ -496,7 +496,7 @@ const membershipCardDetails = {
     description: "Try the AI tools and book a designer as you need one.",
     benefits: [
       "50 AI credits each month",
-      "$5 connection fee per booking",
+      "Booking fee based on design price",
       "Standard booking prices (0% discount)",
       "No booking reward points",
       "1 alteration per booking",

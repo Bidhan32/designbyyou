@@ -35,7 +35,7 @@ test("live invoice fixtures grant Basic and Pro once, carry unused credits, and 
   assert.deepEqual(periods.rows,[{tier:"basic",granted:1500,carried:0},{tier:"pro",granted:4500,carried:140}]);
 
   const unknown = await bookingTerms(db, { id:creatorId, stripe_subscription_price_id:"price_unrecognized" }, true, 10000);
-  assert.equal(unknown.fee_cents,500);
+  assert.equal(unknown.fee_cents,1000);
   assert.equal(unknown.tier,"free");
   assert.equal(unknown.rewards_per_1000_usd,0);
   const free = await bookingTerms(db, { id:creatorId }, false, 100000);

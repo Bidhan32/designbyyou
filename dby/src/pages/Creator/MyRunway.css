@@ -27,7 +27,14 @@
 .my-runway [role=alert] button { margin-left: 6px; padding: 4px 2px; border: 0; background: none; color: inherit; text-decoration: underline; cursor: pointer; }
 
 /* ---------- Header ---------- */
-.runway-identity { margin: 0; color: var(--accent); font-size: .75rem; font-weight: 650; letter-spacing: .16em; text-transform: uppercase; }
+.runway-identity { margin: 0; color: var(--accent); font-size: clamp(1.1rem, 2vw, 1.65rem); font-weight: 650; letter-spacing: .12em; text-transform: uppercase; }
+.runway-stage-title { margin:0 0 18px; font:400 clamp(2.6rem,4.2vw,4.8rem)/1.02 Georgia,serif; letter-spacing:-.06em; }
+.runway-stage-title em { color:var(--accent); }
+.runway-styles { padding: 32px 0; }
+.runway-styles h2 { font:400 clamp(2rem,3vw,3rem)/1.1 Georgia,serif; margin:0 0 20px; }
+.runway-style-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:14px; }
+.runway-style-grid a { color:var(--ink); text-decoration:none; font-weight:600; }
+.runway-style-grid img { width:100%; aspect-ratio:4/5; object-fit:cover; border-radius:12px; margin-bottom:8px; }
 .runway-caption { margin: 8px 0 0; color: var(--muted); font-size: clamp(.88rem, 1.1vw, 1rem); text-wrap: balance; }
 .runway-tools > .runway-caption { margin: -10px 0 22px; }
 .runway-signature { margin-top: clamp(28px, 4vw, 56px); border-top: 1px solid var(--rule); padding-top: clamp(24px, 3vw, 40px); text-align: center; }

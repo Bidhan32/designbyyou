@@ -68,7 +68,6 @@ import {
   FileText,
   Loader2,
   LockKeyhole,
-  MessageCircle,
   Video,
   RefreshCw,
   Search,
@@ -92,6 +91,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { bookingRewardEstimate } from "./bookingRewards";
 import DesignerAccess from "./DesignerAccess";
+import { designerLevel } from "../../components/designerLevel";
 import API from "../../api/axios";
 import useModalFocus from "../../components/useModalFocus";
 
@@ -1303,32 +1303,6 @@ export default function CreatorCreateBooking() {
             </div>
           </div>
 
-          <div
-            className="relative mt-5 rounded-md border border-line bg-subtle p-4 text-left"
-          >
-            <div className="flex items-start gap-3">
-              <MessageCircle
-                size={17}
-                className="mt-0.5 shrink-0 text-action"
-              />
-
-              <div>
-                <p
-                  className="text-xs font-semibold tracking-normal text-action"
-                >
-                  WhatsApp Coordination
-                </p>
-
-                <p
-                  className="mt-1 text-xs leading-5 text-muted"
-                >
-                  WhatsApp remains private until the Designer accepts the
-                  booking and contact-sharing rules are satisfied. Open the
-                  booking workspace when the booking becomes eligible.
-                </p>
-              </div>
-            </div>
-          </div>
 
           <div
             className="relative mt-8 grid gap-3 sm:grid-cols-2"
@@ -1603,14 +1577,14 @@ export default function CreatorCreateBooking() {
                             >
                               <span>Designer</span>
 
-                              {candidate?.tier && (
+                              {designerLevel(candidate?.total_completed_bookings, candidate?.tier) && (
                                 <>
                                   <span>•</span>
 
                                   <span
                                     className="text-action"
                                   >
-                                    {candidate.tier}
+                                    {designerLevel(candidate.total_completed_bookings, candidate.tier)}
                                   </span>
                                 </>
                               )}

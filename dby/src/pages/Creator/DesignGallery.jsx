@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowDown, Search } from "lucide-react";
+import { ArrowLeft, ArrowDown, Search, Shirt, Layers, Sun, Snowflake, Umbrella, Plane, Coffee, Music2, GraduationCap, History, Disc3, Minus, Globe2, Flower2, PartyPopper, BriefcaseBusiness, Dumbbell, Building2, Footprints, ShoppingBag, Scissors, Baby, Users, Watch } from "lucide-react";
 import "./DesignGallery.css";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -8,6 +8,22 @@ import ShowcaseThumbnail from "./ShowcaseThumbnail";
 import { buildBookingUrl, getOwnerAvatar, getOwnerName, getDesignerRating, isDesignerOwned } from "./showcaseDesign";
 
 const positions = new Map();
+
+function CategoryIcon({ item, size = 19 }) {
+  const label = `${item.slug || ""} ${item.name || ""}`.toLowerCase();
+  const options = [
+    [/summer/, Sun], [/winter/, Snowflake], [/beach|resort|swim/, Umbrella],
+    [/travel/, Plane], [/cozy|lounge|sleep/, Coffee], [/grunge|rock/, Music2],
+    [/preppy|school/, GraduationCap], [/vintage|retro/, History], [/y2k/, Disc3],
+    [/minimal/, Minus], [/ethnic|traditional/, Globe2], [/boho/, Flower2],
+    [/party|night|wedding/, PartyPopper], [/business|office|formal/, BriefcaseBusiness],
+    [/sport|athleisure|active/, Dumbbell], [/street|urban/, Building2],
+    [/shoe|footwear/, Footprints], [/accessor|bag/, ShoppingBag], [/watch|jewell?ery/, Watch],
+    [/kid|child|baby/, Baby], [/men|women|unisex/, Users], [/custom|tailor/, Scissors],
+  ];
+  const Icon = options.find(([pattern]) => pattern.test(label))?.[1] || Shirt;
+  return <Icon size={size} aria-hidden="true" />;
+}
 
 export default function DesignGallery({ audience }) {
   const location = useLocation();
@@ -95,7 +111,7 @@ function Gallery({ audience, location }) {
   return <main className="design-gallery">
     <Link className="gallery-back" to={audience==="creator"?"/creator/showcase":"/designer/explore"}><ArrowLeft size={15}/> Back to {audience==="creator"?"Showcase":"Discover"}</Link>
     <header className="gallery-head">
-      <h1>Design <em>Gallery</em></h1>
+      <div><h1>Design <em>Gallery</em></h1><p className="gallery-tagline">From vision to wardrobe</p></div>
       <form role="search" className="gallery-tools" onSubmit={e=>{e.preventDefault();filter(draft,automatic && draft.trim() ? "" : selection);}}>
         <label className="gallery-search"><Search size={17} aria-hidden="true"/><input aria-label="Search designs" type="search" value={draft} onChange={e=>setDraft(e.target.value)} placeholder="Title, style or designer"/></label>
         <select aria-label="Filter designs" disabled={!terms.categories} value={selection} onChange={e=>filter(draft,e.target.value)}>
@@ -106,9 +122,10 @@ function Gallery({ audience, location }) {
         <button className="gallery-submit">Search</button>
       </form>
     </header>
+    {!!terms.categories?.length && <nav className="gallery-categories" aria-label="Design categories"><button type="button" aria-pressed={!selection} onClick={()=>filter(draft,"")}><Layers size={19} aria-hidden="true"/> All designs</button>{terms.categories.map(c=><button type="button" key={c.slug} aria-pressed={category===c.slug} onClick={()=>filter(draft,"category:"+c.slug)}><CategoryIcon item={c}/> {c.name}</button>)}</nav>}
     {!!featuredTerms.length && <nav className="gallery-filters" aria-label="Popular design filters">
       <button aria-pressed={!selection} onClick={()=>filter(draft,"")}>All designs</button>
-      {featuredTerms.map(t=><button key={t.slug} aria-pressed={term===t.slug} onClick={()=>filter(draft,t.slug)}>{t.name}</button>)}
+      {featuredTerms.map(t=><button key={t.slug} aria-pressed={term===t.slug} onClick={()=>filter(draft,t.slug)}><CategoryIcon item={t} size={16}/> {t.name}</button>)}
     </nav>}
     {error && <p role="alert">{error} <button className="underline" onClick={()=>setRetry(n=>n+1)}>Retry</button></p>}
     <div className="gallery-grid">{items.map(item=><ShowcaseDesignCard key={item.slug} item={item}

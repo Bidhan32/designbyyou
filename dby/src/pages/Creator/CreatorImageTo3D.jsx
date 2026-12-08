@@ -79,7 +79,7 @@ function ModelResult({ job }) {
           if (!captureRef.current) throw new Error();
           setImage(captureRef.current()); setNotice("");
         } catch { setNotice("Wait for the model to load before capturing a view."); }
-      }}>Use this angle as an image</button>
+      }}>Use this angle in another tool</button>
       <a className="underline" href={localUrl || job.download_url} download="designbyyou-model.glb">Download GLB</a>
     </div>
     {notice && <p role="status">{notice}</p>}

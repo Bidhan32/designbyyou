@@ -206,7 +206,7 @@ function normalizeCompletedBookings(value) {
 function normalizeDesignerTier(value) {
   const tier = normalize(value);
 
-  if (["bronze", "silver", "gold", "diamond"].includes(tier)) {
+  if (["bronze", "silver", "gold", "platinum", "diamond"].includes(tier)) {
     return tier;
   }
 
@@ -224,6 +224,10 @@ function deriveDesignerTier(completedBookings) {
     return "diamond";
   }
 
+  if (count >= 35) {
+    return "platinum";
+  }
+
   if (count >= 20) {
     return "gold";
   }
@@ -237,6 +241,8 @@ function deriveDesignerTier(completedBookings) {
 
 function getDesignerTierMeta(tier) {
   switch (normalizeDesignerTier(tier)) {
+    case "platinum":
+      return { key: "platinum", label: "Platinum", shortLabel: "Platinum", badgeClass: "border-line bg-subtle text-ink", iconClass: "text-muted", panelClass: "border-line bg-surface" };
     case "diamond":
       return {
         key: "diamond",
@@ -326,16 +332,20 @@ function getDesignerTierProgress(completedBookings) {
     };
   }
 
-  if (count >= 20) {
+  if (count >= 35) {
     return {
       known: true,
       completedBookings: count,
       nextTier: "Diamond",
       target: 50,
       remaining: 50 - count,
-      progressPercent: Math.min(100, Math.max(0, ((count - 20) / 30) * 100)),
+      progressPercent: Math.min(100, Math.max(0, ((count - 35) / 15) * 100)),
       maxTier: false,
     };
+  }
+
+  if (count >= 20) {
+    return { known: true, completedBookings: count, nextTier: "Platinum", target: 35, remaining: 35 - count, progressPercent: Math.min(100, Math.max(0, ((count - 20) / 15) * 100)), maxTier: false };
   }
 
   if (count >= 5) {
@@ -608,8 +618,8 @@ function DesignerNavbar({ user, logout }) {
 
   const [designerTier, setDesignerTier] = useState(() => {
     return (
-      normalizeDesignerTier(user?.tier) ||
-      deriveDesignerTier(user?.total_completed_bookings)
+    deriveDesignerTier(user?.total_completed_bookings) ||
+    normalizeDesignerTier(user?.tier)
     );
   });
 
@@ -702,8 +712,8 @@ function DesignerNavbar({ user, logout }) {
       );
 
       const nextTier =
-        normalizeDesignerTier(profile.tier) ||
-        deriveDesignerTier(nextCompletedBookings);
+          deriveDesignerTier(nextCompletedBookings) ||
+          normalizeDesignerTier(profile.tier);
 
       if (nextCompletedBookings !== null) {
         setCompletedBookings(nextCompletedBookings);
@@ -741,7 +751,7 @@ function DesignerNavbar({ user, logout }) {
     );
 
     const authTier =
-      normalizeDesignerTier(user?.tier) || deriveDesignerTier(authCompleted);
+      deriveDesignerTier(authCompleted) || normalizeDesignerTier(user?.tier);
 
     if (authCompleted !== null) {
       setCompletedBookings(authCompleted);
@@ -838,8 +848,8 @@ function DesignerNavbar({ user, logout }) {
       );
 
       const eventTier =
-        normalizeDesignerTier(event?.detail?.tier) ||
-        deriveDesignerTier(eventCompleted);
+        deriveDesignerTier(eventCompleted) ||
+        normalizeDesignerTier(event?.detail?.tier);
 
       if (eventCompleted !== null) {
         setCompletedBookings(eventCompleted);

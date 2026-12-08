@@ -1,5 +1,5 @@
 import { useConfirmation } from "../../../components/ConfirmationProvider";
-import { useToolHandoff } from "../../../components/toolHandoff";
+import { prepareHandoff, toolPath, useToolHandoff } from "../../../components/toolHandoff";
 import ToolBookingAction from "../../../components/ToolBookingAction";
 import CreatorCreditBalance from "../../../components/CreatorCreditBalance";
 /*
@@ -4255,6 +4255,30 @@ function FashionEditor() {
     }
     setDesignerBookingOpen(true);
   }, [projectLoading, projectSaving, showcaseSharing, objectCount, showToast, documentData.width, documentData.height, captureStagePngDataUrl]);
+
+  const handleOpenCreativeTool = async (destination, sourceImage) => {
+    if (projectLoading || projectSaving || saveInFlightRef.current) return;
+    if (!signedInUser?.id) {
+      showToast("Please sign in to use creator tools.", "error");
+      return;
+    }
+    try {
+      const dimension = Math.max(1, numberOr(documentData.width, 1), numberOr(documentData.height, 1));
+      const image = sourceImage || captureStagePngDataUrl({ pixelRatio: clamp(1536 / dimension, 0.08, 1) });
+      if (!image) throw new Error("The design preview is not ready yet.");
+      if (useFashionEditorStore.getState().persistence.dirty) {
+        const saved = await handleSaveProject(null, { silent: true });
+        if (!saved || useFashionEditorStore.getState().persistence.dirty) {
+          showToast("Your latest changes aren't saved yet. Retry saving before opening a tool.", "error");
+          return;
+        }
+      }
+      const handoff = await prepareHandoff(image, signedInUser.id, destination);
+      navigate(toolPath(destination), { state: { handoff } });
+    } catch {
+      showToast("Could not prepare your design. Check that the canvas is ready and try again.", "error");
+    }
+  };
 
   /*=====================================================
     AI Realistic Fashion Preview
@@ -11630,6 +11654,13 @@ function FashionEditor() {
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          {signedInUser?.role === "creator" && <details className="relative">
+            <summary className="flex h-9 cursor-pointer list-none items-center rounded-md border border-line bg-subtle px-3 text-xs font-semibold text-ink">AI tools</summary>
+            <div className="absolute right-0 top-full z-[90] mt-2 w-48 rounded-md border border-line bg-surface p-1 shadow-lg">
+              {[["virtual-try-on", "Virtual Try-On"], ["sketch-to-image", "Sketch to Image"], ["image-to-3d", "Image to 3D"]].map(([key, label]) =>
+                <button key={key} type="button" disabled={projectLoading || projectSaving} onClick={() => handleOpenCreativeTool(key)} className="block min-h-10 w-full rounded-md px-3 text-left text-sm text-ink hover:bg-subtle disabled:opacity-40">{label}</button>)}
+            </div>
+          </details>}
           <div className="hidden items-center gap-1.5 xl:flex">
             <HeaderButton
               onClick={handleOpenShowcaseShare}
@@ -12796,6 +12827,7 @@ function FashionEditor() {
                 >
                   <Garment3DViewer
                     canTryOn={signedInUser?.role === "creator"}
+                    onOpenCreativeTool={signedInUser?.role === "creator" ? handleOpenCreativeTool : null}
                     onUndo={undo} onRedo={redo} canUndo={canUndo} canRedo={canRedo}
                     onExit={() => setEditorViewMode("2d")}
                     templateId={selectedClothingTemplate?.id || ""}

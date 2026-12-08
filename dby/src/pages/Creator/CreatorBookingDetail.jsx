@@ -11,7 +11,6 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
-  BadgeDollarSign,
   Ban,
   CalendarDays,
   CheckCircle2,
@@ -1889,22 +1888,6 @@ export default function CreatorBookingDetail() {
                   </div>
                 </div>
 
-                <div className="flex items-start gap-3 rounded-md border border-line bg-canvas p-4 dark:bg-subtle">
-                  <BadgeDollarSign
-                    size={17}
-                    className="mt-0.5 shrink-0 text-action"
-                  />
-
-                  <div>
-                    <p className="text-xs font-semibold tracking-normal text-muted">
-                      Booking type
-                    </p>
-
-                    <p className="mt-1 text-sm font-semibold capitalize">
-                      {booking.booking_type || "commission"}
-                    </p>
-                  </div>
-                </div>
               </div>
             </section>
 

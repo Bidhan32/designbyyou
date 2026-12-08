@@ -14,9 +14,8 @@ import {
   Sparkles,
   Briefcase,
   DollarSign,
-  MessageCircle,
-  Video,
 } from "lucide-react";
+import DesignerLevelBadge from "../../components/DesignerLevelBadge";
 
 import API from "../../api/axios";
 import { useAuth } from "../../context/AuthContext.helpers.js";
@@ -646,6 +645,8 @@ export default function DesignerDirectory() {
                         "Anonymous Designer"}
                     </h3>
 
+                    <div className="mt-2"><DesignerLevelBadge completed={designer.total_completed_bookings} tier={designer.tier} /></div>
+
                     <p
                       className="
                         text-[11px] uppercase tracking-normal font-bold text-muted mt-0.5 mb-4
@@ -711,67 +712,6 @@ export default function DesignerDirectory() {
                           {startingRate ? "$" + startingRate.toFixed(2) : "By quote"}
                         </p>
                       </div>
-                    </div>
-                  </div>
-
-                  {/*=====================================
-                  WhatsApp Availability
-
-                  Informational only.
-
-                  The phone number / wa.me link is NOT
-                  exposed from the directory.
-
-                  Actual WhatsApp contact remains behind
-                  the private booking contact endpoint.
-                  =====================================*/}
-
-                  <div
-                    className="
-                      mb-3 rounded-md border border-line bg-subtle p-3
-                    "
-                  >
-                    <div
-                      className="
-                        flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-action
-                      "
-                    >
-                      <MessageCircle size={12} />
-                      WhatsApp after booking
-                    </div>
-
-                    <p
-                      className="
-                        mt-1.5 text-[11px] leading-4 text-muted
-                      "
-                    >
-                      Chat and video-call coordination can become available
-                      after the Designer accepts your booking and contact
-                      sharing is enabled.
-                    </p>
-
-                    <div
-                      className="
-                        mt-2 flex flex-wrap items-center gap-3 text-[11px] text-muted
-                      "
-                    >
-                      <span
-                        className="
-                          inline-flex items-center gap-1
-                        "
-                      >
-                        <MessageCircle size={10} />
-                        Messaging
-                      </span>
-
-                      <span
-                        className="
-                          inline-flex items-center gap-1
-                        "
-                      >
-                        <Video size={10} />
-                        Video coordination
-                      </span>
                     </div>
                   </div>
 

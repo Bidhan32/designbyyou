@@ -12,6 +12,7 @@ import "./RunwayRack.css";
 import "./RunwayFold.css";
 
 const root = "/creators/runway";
+const runwayStyles = [["Streetwear","streetwear"],["Avant-Garde","avant-garde"],["Minimalism","minimalism"],["High-Fashion","high-fashion"],["Techwear","techwear"],["Sportswear","sportswear"],["Formalwear","formalwear"],["Accessories","accessories"]];
 const featuredTools = [
   { name: "Sketch to Image", slug: "sketch-to-image", image: "sketch-to-image", action: "Bring a sketch to life" },
   { name: "Virtual Try-On", slug: "virtual-try-on", image: "virtual-tryon", action: "Try an outfit" },
@@ -265,7 +266,6 @@ export default function MyRunway() {
       <header className="runway-intro">
         <div>
           <p className="runway-identity">Wear your identity</p>
-          <h1>My <em>Runway</em></h1>
           <p className="runway-caption">The world’s most personal fashion brand.</p>
         </div>
         <nav aria-label="Showcase actions">
@@ -282,7 +282,7 @@ export default function MyRunway() {
         {manage ? <><button className="room-action" disabled={photoBusy} onClick={()=>setManage(false)}>{photoBusy?"Saving photos…":"Back to fitting room"}</button>
           <FittingPhotos embedded onBusy={setPhotoBusy} onSaved={id=>{setPhotoId(id);setManage(false);}} onChange={()=>refresh(n=>n+1)}/></> :
           <div className="fitting-layout">
-            <div className="runway-stage" data-waiting={waiting} data-showing={showing}>
+            <div className="runway-stage-column"><h1 className="runway-stage-title">My <em>Runway</em></h1><div className="runway-stage" data-waiting={waiting} data-showing={showing}>
               <span className="mirror-spot" aria-hidden="true"/>
               {!current && loaded && <PrivateImage path={photo ? root+"/photos/"+photo.id+"/file" : null} fallback={photo?.url || "/images/runway/navy-tee.webp"} alt={photo?"Original fitting photo":"Sample runway model"}/>}
               {current && <img key={current.url} className="fitting-reveal" src={current.url} alt="Your photo wearing the selected garment"/>}
@@ -303,7 +303,7 @@ export default function MyRunway() {
               <div className="mirror-actions">
                 <button className={photo?"":"nudge"} onClick={()=>{setSelected(null);setWaiting(false);setError("");setCostFor(null);setManage(true);}}><Images size={15}/>{photo?"Manage model photo":"Add your photo"}</button>
               </div>
-            </div>
+            </div></div>
             <div className="garment-selection">
               <h2>Your clothing <em>rack</em></h2>
               <p className="rack-hint">{looks.length?"Tap a garment to try it on. Your project images and published Showcase covers appear here automatically.":"Save a project image, publish a design to Showcase, or upload a garment."}</p>
@@ -342,8 +342,9 @@ export default function MyRunway() {
         {photoLoadError && !manage && <p role="alert">{photoLoadError} <button onClick={()=>refresh(n=>n+1)}>Reload photos</button></p>}
         {error && <p role="alert">{error} <button onClick={()=>{setError("");setRetryFor(selected);retry(n=>n+1);refresh(n=>n+1);}}>Retry</button></p>}
       </div>
+      {!manage && <section className="runway-styles" aria-labelledby="runway-styles-title"><h2 id="runway-styles-title">Choose your style</h2><div className="runway-style-grid">{runwayStyles.map(([name,image])=><Link key={name} to={'/creator/designs?term='+encodeURIComponent(name.toLowerCase())}><img src={'/images/home/'+image+'.webp'} alt="" loading="lazy"/><span>{name.replace('-', ' ')}</span></Link>)}</div></section>}
       {!manage && <section className="runway-tools" aria-labelledby="runway-tools-title">
-        <h2 id="runway-tools-title">From vision to <em>wardrobe</em></h2>
+        <h2 id="runway-tools-title">From concept to <em>culture</em></h2>
         <p className="runway-caption">Your signature. Your style. Your story.</p>
         <div className="runway-tool-grid">
           {featuredTools.map(tool => (

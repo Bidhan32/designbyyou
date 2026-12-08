@@ -1947,15 +1947,6 @@ function DesignerBookingDetail() {
                   </span>
                 </div>
 
-                <div className="flex items-center justify-between gap-4">
-                  <span className="text-sm text-muted">
-                    Booking type
-                  </span>
-
-                  <span className="text-sm font-semibold capitalize">
-                    {booking.booking_type || "commission"}
-                  </span>
-                </div>
               </div>
             </section>
 

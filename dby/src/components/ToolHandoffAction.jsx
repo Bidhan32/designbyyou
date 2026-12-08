@@ -3,24 +3,32 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { destinations, prepareHandoff, toolPath } from "./toolHandoff";
 
-export default function ToolHandoffAction({ options, owner, aiOnly = false }) {
+export default function ToolHandoffAction({ options, owner, aiOnly = false, currentTool }) {
   const navigate = useNavigate();
   const [view, setView] = useState("");
   const [destination, setDestination] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const selected = options.find(option => option.label === view) || options[0];
-  async function open() {
+  async function openTarget(target) {
     setBusy(true);
     setError("");
     try {
-      const id = await prepareHandoff(selected.src, owner, destination);
-      navigate(toolPath(destination), { state: { handoff: id } });
+      const id = await prepareHandoff(selected.src, owner, target);
+      navigate(toolPath(target), { state: { handoff: id } });
     } catch {
       setError("Could not open this image. Download it and upload it in the next tool.");
     } finally { setBusy(false); }
   }
-  return <details className="rounded-md border border-line p-3">
+  const open = () => openTarget(destination);
+  const quickTools = [["fashion-editor", "Fashion Editor"], ["sketch-to-image", "Sketch to Image"], ["virtual-try-on", "Virtual Try-On"], ["image-to-3d", "Image to 3D"]].filter(([, label]) => label !== currentTool);
+  return <div className="space-y-2">
+    {currentTool && <div className="flex flex-wrap items-center gap-2" aria-label="Continue with your result">
+      {options.length > 1 && <select aria-label="Result to use" className="bg-surface p-2" value={selected.label} onChange={e => setView(e.target.value)}>{options.map(v => <option key={v.label}>{v.label}</option>)}</select>}
+      {quickTools.map(([key, label]) => <button key={key} type="button" disabled={busy} onClick={() => openTarget(key)} className="min-h-9 rounded-md border border-line bg-surface px-3 py-2 text-sm font-semibold hover:bg-subtle disabled:opacity-50">{busy ? "Preparing…" : label}</button>)}
+    </div>}
+    {error && <p role="alert">{error}</p>}
+    <details className="rounded-md border border-line p-3">
     <summary className="cursor-pointer font-semibold">{aiOnly ? "Open in AI Tools" : "Use in another tool"}</summary>
     <div className="mt-3 flex flex-wrap items-center gap-2">
       {options.length > 1 && <select aria-label="Result to use" className="bg-surface p-2" value={selected.label} onChange={e => setView(e.target.value)}>
@@ -33,6 +41,6 @@ export default function ToolHandoffAction({ options, owner, aiOnly = false }) {
       <button type="button" className="rounded-md border border-line px-3 py-2" disabled={busy || !destination} onClick={open}>{busy ? "Preparing image…" : "Open tool"}</button>
     </div>
     {destination === "background-remover" && <p role="status" className="mt-2 text-sm text-muted">{backgroundRemovalPricing}</p>}
-    {error && <p role="alert">{error}</p>}
-  </details>;
+    </details>
+  </div>;
 }

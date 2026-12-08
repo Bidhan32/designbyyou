@@ -163,6 +163,7 @@ import { Link, Navigate, Outlet, useLocation } from "react-router-dom";
 
 import {
   AlertCircle,
+  Award,
   BadgeDollarSign,
   Briefcase,
   ChevronDown,
@@ -893,7 +894,7 @@ export default function CreatorLayout() {
               {rewardRefreshing ? (
                 <RefreshCw size={12} className="animate-spin" />
               ) : (
-                <Sparkles
+                <Award
                   size={12}
                   className="text-action"
                 />
@@ -1003,7 +1004,7 @@ export default function CreatorLayout() {
                     <span
                       className="inline-flex items-center gap-1.5 rounded-md border border-line bg-subtle px-2.5 py-1 text-xs font-semibold tracking-normal text-action"
                     >
-                      <Sparkles size={9} />
+                      <Award size={9} />
                       {rewardPoints} Reward Points
                     </span>
 
@@ -1053,7 +1054,7 @@ export default function CreatorLayout() {
                       {rewardRefreshing ? (
                         <RefreshCw size={15} className="animate-spin" />
                       ) : (
-                        <Sparkles size={15} />
+                        <Award size={15} />
                       )}
                     </div>
 
@@ -1212,7 +1213,7 @@ export default function CreatorLayout() {
               {rewardRefreshing ? (
                 <RefreshCw size={12} className="animate-spin" />
               ) : (
-                <Sparkles size={12} />
+                <Award size={12} />
               )}
 
               <span
@@ -1334,7 +1335,7 @@ export default function CreatorLayout() {
                     <span
                       className="inline-flex items-center gap-1 rounded-md border border-line bg-subtle px-2 py-1 text-xs font-semibold tracking-normal text-action"
                     >
-                      <Sparkles size={8} />
+                      <Award size={8} />
                       {rewardPoints} Points
                     </span>
 
@@ -1382,7 +1383,7 @@ export default function CreatorLayout() {
                   {rewardRefreshing ? (
                     <RefreshCw size={15} className="animate-spin" />
                   ) : (
-                    <Sparkles size={15} />
+                    <Award size={15} />
                   )}
                 </div>
 

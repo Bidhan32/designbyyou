@@ -475,7 +475,7 @@ export default function Garment3DViewer({
   onArtworkChange = null, onArtworkUpload = null, onMultiRegionArtworkApply = null,
   onArtworkTransfer = null, onManageArtwork = null, garmentObjectId = "",
   canTryOn = false, disabled = false, onUndo, onRedo, canUndo = false, canRedo = false,
-  modelUrl = null, className = "", onError = null, onExit = null,
+  modelUrl = null, className = "", onError = null, onExit = null, onOpenCreativeTool = null,
 }) {
   const confirmAction = useConfirmation();
   const modelConfig = getGarment3DConfig(templateId);
@@ -497,6 +497,23 @@ export default function Garment3DViewer({
   useEffect(() => { setModelAudit(null); }, [templateId, resolvedModelUrl]);
 
   const [view, setView] = useState("perspective");
+  const [toolDestination, setToolDestination] = useState("");
+  const toolDestinationRef = useRef("");
+  const [toolCaptureError, setToolCaptureError] = useState("");
+  const handleToolSnapshot = useCallback((image) => {
+    const destination = toolDestinationRef.current;
+    toolDestinationRef.current = "";
+    setToolDestination("");
+    if (!destination) return;
+    if (!image) { setToolCaptureError("Could not capture this garment. Please try again."); return; }
+    onOpenCreativeTool?.(destination, image);
+  }, [onOpenCreativeTool]);
+  const handleToolSnapshotFailed = useCallback(() => handleToolSnapshot(null), [handleToolSnapshot]);
+  useEffect(() => {
+    if (!toolDestination) return;
+    const timer = setTimeout(handleToolSnapshotFailed, 25000);
+    return () => clearTimeout(timer);
+  }, [toolDestination, handleToolSnapshotFailed]);
   const [revision, setRevision] = useState(0);
   const [wireframe, setWireframe] = useState(false);
   // Nothing is painted or highlighted merely by opening the 3D viewer.
@@ -1080,6 +1097,7 @@ export default function Garment3DViewer({
   const scrollToArtwork = () => changeStudioTab("add");
 
   return <section className={`garment-studio flex h-full min-h-0 w-full flex-col overflow-hidden bg-surface text-ink ${className}`} aria-label="DesignByYou 3D garment studio">
+    {toolDestination && <div aria-hidden="true" className="pointer-events-none absolute left-0 top-0 h-px w-px overflow-hidden opacity-0"><div className="h-[960px] w-[768px]"><GarmentFrontSnapshot modelUrl={resolvedModelUrl} templateId={templateId} colours={resolvedColours} artwork={artwork} ready={handleToolSnapshot} failed={handleToolSnapshotFailed} background="#fafafa" /></div></div>}
     <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line bg-surface px-3 py-2 lg:hidden">
       {onExit && <button type="button" className={BTN} onClick={onExit}>Back to 2D</button>}
       {supported && <div className="flex gap-2">
@@ -1098,10 +1116,13 @@ export default function Garment3DViewer({
         {canTryOn && supported && <TryOnButton className={BTN} renderSnapshot={(ready, failed) => (
           <GarmentFrontSnapshot modelUrl={resolvedModelUrl} templateId={templateId} colours={resolvedColours} artwork={artwork} ready={ready} failed={failed} background="#fafafa" />
         )} />}
+        {onOpenCreativeTool && <details className="relative"><summary className={BTN}>AI tools</summary><div className="absolute right-0 z-50 mt-1 w-44 rounded-md border border-line bg-surface p-1 shadow-lg">{[["virtual-try-on","Virtual Try-On"],["sketch-to-image","Sketch to Image"],["image-to-3d","Image to 3D"]].map(([key,label]) => <button key={key} type="button" disabled={!!toolDestination} className="block w-full px-3 py-2 text-left text-xs hover:bg-subtle disabled:opacity-50" onClick={() => { setToolCaptureError(""); toolDestinationRef.current = key; setToolDestination(key); }}>{label}</button>)}</div></details>}
         <button type="button" className={BTN} onClick={scrollToArtwork}>Add artwork</button>
         <button type="button" aria-pressed={wireframe} className={BTN} onClick={() => setWireframe((old) => !old)}>Wireframe {wireframe ? "On" : "Off"}</button>
       </div>}
     </header>
+    {toolDestination && <p role="status" className="px-3 py-2 text-xs text-muted">Preparing your garment for the selected tool…</p>}
+    {toolCaptureError && <p role="alert" className="px-3 py-2 text-xs text-action">{toolCaptureError}</p>}
     {supported && modelAudit?.templateId === templateId && modelAudit.missing.length > 0 && (
         <p role="status" className="border-b border-line bg-subtle px-3 py-2 text-xs text-action">
           This 3D model is missing {modelAudit.missing.length} editable region mesh(es):

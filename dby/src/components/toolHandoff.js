@@ -52,8 +52,13 @@ export function useToolHandoff(accept, ready = true) {
   useEffect(() => {
     if (!ready || !pending || pending.id !== state?.handoff || pending.owner !== user?.id ||
         pathname !== toolPath(pending.destination)) return;
-    const { file } = pending;
-    pending = null;
-    accept(file);
+    const id = pending.id;
+    const timer = setTimeout(() => {
+      if (!pending || pending.id !== id) return;
+      const { file } = pending;
+      pending = null;
+      accept(file);
+    }, 0);
+    return () => clearTimeout(timer);
   }, [user?.id, pathname, state, accept, ready]);
 }
