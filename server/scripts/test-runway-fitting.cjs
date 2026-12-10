@@ -16,6 +16,7 @@ test("uploads and saved looks are free; each new fitting reserves 10 credits", a
     await db.query("INSERT INTO users(id,role,full_name,email,password_hash) VALUES($1,'creator','Runway test',$2,'fixture')",[owner,owner+"@example.invalid"]);
     const image = await sharp({create:{width:160,height:280,channels:4,background:"red"}}).png().toBuffer();
     let submissions = 0;
+    let lastRunwayInput;
     const pass = (_req,_res,next)=>next();
     const app = express();
     const keys=["CREATOR_TRYON_ENABLED","FAL_KEY"];
@@ -26,7 +27,7 @@ test("uploads and saved looks are free; each new fitting reserves 10 credits", a
     const loader=isolatedServer({db,overrides:{
       "services/FashnCreatorTryOnService.js":{
         FAL_MODEL:"fal-ai/fashn/tryon/v1.6",prepareImage:async()=>image,startPrediction:async()=>randomUUID(),
-        startRunwayPrediction:async()=>{submissions++;return {provider:"fal",model:"fal-ai/fashn/tryon/v1.6",id:randomUUID()};},
+        startRunwayPrediction:async input=>{submissions++;lastRunwayInput=input;return {provider:"fal",model:"fal-ai/fashn/tryon/v1.6",id:randomUUID()};},
         getPrediction:async()=>({data:{status:"completed",output:["fixture"]},credits:10}),
         savePrivateResult:async()=>"fixture",signedResultUrls:()=>({image_url:null})
       },
@@ -109,6 +110,7 @@ test("uploads and saved looks are free; each new fitting reserves 10 credits", a
     await db.query("UPDATE free_ai_credit_months SET allocated=allowance-10 WHERE user_id=$1",[owner]);
     assert.equal((await fetch(root+"/billing/"+rack[0].id,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({photo_id:id,confirm_ten_credits:true})})).status,202);
     assert.equal(submissions,1);
+    assert.equal(lastRunwayInput.mode,"quality");
     const {rows:[generated]}=await db.query("SELECT id,request_key,provider FROM creator_virtual_tryon_jobs WHERE creator_id=$1 AND status='processing'",[owner]);
     assert.ok(generated);
     assert.equal(generated.provider,"fal");
