@@ -50,13 +50,20 @@ async function normalizeImage(bytes) {
 
 function generationUpload(limits, method, ...fields) {
   // Busboy signals LIMIT_FILE_SIZE at equality. Allow the exact advertised limit.
-  const parse = multer({limits: {...limits, fileSize: MAX_IMAGE_BYTES + 1}})[method](...fields);
+  const { minSourceDimension, ...multerLimits } = limits;
+  const parse = multer({limits: {...multerLimits, fileSize: MAX_IMAGE_BYTES + 1}})[method](...fields);
   return (req, res, next) => parse(req, res, async error => {
     if (error?.code === "LIMIT_FILE_SIZE") return res.status(413).json({code:"IMAGE_TOO_LARGE",message:"Choose an image up to 20 MB."});
     if (error) return next(error);
     const files = req.file ? [req.file] : Object.values(req.files || {}).flat();
     try {
       for (const file of files) {
+        if (minSourceDimension) {
+          const metadata = await sharp(file.buffer, { limitInputPixels: 100_000_000, failOn: "error", pages: 1 }).metadata();
+          if (!metadata.width || !metadata.height || metadata.width < minSourceDimension || metadata.height < minSourceDimension) {
+            return res.status(400).json({ code: "IMAGE_TOO_SMALL", message: `Choose an image at least ${minSourceDimension} × ${minSourceDimension} pixels.` });
+          }
+        }
         file.buffer = await normalizeImage(file.buffer);
         file.size = file.buffer.length;
         file.mimetype = "image/webp";

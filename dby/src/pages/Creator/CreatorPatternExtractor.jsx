@@ -20,6 +20,7 @@ const ATTEMPT_KEY = "dby.pattern-extractor.pending-attempt";
 const CLEARED_KEY = "dby.pattern-extractor.cleared-job-id";
 const TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_BYTES = 20 * 1024 * 1024;
+const MAX_CROP_BYTES = 12 * 1024 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ACTIVE = new Set(["starting", "in_queue", "processing"]);
 const CHECKER = {
@@ -103,7 +104,7 @@ async function croppedFile(file, crop, nativeSize = false) {
     context.drawImage(bitmap, sx, sy, sw, sh, 0, 0, width, height);
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
     if (!blob) throw new Error("Cannot export the selected area.");
-    if (!nativeSize && blob.size > MAX_BYTES) throw new Error("Selected crop exceeds 20 MB; select a smaller area.");
+    if (!nativeSize && blob.size > MAX_CROP_BYTES) throw new Error("Selected crop exceeds 12 MB; select a smaller area.");
     return new File([blob], "fabric-pattern-crop.png", {type: "image/png"});
   } finally {
     bitmap.close?.();
@@ -132,6 +133,8 @@ export default function CreatorPatternExtractor() {
   const [job, setJob] = useState(null);
   const [pendingAttempt, setPendingAttempt] = useState(null);
   const [image, setImage] = useState("");
+  const [showComparison, setShowComparison] = useState(false);
+  const [repeatCount, setRepeatCount] = useState(3);
   const [cleared, setCleared] = useState(false);
   const [loadingImage, setLoadingImage] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -330,7 +333,7 @@ export default function CreatorPatternExtractor() {
             const wait = Number.isFinite(seconds) && seconds > 0
               ? ` Your next slot should open in about ${Math.ceil(seconds / 60)} minute(s).`
               : " Try again after the oldest recent job reaches one hour.";
-            setError(`Hourly limit reached (2 pattern jobs per Creator). Failed jobs count too.${wait} No new AI generation was submitted.`);
+            setError(`Hourly limit reached (4 pattern jobs per Creator). Failed jobs count too.${wait} No new AI generation was submitted.`);
             return;
           }
           throw creationError;
@@ -401,6 +404,7 @@ export default function CreatorPatternExtractor() {
     autoloadedForRef.current = null;
     setFile(null); setCrop(null); setDraftCrop(null); setJob(null);
     setImage(""); setCleared(false); setMode("faithful"); setInstructions("");
+    setShowComparison(false); setRepeatCount(3);
     setError(""); setNotice(""); setPendingAttempt(null);
     dropSession(JOB_KEY); dropSession(ATTEMPT_KEY); dropSession(CLEARED_KEY);
     if (inputRef.current) inputRef.current.value = "";
@@ -435,7 +439,7 @@ export default function CreatorPatternExtractor() {
           <h1 className="mt-3 font-sans text-3xl tracking-tight sm:text-5xl">AI Pattern Extractor</h1>
             <CreatorCreditBalance refreshKey={[busy,job?.status].join()} costLabel="10 credits per AI extraction" />
           <p className="mt-3 max-w-3xl text-sm leading-7 text-muted">
-            Select an area containing printed fabric, then reconstruct its motifs as 2D textile artwork. Do not select the entire garment. AI output may differ from the original print.
+            Turn a fabric print into flat textile artwork. Select a clear area of the print for the best result.
           </p>
         </div>
       </header>
@@ -453,8 +457,8 @@ export default function CreatorPatternExtractor() {
                 <div ref={imageSurfaceRef} className={`relative inline-block max-w-full overflow-hidden ${!job || job.status === "pending" ? "cursor-crosshair touch-none" : ""}`}
                   onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={() => {dragStartRef.current = null; setDraftCrop(null);}}>
                   <img src={preview} alt="Uploaded fabric or garment" draggable={false} className="block max-h-[360px] max-w-full select-none object-contain"/>
-                  {selection && <div className="pointer-events-none absolute border-2 border-line bg-subtle"
-                    style={{left: `${selection.x * 100}%`, top: `${selection.y * 100}%`, width: `${selection.width * 100}%`, height: `${selection.height * 100}%`}}/>}
+                  {selection && <div className="pointer-events-none absolute border-2 border-white"
+                    style={{left: `${selection.x * 100}%`, top: `${selection.y * 100}%`, width: `${selection.width * 100}%`, height: `${selection.height * 100}%`, backgroundColor: "rgba(0,0,0,0.12)", boxShadow: "0 0 0 1px rgba(0,0,0,0.6), 0 0 0 9999px rgba(0,0,0,0.38)"}}/>}
                 </div>
               </div>
             ) : (
@@ -474,6 +478,7 @@ export default function CreatorPatternExtractor() {
               <span><Scissors size={13} className="inline"/> Required: drag a rectangle around the printed fabric only. Avoid garment edges, collars, buttons and belts.</span>
               {crop && <button type="button" onClick={() => setCrop(null)} className="shrink-0 font-semibold text-action underline">Clear crop</button>}
             </div>}
+            {file && (!job || job.status === "pending") && <button type="button" disabled={busy || restoring} onClick={() => setCrop({x: 0, y: 0, width: 1, height: 1})} className="mt-2 text-xs font-semibold text-action underline disabled:opacity-40">Use entire image (fabric samples)</button>}
             {file && !crop && <p className="mt-2 rounded-md bg-canvas p-3 text-xs text-action dark:bg-subtle" role="status">
               Select a printed fabric patch first. Only the selected region will be sent to AI, so avoid including the full garment.
             </p>}
@@ -526,8 +531,7 @@ export default function CreatorPatternExtractor() {
           </div>}
           {job && <div className="mt-4 rounded-md bg-canvas p-3 dark:bg-subtle">
             <p className="flex items-center justify-between text-xs"><span className="font-semibold">Job status</span><span>{STATUS_LABEL[job.status] || job.status}</span></p>
-            <p className="mt-2 break-all text-[10px] text-muted">Job ID: {job.id}</p>
-            {active && <p className="mt-2 flex items-center gap-2 text-xs text-muted"><Loader2 size={13} className="animate-spin"/> Checking status every 8 seconds</p>}
+            {active && <p className="mt-2 flex items-center gap-2 text-xs text-muted"><Loader2 size={13} className="animate-spin"/> Creating your pattern...</p>}
             {job.status === "submission_unknown" && <p className="mt-2 text-xs text-action">Submission outcome is uncertain. Do not retry; investigate the provider request.</p>}
             {job.status === "failed" && <p className="mt-2 text-xs text-action">AI generation failed. A new job requires a new request.</p>}
             {!["submitting", "submission_unknown"].includes(job.status) && !active && <button type="button" onClick={() => void refresh(job.id).catch((e) => setError(errorMessage(e)))} className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-action"><RefreshCw size={13}/> Refresh status</button>}
@@ -562,11 +566,21 @@ export default function CreatorPatternExtractor() {
                     {job?.status === "completed" && <button type="button" onClick={() => void loadResult(true)} className="rounded-md bg-subtle px-4 py-2 text-xs font-bold text-ink">{loadingImage ? "Loading..." : "Load Result"}</button>}</div>}
             </div>
           </div>
-          {image && (job?.mode ?? mode) === "seamless" && <div className="mt-5 overflow-hidden rounded-md border border-line bg-surface p-4">
-            <h3 className="flex items-center gap-2 font-serif text-lg"><Grid3X3 size={18} className="text-action"/> 3 × 3 Repeat Preview</h3>
+          {image && cropPreview && <div className="mt-5 rounded-md border border-line bg-surface p-4">
+            <button type="button" onClick={() => setShowComparison(!showComparison)} aria-expanded={showComparison} className="text-sm font-semibold text-action underline">{showComparison ? "Hide source comparison" : "Compare with source"}</button>
+            {showComparison && <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <div><p className="mb-2 text-xs font-semibold">Selected fabric</p><img src={cropPreview} alt="Selected source fabric" className="h-56 w-full rounded-md bg-canvas object-contain"/></div>
+              <div><p className="mb-2 text-xs font-semibold">Extracted pattern</p><img src={image} alt="Extracted fabric pattern" className="h-56 w-full rounded-md bg-canvas object-contain"/></div>
+            </div>}
+          </div>}
+          {image && <div className="mt-5 overflow-hidden rounded-md border border-line bg-surface p-4">
+            <h3 className="flex items-center gap-2 font-serif text-lg"><Grid3X3 size={18} className="text-action"/> Repeat Preview</h3>
             <p className="mt-1 text-xs text-muted">Check for visible joins; AI may not create mathematically seamless edges.</p>
-            <div className="mt-3 grid grid-cols-3 overflow-hidden rounded-md border border-line">
-              {Array.from({length: 9}, (_, i) => <img key={i} src={image} alt={i === 0 ? "Repeated textile tile preview" : ""} className="aspect-square w-full object-fill" draggable={false}/>)}
+            <div className="mt-3 flex gap-2" aria-label="Repeat preview size">
+              {[2, 3, 4].map((count) => <button key={count} type="button" onClick={() => setRepeatCount(count)} aria-pressed={repeatCount === count} className={`rounded-md border px-3 py-1.5 text-xs font-semibold ${repeatCount === count ? "border-action bg-subtle text-action" : "border-line text-muted"}`}>{count} × {count}</button>)}
+            </div>
+            <div className="mt-3 grid overflow-hidden rounded-md border border-line" style={{gridTemplateColumns: `repeat(${repeatCount}, minmax(0, 1fr))`}}>
+              {Array.from({length: repeatCount * repeatCount}, (_, i) => <img key={i} src={image} alt={i === 0 ? "Repeated textile tile preview" : ""} className="w-full" draggable={false}/>)}
             </div>
           </div>}
           <p className="mt-5 text-[11px] leading-5 text-muted">AI-extracted patterns are reconstructed artwork. Fine print details may change; confirm rights before commercial reproduction. Outputs are not guaranteed color-accurate or print-ready.</p>

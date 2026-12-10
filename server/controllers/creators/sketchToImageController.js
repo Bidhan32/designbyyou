@@ -48,7 +48,8 @@ function buildInstruction(fabric, userInstructions) {
   return [
     "Transform the UPLOADED FASHION SKETCH into a photorealistic professional studio product photograph of the GARMENT ALONE.",
     "Match the sketch's silhouette, length, neckline, sleeve design, panel seams, construction lines and visible colors as closely as possible.",
-    "Use a clean light neutral studio background. Show a front view. No human model, no mannequin, no text, no logo, no drawings or paper texture.",
+    "Use a clean light neutral studio background. Keep the view and orientation shown in the sketch. Do not add a human model, visible mannequin, paper texture, extra text or branding.",
+    "Preserve any logos, lettering, graphics and distinctive details already present in the sketch as closely as possible. Do not invent or remove them.",
     "Replace sketch lines with physically plausible garment fabric, natural drape and high-quality photographic lighting.",
     fabricText,
     userInstructions ? `Additional designer directions: ${userInstructions}` : "",

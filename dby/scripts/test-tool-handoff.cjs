@@ -48,6 +48,7 @@ test("the selected view reaches each destination once, scoped to its creator", a
       tool.value = key; tool.dispatchEvent(new dom.window.Event("change",{bubbles:true}));
     });
     await act(async () => document.querySelector("button").click());
+    await act(async () => new Promise(resolve => setTimeout(resolve, 10)));
     if (target === "wrong-owner") assert.equal(received.length,0);
     else { assert.equal(received.length,1); assert.equal(await received[0].text(),"back"); }
     await act(() => root.unmount());

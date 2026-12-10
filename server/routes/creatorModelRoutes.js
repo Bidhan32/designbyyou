@@ -16,7 +16,7 @@ const router = express.Router();
 router.use(protect, authorize("creator"), requireVerifiedEmail);
 router.use((_req, res, next) => { res.set("Cache-Control", "private, no-store"); next(); });
 const { generationUpload } = require("../middlewares/generationUpload");
-const upload = generationUpload({files:1,fields:2,parts:4,fieldSize:64},"single","image");
+const upload = generationUpload({files:1,fields:2,parts:4,fieldSize:64,minSourceDimension:128},"single","image");
 
 function present(row) {
   const job = { id: row.id, status: row.status, created_at: row.created_at };

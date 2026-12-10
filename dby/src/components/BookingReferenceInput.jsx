@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Upload } from "lucide-react";
 
 export default function BookingReferenceInput({ file, onChange, disabled }) {
   const preview = useRef(null);
@@ -12,8 +13,11 @@ export default function BookingReferenceInput({ file, onChange, disabled }) {
 
   return <fieldset disabled={disabled} className="mt-4 space-y-2 text-sm">
     <legend className="font-semibold">Reference image (optional)</legend>
-    <label className="block">Share a photo with your designer. JPG, PNG or WebP, up to 20 MB.
-      <input className="mt-2 block w-full" type="file" accept="image/jpeg,image/png,image/webp"
+    <p className="text-muted">Share a photo with your designer. JPG, PNG or WebP, up to 20 MB.</p>
+    <label className={`inline-flex min-h-11 items-center gap-2 rounded-md bg-action px-5 py-2.5 font-semibold text-white transition focus-within:ring-4 focus-within:ring-action ${disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer hover:opacity-90"}`}>
+      <Upload size={17} aria-hidden="true" />
+      {file ? "Change image" : "Upload reference image"}
+      <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp"
         onChange={event => {
           const selected = event.target.files[0];
           event.target.value = "";
@@ -26,7 +30,7 @@ export default function BookingReferenceInput({ file, onChange, disabled }) {
           onChange(selected);
         }} />
     </label>
-    {error && <p role="alert">{error}</p>}
+    {error && <p role="alert" className="text-action">{error}</p>}
     {file && <div className="flex items-center gap-3">
       <img ref={preview} className="h-20 w-20 rounded object-contain" alt="Selected booking reference" />
       <button type="button" className="underline" onClick={() => { onChange(null); setError(""); }}>Remove image</button>

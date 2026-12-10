@@ -98,7 +98,8 @@ const COMMON_PROMPT =
   "human body. " +
   "Preserve the costume's color, silhouette, fabric, " +
   "trims, embroidery, structure, accessories, and " +
-  "overall design details as faithfully as possible. " +
+  "overall design details as faithfully as possible. Keep its existing pattern or solid color, graphics and logos; do not add features that are not present. " +
+  "Keep the same garment type and proportions across views. Infer hidden areas conservatively. " +
   "Place it centered against a clean plain studio " +
   "background.";
 

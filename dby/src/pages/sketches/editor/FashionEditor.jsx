@@ -87,6 +87,7 @@ import {
 import { createGarmentArtworkClipboard, applyGarmentArtworkTransfer, getGarmentMirrorPartner } from "./GarmentArtworkTransfer";
 
 // Load the WebGL renderer only when a creator clicks 3D.
+const MannequinSketch = React.lazy(() => import("./MannequinSketch"));
 const Garment3DViewer = React.lazy(() => import("./Garment3DViewer"));
 
 /*=========================================================
@@ -1945,6 +1946,7 @@ function FashionEditor() {
   const { projectId: routeProjectId } = useParams();
 
   const stageRef = useRef(null);
+  const sketchCaptureRef = useRef(null);
 
   const fileInputRef = useRef(null);
 
@@ -2226,6 +2228,8 @@ function FashionEditor() {
 
   // View-only UI state. 2D artwork remains the saved source of truth.
   const [editorViewMode, setEditorViewMode] = useState("2d");
+  const [panelArtwork, setPanelArtwork] = useState(false);
+  const editingPanelArtwork = editorViewMode === "sketch" && panelArtwork;
 
   const [panelDrawerOpen, setPanelDrawerOpen] = useState(false);
 
@@ -3110,7 +3114,7 @@ function FashionEditor() {
         loadProject(project);
         cloudCreateKey.current = null;
         useFashionEditorStore.setState(state => ({ persistence: { ...state.persistence, dirty: true } }));
-        setEditorViewMode("2d");
+        setEditorViewMode(project.document?.mannequinSketch ? "sketch" : "2d");
 
         setCloudProjectId(null);
         setCloudProjectVersion(null);
@@ -3160,7 +3164,18 @@ function FashionEditor() {
 
       const savedRevision = useFashionEditorStore.getState().revision;
       const project = isProjectData ? projectOverride : getProjectData();
+      if (!sketchCaptureRef.current && stageRef.current) {
+        try {
+          project.thumbnail = captureStagePngDataUrl({
+            pixelRatio: Math.min(1, 320 / Math.max(documentData.width, documentData.height)),
+            thumbnail: true,
+          });
+        } catch {
+          // An external image can block canvas export. Still save the editable design.
+        }
+      }
       if (options.bookingPreview) project.bookingPreview = options.bookingPreview;
+      else if (sketchCaptureRef.current) project.bookingPreview = sketchCaptureRef.current(760);
 
       const title = String(
         project?.document?.name ||
@@ -3312,6 +3327,8 @@ function FashionEditor() {
       projectLoading,
       getProjectData,
       documentData.name,
+      documentData.width,
+      documentData.height,
       cloudProjectId,
       cloudProjectVersion,
       routeProjectId,
@@ -3344,6 +3361,7 @@ function FashionEditor() {
     recovered.document.id = globalThis.crypto.randomUUID();
     recovered.document.name = (recovered.document.name || "Untitled design") + " (recovered)";
     loadProject(recovered);
+    setEditorViewMode(recovered.document?.mannequinSketch ? "sketch" : "2d");
     useFashionEditorStore.setState(state => ({ persistence: { ...state.persistence, dirty: true } }));
     cloudCreateKey.current = null;
     setCloudProjectId(null);
@@ -3494,7 +3512,7 @@ function FashionEditor() {
 
         loadProject(projectData);
         setSaveConflict(false);
-        setEditorViewMode("2d");
+        setEditorViewMode(projectData.document?.mannequinSketch ? "sketch" : "2d");
 
         setCloudProjectId(String(projectRecord.id));
 
@@ -3557,7 +3575,8 @@ function FashionEditor() {
     =====================================================*/
 
   const captureStagePngDataUrl = useCallback(
-    ({ pixelRatio = 1 } = {}) => {
+    ({ pixelRatio = 1, artworkOnly = false, thumbnail = false } = {}) => {
+      if (!artworkOnly && sketchCaptureRef.current) return sketchCaptureRef.current(pixelRatio < 1 ? 760 : undefined);
       const stage = stageRef.current;
 
       if (!stage) {
@@ -3604,12 +3623,14 @@ function FashionEditor() {
         : null;
 
       const guides = backgroundGroup?.findOne(".fashion-editor-document-guides");
+      const backgroundVisible = backgroundLayer?.visible();
       const guidesWereVisible = guides?.visible();
       const interactionWasVisible = interactionLayer?.visible?.() ?? true;
 
       const transformerWasVisible = transformer?.visible?.() ?? false;
 
       try {
+        if (artworkOnly) backgroundLayer?.visible(false);
         guides?.visible(false);
         interactionLayer?.visible(false);
 
@@ -3642,8 +3663,8 @@ function FashionEditor() {
           width: documentData.width,
           height: documentData.height,
           pixelRatio,
-          mimeType: "image/png",
-          quality: 1,
+          mimeType: thumbnail ? "image/webp" : "image/png",
+          quality: thumbnail ? 0.8 : 1,
         });
       } finally {
         if (originalBackgroundTransform) {
@@ -3654,6 +3675,7 @@ function FashionEditor() {
           artworkGroup?.setAttrs(originalArtworkTransform);
         }
 
+        if (artworkOnly) backgroundLayer?.visible(backgroundVisible);
         guides?.visible(guidesWereVisible);
         interactionLayer?.visible(interactionWasVisible);
 
@@ -3666,6 +3688,31 @@ function FashionEditor() {
     },
     [documentData.width, documentData.height],
   );
+
+  // Route surface UVs into the normal Konva tool pipeline. These coordinates
+  // include the document viewport, so zoom and pan keep their usual meaning.
+  const drawOnPanel = useCallback((type, uv, input) => {
+    const stage = stageRef.current;
+    const group = stage?.findOne(".fashion-editor-artwork-layer")?.getChildren()?.[0];
+    if (!group || !uv) return;
+    const position = group.getAbsoluteTransform().point({
+      x: uv.x * documentData.width, y: (1 - uv.y) * documentData.height
+    });
+    const element = stage.content;
+    const bounds = element.getBoundingClientRect();
+    element.dispatchEvent(new PointerEvent(type, {
+      bubbles:true, cancelable:true, pointerId:491, pointerType:"pen", isPrimary:true,
+      clientX:bounds.left + position.x * bounds.width / stage.width(),
+      clientY:bounds.top + position.y * bounds.height / stage.height(),
+      button:0, buttons:type === "pointerup" || type === "pointercancel" ? 0 : 1,
+      pressure:input.pressure || .5, shiftKey:input.shiftKey, altKey:input.altKey,
+      ctrlKey:input.ctrlKey, metaKey:input.metaKey
+    }));
+  }, [documentData.width, documentData.height]);
+
+  const capturePanelArtwork = useCallback(() => captureStagePngDataUrl({
+    artworkOnly:true,pixelRatio:Math.min(1,768/Math.max(documentData.width,documentData.height))
+  }), [captureStagePngDataUrl, documentData.width, documentData.height]);
 
   const handleExportPng = useCallback(() => {
     setMobileMenuOpen(false);
@@ -4242,7 +4289,7 @@ function FashionEditor() {
   const handleOpenDesignerBooking = useCallback(() => {
     setMobileMenuOpen(false);
     if (projectLoading || projectSaving || saveInFlightRef.current || showcaseSharing) return;
-    if (objectCount <= 0) {
+    if (objectCount <= 0 && !sketchCaptureRef.current) {
       showToast("Create or add a design before booking a designer.", "error");
       return;
     }
@@ -4264,7 +4311,20 @@ function FashionEditor() {
     }
     try {
       const dimension = Math.max(1, numberOr(documentData.width, 1), numberOr(documentData.height, 1));
-      const image = sourceImage || captureStagePngDataUrl({ pixelRatio: clamp(1536 / dimension, 0.08, 1) });
+      let image = sourceImage;
+      if (!image && editorViewMode === "sketch") {
+        if (!sketchCaptureRef.current) throw new Error("The sketch is not ready.");
+        image = sketchCaptureRef.current(1536, { garmentOnly: true });
+      } else if (!image && selectedClothingTemplate && selectedImageObject) {
+        const node = stageRef.current?.findOne(item => item.getAttr("editorObjectId") === selectedImageObject.id);
+        if (!node) throw new Error("The selected garment is not ready.");
+        const bounds = node.getClientRect();
+        const size = Math.max(bounds.width, bounds.height);
+        if (!size) throw new Error("The selected garment is empty.");
+        image = node.toDataURL({ pixelRatio: clamp(1536 / size, 0.08, 2), mimeType: "image/png" });
+      } else if (!image) {
+        image = captureStagePngDataUrl({ pixelRatio: clamp(1536 / dimension, 0.08, 1) });
+      }
       if (!image) throw new Error("The design preview is not ready yet.");
       if (useFashionEditorStore.getState().persistence.dirty) {
         const saved = await handleSaveProject(null, { silent: true });
@@ -11618,7 +11678,7 @@ function FashionEditor() {
             </p>
 
             <p className="text-[11px] uppercase tracking-normal text-muted">
-              2D Studio
+              {editorViewMode === "sketch" ? "3D Studio" : "2D Studio"}
             </p>
           </div>
 
@@ -11876,7 +11936,7 @@ function FashionEditor() {
 
       {/* Tool options */}
 
-      <div className="flex h-12 shrink-0 items-center gap-3 overflow-x-auto overscroll-x-contain border-b border-line bg-surface px-3 sm:gap-4 sm:px-4">
+      {(editorViewMode !== "sketch" || editingPanelArtwork) && <div className="flex h-12 shrink-0 items-center gap-3 overflow-x-auto overscroll-x-contain border-b border-line bg-surface px-3 sm:gap-4 sm:px-4">
         <div className="shrink-0 text-[10px] font-bold uppercase tracking-[0.18em] text-muted">
           {activeToolDefinition?.label || activeTool}
         </div>
@@ -12685,14 +12745,14 @@ function FashionEditor() {
             Fit
           </HeaderButton>
         </div>
-      </div>
+      </div>}
 
       {/* Workspace */}
 
       <main className="flex min-h-0 flex-1 overflow-hidden">
         {/* Tablet/Desktop toolbar */}
 
-        {ui.leftPanelOpen !== false && (
+        {(editorViewMode !== "sketch" || editingPanelArtwork) && ui.leftPanelOpen !== false && (
           <aside aria-label="Drawing tools" className="hidden w-36 shrink-0 flex-col items-center gap-0.5 overflow-x-hidden overflow-y-auto border-r border-line bg-surface p-1.5 md:flex">
             {TOOL_DEFINITIONS.map((tool) => (
               <ToolButton
@@ -12757,7 +12817,7 @@ function FashionEditor() {
         {/* 2D / 3D workspace. Keep the 2D canvas mounted beneath 3D so
             cloud saves, artwork capture and existing tools remain intact. */}
         <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-subtle">
-          <div className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-line bg-surface px-3">
+          <div className="flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-1 border-b border-line bg-surface px-2">
             {editorViewMode === "2d" && !objectCount && !projectLoading ? (
               <button type="button" onClick={() => handleEditorToolSelection(EDITOR_TOOLS.CLOTHING)}
                 className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line px-2 text-xs font-semibold hover:bg-subtle">
@@ -12768,7 +12828,7 @@ function FashionEditor() {
                 className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-semibold hover:bg-subtle">
                 <SlidersHorizontal size={16} aria-hidden="true" /> Tool settings
               </button>
-            ) : <span className="text-xs text-muted">Garment studio</span>}
+            ) : <span className="text-xs text-muted">{editorViewMode === "sketch" ? "Mannequin" : "Garment studio"}</span>}
             <div
               className="flex shrink-0 gap-1 rounded-md border border-line bg-surface p-0.5"
               role="group"
@@ -12798,10 +12858,12 @@ function FashionEditor() {
               >
                 3D view
               </button>
+              <button type="button" aria-pressed={editorViewMode === "sketch"} onClick={() => setEditorViewMode("sketch")} className="rounded-md px-2 py-1 text-xs font-semibold aria-pressed:bg-action aria-pressed:text-on-action">3D Sketch</button>
             </div>
           </div>
 
           <div className="relative min-h-0 flex-1">
+            <div className={editingPanelArtwork ? "absolute inset-x-0 top-0 h-2/5 lg:inset-y-0 lg:left-0 lg:h-auto lg:w-1/2" : "absolute inset-0"}>
             <EditorCanvas
               ref={stageRef}
               className="h-full w-full"
@@ -12816,6 +12878,12 @@ function FashionEditor() {
               }}
             />
 
+            </div>
+            {editorViewMode === "sketch" && <div className={editingPanelArtwork ? "absolute inset-x-0 bottom-0 top-[40%] lg:inset-y-0 lg:left-1/2" : "absolute inset-0"}><React.Suspense fallback={<div className="absolute inset-0 bg-surface p-4">Loading 3D Sketch…</div>}>
+              <MannequinSketch onProjects={handleOpenProjects} artTools={TOOL_DEFINITIONS} onArtTool={handleEditorToolSelection} artworkOpen={editingPanelArtwork} onArtworkToggle={()=>setPanelArtwork(open=>!open)}
+                captureArtwork={capturePanelArtwork} drawOnPanel={drawOnPanel}
+                key={documentData.id} captureRef={sketchCaptureRef} busy={projectLoading || projectSaving} onSave={()=>handleSaveProject()} onDownload={handleExportPng} onBook={handleOpenDesignerBooking} onExit={() => setEditorViewMode("2d")}/>
+            </React.Suspense></div>}
             {editorViewMode === "3d" && (
               <div className="fixed inset-0 z-[100] h-dvh bg-surface lg:absolute lg:z-20 lg:h-auto">
                 <React.Suspense
@@ -12856,7 +12924,7 @@ function FashionEditor() {
 
         {/* Desktop right panel */}
 
-        {editorViewMode !== "3d" && isDesktopPanel && ui.rightPanelOpen !== false && (
+        {(editorViewMode === "2d" || editingPanelArtwork) && isDesktopPanel && ui.rightPanelOpen !== false && (
           <aside className="flex w-[320px] shrink-0 flex-col border-l border-line bg-surface">
             {rightPanelContent}
           </aside>
@@ -12865,7 +12933,7 @@ function FashionEditor() {
 
       {/* Mobile bottom toolbar */}
 
-      {editorViewMode !== "3d" && <nav aria-label="Canvas tools" className="shrink-0 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden">
+      {(editorViewMode === "2d" || editingPanelArtwork) && <nav aria-label="Canvas tools" className="shrink-0 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden">
         <div className="grid grid-cols-5 gap-1 p-1.5 text-xs font-semibold">
           {MOBILE_PRIMARY_TOOLS.map(tool => (
             <button key={tool.id} type="button" aria-pressed={activeTool === tool.id}

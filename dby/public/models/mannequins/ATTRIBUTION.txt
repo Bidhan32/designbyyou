@@ -1,0 +1,5 @@
+Human Male/Female Basemesh Rigged by Niclas
+https://sketchfab.com/3d-models/human-malefemale-basemesh-rigged-96fa14a5a3f0413e98b605e3f65e447c
+Licensed under Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+DesignByYou separated the original scene into two GLB files for individual loading.

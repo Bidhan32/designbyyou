@@ -155,28 +155,24 @@ function viewPrompt({ view, subjectType, keepBackground, instruction }) {
   // Garment-only mode is a product-only pipeline. In particular, NEVER treat
   // a photograph of somebody wearing a jacket as the final front product view.
   const product = subjectType === "garment";
-  const design = "Preserve the original garment's fabric, color, check pattern, " +
-    "collar, buttons, lapels, pockets, sleeve and cuff lengths, stitching, " +
-    "seams, construction and silhouette. Do not redesign the item.";
+  const design = "Preserve the original garment's category, fabric, colors, existing pattern or solid color, " +
+    "graphics, logos, and all visible construction details, proportions and silhouette. " +
+    "Keep its existing features only; do not add checks, collars, sleeves, pockets or other details that are absent. Do not redesign the item.";
   const productRules = [
     "Product catalog photography of ONE GARMENT ONLY, isolated and upright.",
     "Invisible ghost-mannequin apparel packshot; do not show the mannequin itself.",
-    "ABSOLUTELY NO humans, faces, skin, hair, neck, hands, legs, trousers, " +
-      "visible mannequin, torso, hanger, arms or other garments.",
-    "Show the COMPLETE item with both sleeves, full hem, collar and cuffs " +
-      "in frame. Do not crop, flatten or cut off parts of the garment.",
+    "Do not show a person, visible body parts, mannequin, hanger or unrelated clothing.",
+    "Show the COMPLETE selected garment in frame, including all of its actual edges and features. Do not crop or add garment parts.",
     "Same neutral pale-gray studio backdrop, soft diffuse lighting and " +
       "matching garment scale for every view.",
   ];
 
   if (product && view === "front") {
     return [
-      "EXTRACT THE GARMENT FROM THE PERSON IN THE REFERENCE PHOTO.",
-      "Remove the person completely, including the entire head, face, neck, " +
-        "body, skin, hands and trousers. The person must NOT appear in the result.",
+      "ISOLATE THE MAIN GARMENT IN THE REFERENCE PHOTO, whether it is worn or shown alone.",
+      "If a person is present, remove the person and any unrelated clothing while keeping the selected garment intact.",
       "Reconstruct the garment as a clean, standalone FRONT-VIEW ecommerce " +
-        "product photograph. Select the single main outer garment (for example, " +
-        "the blazer or jacket), not the undershirt, trousers or whole outfit. " +
+        "product photograph. Select the single main garment, including trousers or a skirt if that is the subject, rather than unrelated clothing. " +
         "Present it in a natural upright ghost-mannequin shape.",
       ...productRules,
       design,
@@ -187,10 +183,8 @@ function viewPrompt({ view, subjectType, keepBackground, instruction }) {
 
   if (product) {
     const angle = view === "side"
-      ? "EXACT RIGHT-SIDE PROFILE, 90 degrees from the front, with a side-on " +
-        "outline and realistic garment thickness, both shoulder and hem correctly aligned"
-      : "EXACT BACK VIEW, 180 degrees from the front, showing the complete rear " +
-        "collar, shoulder seams, back panels, sleeves and full rear hem";
+      ? "RIGHT-SIDE PROFILE, 90 degrees from the front, with a side-on outline and realistic garment thickness"
+      : "BACK VIEW, 180 degrees from the front, showing the full rear of the same garment";
     return [
       "This is a matched-angle catalog PRODUCT VIEW of the SAME SINGLE GARMENT " +
         "shown in the source packshot, NOT a person or fashion model.",

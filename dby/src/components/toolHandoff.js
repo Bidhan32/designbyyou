@@ -36,6 +36,10 @@ export async function prepareHandoff(src, owner, destination) {
     canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
     canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
     canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+    // Prefer lossless pixels for fine lines, lettering and fabric prints.
+    // If PNG is too large, keep the same dimensions with WebP before resizing.
+    blob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+    if (blob && blob.size <= limit) break;
     blob = await new Promise(resolve => canvas.toBlob(resolve, "image/webp", 0.94));
     if (blob && blob.size <= limit) break;
   }

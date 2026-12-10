@@ -272,7 +272,7 @@ async function startWeekly(req,res){
     garment_image:[{buffer:garment,mimetype:"image/webp"}]};
   req.weeklyRunway=true;
   req.runwayPaidConfirmed=req.body?.confirm_ten_credits===true;
-  req.body={mode:"performance",action:"try_on",request_key:keys[0].request_key};
+  req.body={mode:"quality",action:"try_on",request_key:keys[0].request_key};
   return require("../controllers/creators/creatorVirtualTryOnController").start(req,res);
 }
 router.post("/weekly/:id",mutations,startWeekly);

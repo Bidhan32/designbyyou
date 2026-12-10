@@ -1,3 +1,4 @@
+import { readSkirt } from "./editor/skirtSettings.js";
 import { create } from "zustand";
 
 /*=========================================================
@@ -387,6 +388,45 @@ function isEditableObject(
 Default Document and Layer
 =========================================================*/
 
+function readMannequinSketch(source) {
+    if (!source || !["female", "male"].includes(source.sex)) return {};
+    const sketch = { sex: source.sex };
+    for (const sex of ["female", "male"]) {
+        const body = source[sex];
+        if (!body) continue;
+        const triangleCount = sex === "female" ? 16400 : 17084;
+        const validPin = pin => Array.isArray(pin) && pin.length === 3 &&
+            Number.isInteger(pin[0]) && pin[0] >= 0 && pin[0] < triangleCount &&
+            Number.isFinite(pin[1]) && Number.isFinite(pin[2]) &&
+            pin[1] >= -0.001 && pin[2] >= -0.001 && pin[1] + pin[2] <= 1.001;
+        const seams = (Array.isArray(body.seams) ? body.seams : []).filter(seam =>
+            typeof seam?.id === "string" && Array.isArray(seam.anchors) &&
+            seam.anchors.length && seam.anchors.every(validPin)
+        ).map(seam => {
+            const { id, anchors } = seam;
+            const presentation = {...(typeof seam.versionOf==="string" && seam.versionOf && {versionOf:seam.versionOf.slice(0,100)}), ...(typeof seam.joinGroup==="string" && seam.joinGroup && {joinGroup:seam.joinGroup.slice(0,100)}), ...(seam.locked === true && {locked:true}), ...(seam.hidden === true && {hidden:true}), ...(typeof seam.displayName==="string" && seam.displayName.trim() && {displayName:seam.displayName.trim().slice(0,100)})};
+            if (!["line", "pen"].includes(seam.tool)) return { id, anchors, ...presentation };
+            const cuts=Array.isArray(seam.cuts)?seam.cuts.filter(c=>/^r[01]*$/.test(c?.region) && [c.from,c.to].every(v=>Number.isFinite(v) && v>=0 && v<=1) && Number.isFinite(c.bend)):undefined;
+            const fills=seam.fills && Object.fromEntries(Object.entries(seam.fills).filter(([k,v])=>/^r[01]*$/.test(k) && /^#[0-9a-f]{6}$/i.test(v)));
+            return { id, anchors, ...presentation, ...(typeof seam.garmentId==="string" && {garmentId:seam.garmentId,neckLeftCm:clamp(numberOr(seam.neckLeftCm,0),-3,3),neckRightCm:clamp(numberOr(seam.neckRightCm,0),-3,3),hemCm:clamp(numberOr(seam.hemCm,0),-5,5)}),
+                ...(Array.isArray(seam.hemWeights) && seam.hemWeights.length===anchors.length && seam.hemWeights.every(Number.isFinite) && {hemWeights:seam.hemWeights.map(v=>clamp(v,0,1))}), ...(typeof seam.name==="string" && {name:seam.name.slice(0,100)}), ...(cuts && {cuts}), ...(fills && {fills}), ...(typeof seam.peer==="string" && seam.peer!==id && {peer:seam.peer}), tool: seam.tool, closed: Boolean(seam.closed && anchors.length >= 3),
+                ...(typeof seam.artwork === "string" && /^data:image\/png;base64,[a-z0-9+/=]+$/i.test(seam.artwork) && { artwork: seam.artwork }),
+                clearance: seam.clearance === 2 ? 2 : 1.5,
+                color: /^#[0-9a-f]{6}$/i.test(seam.color) ? seam.color : "#508498",
+                ...(Array.isArray(seam.segments) && { segments: seam.segments.slice(0,anchors.length).map(kind=>kind==="line"?"line":"pen") }),
+                ...(Array.isArray(seam.bends) && { bends: anchors.map((_,i) => clamp(numberOr(seam.bends[i], 1),0,1.5)) }),
+                ...(Array.isArray(seam.handles) && { handles: anchors.map((_,i) => validPin(seam.handles[i]) ? seam.handles[i] : null) })
+            };
+        });
+        const measurements = Object.fromEntries(["height","chest","waist","hips"]
+            .filter(key => Number.isFinite(body.measurements?.[key]) && body.measurements[key] > 0)
+            .map(key => [key, body.measurements[key]]));
+        const skirt = readSkirt(body.skirt);
+        sketch[sex] = { seams, ...(skirt ? { skirt } : {}), ...(Object.keys(measurements).length ? { measurements } : {}), arms: [0,1].map(i => clamp(numberOr(body.arms?.[i], 0), -40, 75)) };
+    }
+    return { mannequinSketch: sketch };
+}
+
 export function createDefaultDocument(
     overrides = {}
 ) {
@@ -394,6 +434,7 @@ export function createDefaultDocument(
         nowIso();
 
     return {
+        ...readMannequinSketch(overrides.mannequinSketch),
         id:
             overrides.id ||
             createId(
@@ -2043,6 +2084,12 @@ export const useFashionEditorStore =
                             }
                         );
                     },
+
+                setMannequinSketch: (sketch, label) => {
+                    commitContentChange(label, state => ({
+                        document: { ...state.document, mannequinSketch: sketch }
+                    }));
+                },
 
                 setDocumentName:
                     name => {

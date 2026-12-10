@@ -96,9 +96,9 @@ async function prepareImage(file, kind, weekly = false) {
     }
     const normalized = image.rotate().flatten({ background: "#ffffff" })
       .resize({ width: 1280, height: 1600, fit: "inside", withoutEnlargement: true });
-    let processed = await normalized.jpeg({ quality: 83, mozjpeg: !weekly }).toBuffer();
-    if (weekly && processed.length > 5 * 1024 * 1024) {
-      processed = await normalized.jpeg({ quality: 83, mozjpeg: true }).toBuffer();
+    let processed = await normalized.clone().jpeg({ quality: 90, mozjpeg: !weekly }).toBuffer();
+    if (processed.length > 5 * 1024 * 1024) {
+      processed = await normalized.clone().jpeg({ quality: 83, mozjpeg: true }).toBuffer();
     }
     if (processed.length > 5 * 1024 * 1024) {
       throw new Error("Image too large after optimization");
