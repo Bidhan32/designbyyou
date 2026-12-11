@@ -129,7 +129,7 @@ function replaceArtworkLayer(stack, layerId, kind, updates) {
   return stack;
 }
 
-function Model({ onSnapshot, modelUrl, templateId, regions, colours, artwork, wireframe, selectedRegions,
+function Model({ onSnapshot, exportModel = false, modelUrl, templateId, regions, colours, artwork, wireframe, selectedRegions,
   onRegionClick, onRegionPointerDown, placementMode, placementRegionId, onPlacementStart, onPlacementMove,
   onPlacementEnd, onPlacementCancel, onError,
   onModelAudit = null, highlightSelection = false, transformMode = false, transformEntry = null, onTransformStart = null,
@@ -214,6 +214,7 @@ function Model({ onSnapshot, modelUrl, templateId, regions, colours, artwork, wi
 
   useEffect(() => {
     let cancelled = false;
+    let textureFailed = false;
     const tasks = regions.map(async ({ id }) => {
       const materials = prepared.materialsByRegion.get(id) || [];
       if (!materials.length) return;
@@ -230,7 +231,7 @@ function Model({ onSnapshot, modelUrl, templateId, regions, colours, artwork, wi
       let nextMap = null;
       if (entry?.source) {
         try { nextMap = await createRegionTexture(templateId, id, colour, entry); }
-        catch (error) { onErrorRef.current?.(error); }
+        catch (error) { textureFailed = true; onErrorRef.current?.(error); }
       }
       if (cancelled) { nextMap?.dispose(); return; }
       const previousMap = prepared.activeTextures.get(id);
@@ -245,15 +246,24 @@ function Model({ onSnapshot, modelUrl, templateId, regions, colours, artwork, wi
       if (previousMap && previousMap !== nextMap) previousMap.dispose();
       invalidate();
     });
-    if (onSnapshot) void Promise.all(tasks).then(() => {
+    if (onSnapshot) void Promise.all(tasks).then(async () => {
       if (cancelled) return;
       try {
+        if (textureFailed) throw new Error("Garment artwork could not be prepared.");
         gl.render(renderScene, camera);
-        onSnapshot(gl.domElement.toDataURL("image/png"));
+        const image = gl.domElement.toDataURL("image/png");
+        let modelBlob;
+        if (exportModel) {
+          const { GLTFExporter } = await import("three/examples/jsm/exporters/GLTFExporter.js");
+          const data = await new GLTFExporter().parseAsync(prepared.instance, { binary: true });
+          if (!(data instanceof ArrayBuffer) || !data.byteLength) throw new Error("Garment export failed.");
+          modelBlob = new Blob([data], { type: "model/gltf-binary" });
+        }
+        if (!cancelled) onSnapshot(image, modelBlob);
       } catch { onSnapshot(null); }
     });
     return () => { cancelled = true; };
-  }, [prepared, colours, artwork, invalidate, regions, templateId, onSnapshot, gl, renderScene, camera]);
+  }, [prepared, colours, artwork, invalidate, regions, templateId, onSnapshot, exportModel, gl, renderScene, camera]);
 
   // Read Three.js transforms on its frame lifecycle, after model refs are attached.
   const lastHandleInputs = useRef(null);
@@ -454,7 +464,7 @@ class ViewerErrorBoundary extends Component {
  *  onArtworkChange(regionId, stack, label)
  *  onArtworkUpload(regionId, type, file)
  */
-export function GarmentFrontSnapshot({ modelUrl, templateId, colours, artwork, ready, failed, background }) {
+export function GarmentFrontSnapshot({ modelUrl, templateId, colours, artwork, ready, failed, background, exportModel = false }) {
   const regions = useMemo(() => getClothingTemplateColourRegions(templateId), [templateId]);
   return (
           <ViewerErrorBoundary onError={failed}>
@@ -463,7 +473,7 @@ export function GarmentFrontSnapshot({ modelUrl, templateId, colours, artwork, r
               <ambientLight intensity={1.4}/><hemisphereLight args={["#ffffff", "#475569", 1.4]}/>
               <directionalLight position={[4, 6, 6]} intensity={2.5}/><directionalLight position={[-5, 2, -4]} intensity={1.5}/>
               <Suspense fallback={null}><Model modelUrl={modelUrl} templateId={templateId} regions={regions}
-                colours={colours} artwork={artwork} wireframe={false} selectedRegions={[]} onSnapshot={ready} onError={failed}/></Suspense>
+                colours={colours} artwork={artwork} wireframe={false} selectedRegions={[]} onSnapshot={ready} onError={failed} exportModel={exportModel}/></Suspense>
             </Canvas>
           </ViewerErrorBoundary>
   );
@@ -500,13 +510,13 @@ export default function Garment3DViewer({
   const [toolDestination, setToolDestination] = useState("");
   const toolDestinationRef = useRef("");
   const [toolCaptureError, setToolCaptureError] = useState("");
-  const handleToolSnapshot = useCallback((image) => {
+  const handleToolSnapshot = useCallback((image, modelBlob) => {
     const destination = toolDestinationRef.current;
     toolDestinationRef.current = "";
     setToolDestination("");
     if (!destination) return;
     if (!image) { setToolCaptureError("Could not capture this garment. Please try again."); return; }
-    onOpenCreativeTool?.(destination, image);
+    onOpenCreativeTool?.(destination, image, modelBlob);
   }, [onOpenCreativeTool]);
   const handleToolSnapshotFailed = useCallback(() => handleToolSnapshot(null), [handleToolSnapshot]);
   useEffect(() => {
@@ -1097,7 +1107,7 @@ export default function Garment3DViewer({
   const scrollToArtwork = () => changeStudioTab("add");
 
   return <section className={`garment-studio flex h-full min-h-0 w-full flex-col overflow-hidden bg-surface text-ink ${className}`} aria-label="DesignByYou 3D garment studio">
-    {toolDestination && <div aria-hidden="true" className="pointer-events-none absolute left-0 top-0 h-px w-px overflow-hidden opacity-0"><div className="h-[960px] w-[768px]"><GarmentFrontSnapshot modelUrl={resolvedModelUrl} templateId={templateId} colours={resolvedColours} artwork={artwork} ready={handleToolSnapshot} failed={handleToolSnapshotFailed} background="#fafafa" /></div></div>}
+    {toolDestination && <div aria-hidden="true" className="pointer-events-none absolute left-0 top-0 h-px w-px overflow-hidden opacity-0"><div className="h-[960px] w-[768px]"><GarmentFrontSnapshot modelUrl={resolvedModelUrl} templateId={templateId} colours={resolvedColours} artwork={artwork} ready={handleToolSnapshot} failed={handleToolSnapshotFailed} background="#fafafa" exportModel={["image-to-3d", "virtual-try-on"].includes(toolDestination)} /></div></div>}
     <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line bg-surface px-3 py-2 lg:hidden">
       {onExit && <button type="button" className={BTN} onClick={onExit}>Back to 2D</button>}
       {supported && <div className="flex gap-2">
@@ -1114,7 +1124,7 @@ export default function Garment3DViewer({
         {onUndo && <button type="button" aria-label="Undo" title="Undo" className={BTN} disabled={!canUndo || historyBusy} onClick={onUndo}><Undo2 size={16}/></button>}
         {onRedo && <button type="button" aria-label="Redo" title="Redo" className={BTN} disabled={!canRedo || historyBusy} onClick={onRedo}><Redo2 size={16}/></button>}
         {canTryOn && supported && <TryOnButton className={BTN} renderSnapshot={(ready, failed) => (
-          <GarmentFrontSnapshot modelUrl={resolvedModelUrl} templateId={templateId} colours={resolvedColours} artwork={artwork} ready={ready} failed={failed} background="#fafafa" />
+          <GarmentFrontSnapshot modelUrl={resolvedModelUrl} templateId={templateId} colours={resolvedColours} artwork={artwork} ready={ready} failed={failed} background="#fafafa" exportModel />
         )} />}
         {onOpenCreativeTool && <details className="relative"><summary className={BTN}>AI tools</summary><div className="absolute right-0 z-50 mt-1 w-44 rounded-md border border-line bg-surface p-1 shadow-lg">{[["virtual-try-on","Virtual Try-On"],["sketch-to-image","Sketch to Image"],["image-to-3d","Image to 3D"]].map(([key,label]) => <button key={key} type="button" disabled={!!toolDestination} className="block w-full px-3 py-2 text-left text-xs hover:bg-subtle disabled:opacity-50" onClick={() => { setToolCaptureError(""); toolDestinationRef.current = key; setToolDestination(key); }}>{label}</button>)}</div></details>}
         <button type="button" className={BTN} onClick={scrollToArtwork}>Add artwork</button>

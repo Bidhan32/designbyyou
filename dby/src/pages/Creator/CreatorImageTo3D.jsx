@@ -90,6 +90,7 @@ function ModelResult({ job }) {
 export default function CreatorImageTo3D() {
   const exampleCapture=useRef(null);
   const [file, setFile] = useState(null);
+  const [editorModel, setEditorModel] = useState(null);
   const [preview, setPreview] = useState("");
   const [jobs, setJobs] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
@@ -104,9 +105,20 @@ export default function CreatorImageTo3D() {
   function acceptPrepared(candidate) {
     if (!candidate) return;
     if (candidate.size > 20 * 1024 * 1024) { setError("Choose an image up to 20 MB."); return; }
-    key.current = null; setFile(candidate); setError("");
+    key.current = null; setEditorModel(null); setFile(candidate); setError("");
   }
-  useToolHandoff(choose);
+  useToolHandoff(candidate => {
+    if (candidate?.type === "model/gltf-binary") {
+      setFile(null); setEditorModel(candidate); setError("");
+    } else choose(candidate);
+  });
+  const [editorModelUrl, setEditorModelUrl] = useState("");
+  useEffect(() => {
+    if (!editorModel) { setEditorModelUrl(""); return undefined; }
+    const url = URL.createObjectURL(editorModel);
+    setEditorModelUrl(url);
+    return () => { useGLTF.clear(url); URL.revokeObjectURL(url); };
+  }, [editorModel]);
   useEffect(() => {
     if (!file) { setPreview(""); return; }
     const url = URL.createObjectURL(file);
@@ -155,7 +167,7 @@ export default function CreatorImageTo3D() {
       if (err.response?.status === 502) key.current = null;
     } finally { sending.current = false; setBusy(false); }
   }
-  const selected = jobs.find(job => job.id === selectedId) || jobs[0];
+  const selected = editorModel ? null : jobs.find(job => job.id === selectedId) || jobs[0];
   return <main className="upload-studio model-studio">
     <Link to="/creator/tools" className="studio-back"><ArrowLeft size={16}/> Creator tools</Link>
     <header className="studio-heading"><h1>Image to <em>3D</em></h1>
@@ -173,11 +185,12 @@ export default function CreatorImageTo3D() {
         {error && <p role="alert">{error} <button type="button" className="underline" onClick={()=>setReload(n=>n+1)}>Refresh model history</button></p>}
       </form>
       <section className="studio-panel model-display">
-        <div className="studio-panel-head"><h2>{selected?"Model preview":"Example model"}</h2>
-          {jobs.length>0 && <select aria-label="Your models" value={selected.id} onChange={e=>setSelectedId(e.target.value)}>
+        <div className="studio-panel-head"><h2>{editorModel || selected?"Model preview":"Example model"}</h2>
+          {!editorModel && jobs.length>0 && <select aria-label="Your models" value={selected.id} onChange={e=>setSelectedId(e.target.value)}>
             {jobs.map(job=><option key={job.id} value={job.id}>{new Date(job.created_at).toLocaleString()} · {job.status}</option>)}</select>}</div>
-        {selected?.status==="completed" && <ModelResult key={selected.id} job={selected}/>}
-        {!selected && ready && <><ModelStage modelUrl="/models/garments/DBY_ButtonUpShirt_11Regions_BETA.glb" captureRef={exampleCapture}/><p className="studio-note">Sample shirt · Drag to rotate. Pinch or scroll to zoom.</p></>}
+        {editorModelUrl && <><p className="studio-note">Your Fashion Editor garment is ready. No AI credits were used.</p><ModelResult key={editorModelUrl} job={{model_url: editorModelUrl, download_url: editorModelUrl}} /><button type="button" className="underline" onClick={() => setEditorModel(null)}>View saved models</button></>}
+        {!editorModel && selected?.status==="completed" && <ModelResult key={selected.id} job={selected}/>}
+        {!editorModel && !selected && ready && <><ModelStage modelUrl="/models/garments/DBY_ButtonUpShirt_11Regions_BETA.glb" captureRef={exampleCapture}/><p className="studio-note">Sample shirt · Drag to rotate. Pinch or scroll to zoom.</p></>}
         {!ready && !error && <p role="status">Loading your models…</p>}
         {active(selected) && <div className="model-state" role="status"><Box size={36}/>Your model is {selected.status}. You can return here to check progress.</div>}
         {selected?.status==="failed" && <p role="status">Model generation failed. The reserved credits were released.</p>}

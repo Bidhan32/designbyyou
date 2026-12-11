@@ -7,8 +7,10 @@ const CreatorVirtualTryOn = lazy(() => import("./CreatorVirtualTryOn"));
 function TryOnDialog({ imageUrl, renderSnapshot, bookingUrl, onClose }) {
   const dialog = useRef(null);
   const [snapshot, setSnapshot] = useState(undefined);
+  const [garmentModel, setGarmentModel] = useState(null);
   const [garment, setGarment] = useState(undefined);
   const failed = useCallback(() => setSnapshot(null), []);
+  const captured = useCallback((image, model) => { setGarmentModel(model || null); setSnapshot(image); }, []);
 
   useEffect(() => {
     const el = dialog.current;
@@ -48,11 +50,11 @@ function TryOnDialog({ imageUrl, renderSnapshot, bookingUrl, onClose }) {
         <button type="button" onClick={onClose} className="rounded-md border border-line px-3 py-1 text-sm">Close try-on</button>
       </div>
       {renderSnapshot && snapshot === undefined && <div aria-hidden="true" className="pointer-events-none absolute left-0 top-0 h-px w-px overflow-hidden opacity-0">
-        <div className="h-[960px] w-[768px]"><Suspense fallback={null}>{renderSnapshot(setSnapshot, failed)}</Suspense></div>
+        <div className="h-[960px] w-[768px]"><Suspense fallback={null}>{renderSnapshot(captured, failed)}</Suspense></div>
       </div>}
       <Suspense fallback={<p role="status" className="p-4">Opening virtual try-on…</p>}>
         {garment === undefined ? <p role="status" className="p-4">Preparing garment image…</p> :
-          <CreatorVirtualTryOn embedded initialGarment={garment} bookingUrl={bookingUrl} />}
+          <CreatorVirtualTryOn embedded initialGarment={garment} initialGarmentModel={garmentModel} bookingUrl={bookingUrl} />}
       </Suspense>
     </dialog>, document.body);
 }

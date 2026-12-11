@@ -21,7 +21,13 @@ export function toolPath(key) {
 }
 
 let pending;
-export async function prepareHandoff(src, owner, destination) {
+export function prepareModelHandoff(blob, owner) {
+  if (!(blob instanceof Blob) || !blob.size) throw new Error("The garment model is empty.");
+  const id = crypto.randomUUID();
+  pending = { owner, destination: "image-to-3d", id, file: new File([blob], "designbyyou-garment.glb", { type: "model/gltf-binary" }) };
+  return id;
+}
+export async function prepareHandoff(src, owner, destination, modelBlob = null) {
   const image = new Image();
   image.crossOrigin = "anonymous";
   image.src = src;
@@ -46,7 +52,7 @@ export async function prepareHandoff(src, owner, destination) {
   if (!blob || blob.size > limit) throw new Error("Image conversion failed");
   const file = new File([blob], blob.type === "image/png" ? "result.png" : "result.webp", { type: blob.type });
   const id = crypto.randomUUID();
-  pending = { owner, destination, id, file };
+  pending = { owner, destination, id, file, modelBlob };
   return id;
 }
 
@@ -59,9 +65,9 @@ export function useToolHandoff(accept, ready = true) {
     const id = pending.id;
     const timer = setTimeout(() => {
       if (!pending || pending.id !== id) return;
-      const { file } = pending;
+      const { file, modelBlob } = pending;
       pending = null;
-      accept(file);
+      accept(file, modelBlob);
     }, 0);
     return () => clearTimeout(timer);
   }, [user?.id, pathname, state, accept, ready]);

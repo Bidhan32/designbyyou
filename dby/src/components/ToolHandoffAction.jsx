@@ -1,9 +1,9 @@
 import { backgroundRemovalPricing } from "./backgroundRemovalPricing";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { destinations, prepareHandoff, toolPath } from "./toolHandoff";
+import { destinations, prepareHandoff, prepareModelHandoff, toolPath } from "./toolHandoff";
 
-export default function ToolHandoffAction({ options, owner, aiOnly = false, currentTool }) {
+export default function ToolHandoffAction({ options, owner, aiOnly = false, currentTool, destinationSources = {}, destinationModels = {}, blockedDestinations = [] }) {
   const navigate = useNavigate();
   const [view, setView] = useState("");
   const [destination, setDestination] = useState("");
@@ -11,17 +11,20 @@ export default function ToolHandoffAction({ options, owner, aiOnly = false, curr
   const [error, setError] = useState("");
   const selected = options.find(option => option.label === view) || options[0];
   async function openTarget(target) {
+    if (blockedDestinations.includes(target)) return;
     setBusy(true);
     setError("");
     try {
-      const id = await prepareHandoff(selected.src, owner, target);
+      const id = target === "image-to-3d" && destinationModels[target]
+        ? prepareModelHandoff(destinationModels[target], owner)
+        : await prepareHandoff(destinationSources[target] || selected.src, owner, target);
       navigate(toolPath(target), { state: { handoff: id } });
     } catch {
       setError("Could not open this image. Download it and upload it in the next tool.");
     } finally { setBusy(false); }
   }
   const open = () => openTarget(destination);
-  const quickTools = [["fashion-editor", "Fashion Editor"], ["sketch-to-image", "Sketch to Image"], ["virtual-try-on", "Virtual Try-On"], ["image-to-3d", "Image to 3D"]].filter(([, label]) => label !== currentTool);
+  const quickTools = [["fashion-editor", "Fashion Editor"], ["sketch-to-image", "Sketch to Image"], ["virtual-try-on", "Virtual Try-On"], ["image-to-3d", "Image to 3D"]].filter(([key, label]) => label !== currentTool && !blockedDestinations.includes(key));
   return <div className="space-y-2">
     {currentTool && <div className="flex flex-wrap items-center gap-2" aria-label="Continue with your result">
       {options.length > 1 && <select aria-label="Result to use" className="bg-surface p-2" value={selected.label} onChange={e => setView(e.target.value)}>{options.map(v => <option key={v.label}>{v.label}</option>)}</select>}
@@ -36,7 +39,7 @@ export default function ToolHandoffAction({ options, owner, aiOnly = false, curr
       </select>}
       <select aria-label="Destination tool" className="bg-surface p-2" value={destination} onChange={e => setDestination(e.target.value)}>
         <option value="">Choose a tool</option>
-        {Object.entries(destinations).filter(([key]) => !aiOnly || toolPath(key).startsWith("/creator/tools/")).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        {Object.entries(destinations).filter(([key]) => !blockedDestinations.includes(key) && (!aiOnly || toolPath(key).startsWith("/creator/tools/"))).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </select>
       <button type="button" className="rounded-md border border-line px-3 py-2" disabled={busy || !destination} onClick={open}>{busy ? "Preparing image…" : "Open tool"}</button>
     </div>

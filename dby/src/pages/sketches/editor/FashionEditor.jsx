@@ -1,5 +1,5 @@
 import { useConfirmation } from "../../../components/ConfirmationProvider";
-import { prepareHandoff, toolPath, useToolHandoff } from "../../../components/toolHandoff";
+import { prepareHandoff, prepareModelHandoff, toolPath, useToolHandoff } from "../../../components/toolHandoff";
 import ToolBookingAction from "../../../components/ToolBookingAction";
 import CreatorCreditBalance from "../../../components/CreatorCreditBalance";
 /*
@@ -4256,7 +4256,7 @@ function FashionEditor() {
     setDesignerBookingOpen(true);
   }, [projectLoading, projectSaving, showcaseSharing, objectCount, showToast, documentData.width, documentData.height, captureStagePngDataUrl]);
 
-  const handleOpenCreativeTool = async (destination, sourceImage) => {
+  const handleOpenCreativeTool = async (destination, sourceImage, modelBlob) => {
     if (projectLoading || projectSaving || saveInFlightRef.current) return;
     if (!signedInUser?.id) {
       showToast("Please sign in to use creator tools.", "error");
@@ -4283,7 +4283,9 @@ function FashionEditor() {
           return;
         }
       }
-      const handoff = await prepareHandoff(image, signedInUser.id, destination);
+      const handoff = destination === "image-to-3d" && modelBlob
+        ? prepareModelHandoff(modelBlob, signedInUser.id)
+        : await prepareHandoff(image, signedInUser.id, destination, destination === "virtual-try-on" ? modelBlob : null);
       navigate(toolPath(destination), { state: { handoff } });
     } catch {
       showToast("Could not prepare your design. Check that the canvas is ready and try again.", "error");

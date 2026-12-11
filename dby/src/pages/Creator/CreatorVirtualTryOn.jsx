@@ -78,14 +78,17 @@ function UploadField({ id, label, help, file, preview, disabled, onChange, input
   );
 }
 
-export default function CreatorVirtualTryOn({ initialGarment = null, embedded = false, campaign = false, bookingUrl }) {
+export default function CreatorVirtualTryOn({ initialGarment = null, initialGarmentModel = null, embedded = false, campaign = false, bookingUrl }) {
   const confirmAction = useConfirmation();
   const [person, setPerson] = useState(null);
   const [garment, setGarment] = useState(initialGarment);
+  const [garmentModel, setGarmentModel] = useState(initialGarmentModel);
   const [original, setOriginal] = useState(null);
   const [split, setSplit] = useState(50);
   const [personUrl, setPersonUrl] = useState("");
   const [garmentUrl, setGarmentUrl] = useState("");
+  const [submittedGarment, setSubmittedGarment] = useState(null);
+  const [submittedGarmentUrl, setSubmittedGarmentUrl] = useState(null);
   const [category, setCategory] = useState("auto");
   const [mode, setMode] = useState("balanced");
   const [garmentPhotoType, setGarmentPhotoType] = useState("auto");
@@ -114,6 +117,12 @@ export default function CreatorVirtualTryOn({ initialGarment = null, embedded = 
     setGarmentUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [garment]);
+  useEffect(() => {
+    if (!submittedGarment?.file) { setSubmittedGarmentUrl(null); return undefined; }
+    const url = URL.createObjectURL(submittedGarment.file);
+    setSubmittedGarmentUrl({ id: submittedGarment.id, url });
+    return () => URL.revokeObjectURL(url);
+  }, [submittedGarment]);
 
   const refreshHistory = useCallback(async () => {
     const response = await API.get(`${ENDPOINT}/history`);
@@ -218,6 +227,7 @@ export default function CreatorVirtualTryOn({ initialGarment = null, embedded = 
       const response = await API.post(ENDPOINT, form);
       const created = response.data?.data;
       if (!created?.id) throw new Error("Generation response was incomplete.");
+      setSubmittedGarment({ id: created.id, file: garment, model: garmentModel });
       requestKey.current = null;
       if (campaign) setOriginal({ id: created.id, person });
       setJob(created);
@@ -234,6 +244,8 @@ export default function CreatorVirtualTryOn({ initialGarment = null, embedded = 
   const clearNew = () => {
     if (busy) return;
     setOriginal(null); setJob(null); setPerson(null); setGarment(campaign ? initialGarment : null);
+    setGarmentModel(campaign ? initialGarmentModel : null);
+    setSubmittedGarment(null);
     setCategory("auto"); setMode("balanced"); setGarmentPhotoType("auto");
     setError(""); setProgressError("");
     requestKey.current = null;
@@ -284,8 +296,11 @@ export default function CreatorVirtualTryOn({ initialGarment = null, embedded = 
   };
 
   const prepareSelection = useGenerationSelection(acceptPrepared,setError);
-  const updateFile = (kind,file) => prepareSelection(file,kind);
-  useToolHandoff(file => updateFile("garment", file));
+  const updateFile = (kind,file,model = null) => {
+    if (kind === "garment") setGarmentModel(model);
+    return prepareSelection(file,kind);
+  };
+  useToolHandoff((file, model) => updateFile("garment", file, model));
 
   return (
     <div className={campaign ? "showcase-fitting bg-canvas p-4 text-ink md:p-6" : "min-h-screen bg-canvas px-4 py-8 text-ink dark:bg-surface sm:px-8"}>
@@ -364,7 +379,13 @@ export default function CreatorVirtualTryOn({ initialGarment = null, embedded = 
               )}
             </div>
             {job?.created_at && <p className="mt-3 text-xs text-muted">{dateLabel(job.created_at)} · {job.category} · {job.mode}</p>}
-            {job?.status === "completed" && <ToolBookingAction key={job.id} tool="Virtual Try-On" src={job.image_url} bookingUrl={bookingUrl} />}
+              {job?.status === "completed" && <>
+                <ToolBookingAction key={job.id} tool="Virtual Try-On" src={job.image_url} bookingUrl={bookingUrl}
+                  destinationSources={submittedGarmentUrl?.id === job.id ? {"image-to-3d": submittedGarmentUrl.url} : {}}
+                  destinationModels={submittedGarment?.id === job.id && submittedGarment.model ? {"image-to-3d": submittedGarment.model} : {}}
+                  blockedDestinations={submittedGarmentUrl?.id === job.id ? [] : ["image-to-3d"]} />
+                {submittedGarmentUrl?.id !== job.id && <p className="mt-2 text-xs text-muted">For a garment-only 3D model, open the original design in Image to 3D.</p>}
+              </>}
             {job?.status === "completed" && <div className="mt-4 grid gap-3 sm:grid-cols-2">
               <button type="button" onClick={() => openLink(job, true)} className="inline-flex min-h-9 items-center justify-center gap-2 rounded-md bg-subtle px-4 text-sm font-bold text-ink"><Download size={17} /> Download Image</button>
               <button type="button" onClick={() => openLink(job, false)} className="inline-flex min-h-9 items-center justify-center gap-2 rounded-md border border-line px-4 text-sm font-semibold"><ExternalLink size={17} /> View Full Image</button>
