@@ -8,30 +8,10 @@ import "./ShowcaseCampaign.css";
 
 import DesignCategories from "./DesignCategories";
 import useDesignDiscovery from "./useDesignDiscovery";
+import { mediaUrl, useFeed } from "./showcaseFeed";
 import MyRunway from "./MyRunway";
 const Fitting = lazy(() => import("./CreatorVirtualTryOn"));
 const fabric = "/textures/Fabric080_2K-JPG_Color.jpg";
-
-function mediaUrl(value) {
-  if (!value) return "";
-  if (value.startsWith("/") && !value.startsWith("//")) {
-    return new URL(value, new URL(API.defaults.baseURL, window.location.origin)).href;
-  }
-  return value;
-}
-
-function useFeed(path) {
-  const [data, setData] = useState(null);
-  useEffect(() => {
-    if (!path) return;
-    const controller = new AbortController();
-    API.get(path, {signal:controller.signal}).then(r=>{
-      if (!controller.signal.aborted) setData(r.data.data);
-    }).catch(()=>{});
-    return () => controller.abort();
-  }, [path]);
-  return data;
-}
 
 function useReducedMotion() {
   const [reduce,setReduce] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);

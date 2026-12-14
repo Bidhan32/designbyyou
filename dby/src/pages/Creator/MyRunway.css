@@ -1,300 +1,101 @@
-@property --ang { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
-
-/* ---------- Tokens (FittingPhotos.css reads these too) ---------- */
 .my-runway {
-  --paper: #f4f1f8; --ink: #17121f; --muted: #5f566b; --rule: #ddd5e6;
-  --accent: #b81f6e; --accent-2: #6d4bff; --brass: #b98a45;
-  --floor: #e4dced; --light: #fffaff; --glass: rgba(255, 255, 255, .62); --glow: rgba(184, 31, 110, .34);
-  position: relative; overflow: hidden; isolation: isolate; background: var(--paper); color: var(--ink);
+  --paper:#faf8f4; --ink:#29221e; --muted:#71655b; --rule:#ddd5ca; --accent:#895128;
+  --floor:#eee8df; --brass:#ae854f; --glow:#97653936; --panel:#fffefa;
+  background:var(--paper); color:var(--ink);
 }
 .dark .my-runway {
-  --paper: #0e0b14; --ink: #f6f0fb; --muted: #bdb0cc; --rule: #352c42;
-  --accent: #ff7ab8; --accent-2: #a28cff; --brass: #e3b56b;
-  --floor: #1d1626; --light: #3b2f4b; --glass: rgba(34, 26, 46, .62); --glow: rgba(255, 122, 184, .36);
+  --paper:#191715; --ink:#fff9ee; --muted:#cabfb4; --rule:#494039; --accent:#efbc8c;
+  --floor:#39332e; --glow:#eeb86736; --panel:#24211e;
 }
-.runway-aurora {
-  position: absolute; inset: -25% -10% auto; height: 85%; z-index: -1; pointer-events: none; filter: blur(34px);
-  background: radial-gradient(40% 50% at 18% 30%, color-mix(in srgb, var(--accent) 24%, transparent), transparent 70%),
-              radial-gradient(35% 45% at 82% 18%, color-mix(in srgb, var(--accent-2) 26%, transparent), transparent 70%);
+.runway-layout { max-width:1480px; margin:auto; padding:clamp(22px,3vw,46px) 5% 60px; }
+.runway-intro,.runway-intro nav,.rw-line,.rw-tabs,.mirror-actions,.rw-options,.rw-options label,
+.my-runway .rw-pill,.rw-line a,.rw-tools a,.rw-designers a { display:flex; align-items:center; gap:12px; }
+.runway-intro,.rw-line { justify-content:space-between; }
+.runway-intro { margin-bottom:24px; flex-wrap:wrap; }
+.runway-intro nav { gap:clamp(12px,2vw,32px); font-size:.87rem; flex-wrap:wrap; }
+.my-runway :is(.runway-intro,.rw-closet,.rw-section) :is(h1,h2) {
+  font:400 clamp(1.7rem,2.5vw,2.55rem)/1.1 Georgia,serif; letter-spacing:-.045em; margin:0;
 }
-.runway-layout { max-width: 1840px; min-height: min(790px, 86svh); margin: auto; padding: clamp(22px, 3.2vw, 52px) clamp(20px, 5vw, 84px); }
-.my-runway button { font: inherit; }
-.my-runway [role=alert] {
-  margin: 10px 0 0; padding: 9px 12px; border-radius: 12px; font-size: .85rem; color: #a3232b;
-  background: color-mix(in srgb, #e5484d 10%, transparent); border: 1px solid color-mix(in srgb, #e5484d 35%, transparent);
+.my-runway .runway-intro h1 { font-size:clamp(2.6rem,4.7vw,4.8rem); }
+.my-runway em,.runway-label,.my-runway a:hover { color:var(--accent); }
+.runway-label,.rw-sample { font-size:.68rem; letter-spacing:.21em; text-transform:uppercase; font-weight:600; margin:0 0 7px; }
+.my-runway :is(.runway-intro,.fitting-layout,.rw-section) a { color:inherit; text-decoration:none; }
+.my-runway :is(.runway-intro,.fitting-layout,.rw-section) button { cursor:pointer; color:inherit; }
+.my-runway :is(.fitting-layout,.rw-section) button:disabled,.rw-pill:has(input:disabled) { cursor:default; opacity:.55; }
+.my-runway :focus-visible,.rw-pill:focus-within { outline:2px solid var(--accent); outline-offset:2px; }
+.my-runway .rw-pill {
+  position:relative; border-radius:100px; background:var(--panel); border:1px solid var(--rule);
+  font-size:.83rem; padding:0 16px; height:42px; gap:8px; cursor:pointer; justify-content:center;
 }
-.dark .my-runway [role=alert] { color: #ffb0b5; }
-.my-runway [role=alert] button { margin-left: 6px; padding: 4px 2px; border: 0; background: none; color: inherit; text-decoration: underline; cursor: pointer; }
-
-/* ---------- Header ---------- */
-.runway-identity { margin: 0; color: var(--accent); font-size: clamp(1.1rem, 2vw, 1.65rem); font-weight: 650; letter-spacing: .12em; text-transform: uppercase; }
-.runway-stage-title { margin:0 0 18px; font:400 clamp(2.6rem,4.2vw,4.8rem)/1.02 Georgia,serif; letter-spacing:-.06em; }
-.runway-stage-title em { color:var(--accent); }
-.runway-caption { margin: 8px 0 0; color: var(--muted); font-size: clamp(.88rem, 1.1vw, 1rem); text-wrap: balance; }
-.runway-tools > .runway-caption { margin: -10px 0 22px; }
-.runway-signature { margin-top: clamp(28px, 4vw, 56px); border-top: 1px solid var(--rule); padding-top: clamp(24px, 3vw, 40px); text-align: center; }
-.runway-signature > p:first-child { margin: 0; font: italic clamp(1.45rem, 2.5vw, 2.4rem)/1.2 Georgia, serif; letter-spacing: -.035em; text-wrap: balance; }
-.runway-intro { position: relative; display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 16px 32px; padding-bottom: clamp(16px, 2vw, 28px); border-bottom: 1px solid var(--rule); }
-.runway-intro::after { content: ""; position: absolute; left: 0; bottom: -1px; height: 2px; width: 100%; background: linear-gradient(90deg, var(--brass), var(--accent), var(--accent-2), transparent); transform-origin: left; transform: scaleX(0); }
-.runway-intro h1, .garment-selection h2, .runway-tools h2, .runway-tool h3 { font-family: Georgia, "Times New Roman", serif; font-weight: 400; }
-.runway-intro h1 { margin: 6px 0 0; font-size: clamp(2.6rem, 4.2vw, 4.8rem); line-height: 1.02; letter-spacing: -.06em; }
-.runway-intro h1 em, .garment-selection h2 em, .runway-tools h2 em {
-  font-weight: 400; padding-right: .08em; background: linear-gradient(100deg, var(--brass), var(--accent) 35%, var(--accent-2) 65%, var(--brass));
-  background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+.my-runway .rw-pill:hover { border-color:var(--accent); }
+.rw-pill input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:inherit; }
+.fitting-layout { display:grid; grid-template-columns:1.15fr 1fr; background:var(--panel); border:1px solid var(--rule); border-radius:22px; overflow:hidden; }
+.rw-mirror,.rw-stage { position:relative; min-width:0; isolation:isolate; }
+.rw-mirror { min-height:clamp(530px,67svh,780px); }
+.rw-output[data-compare=true] { clip-path:inset(0 0 0 var(--split)); }
+.rw-divider { position:absolute; top:0; bottom:0; left:var(--split); width:2px; background:white; box-shadow:0 0 6px #0005; }
+.mirror-actions,.rw-options { position:absolute; left:18px; right:18px; top:18px; justify-content:space-between; }
+.rw-options { top:auto; bottom:15px; justify-content:center; flex-wrap:wrap; gap:6px; }
+.rw-options label { width:100%; max-width:340px; justify-content:center; font-size:.78rem; }
+.rw-options input { accent-color:var(--accent); flex:1; min-width:0; }
+.rw-progress,.rw-sample { position:absolute; bottom:12px; left:20px; font-size:.62rem; }
+.rw-progress { bottom:50%; left:50%; transform:translate(-50%,50%); border-radius:30px; padding:12px 18px; background:#201b18eb; color:white; font-size:.87rem; white-space:nowrap; }
+.rw-dialog { inset:0; margin:auto; width:100%; max-width:none; height:100dvh; max-height:none; border:none; padding:0; color:var(--ink); }
+.rw-dialog form { position:absolute; top:15px; right:15px; z-index:1; }
+.rw-closet { padding:clamp(20px,2.6vw,44px); display:flex; flex-direction:column; gap:17px; min-width:0; }
+.rw-closet p,.rw-tip,.rw-closet small,.rw-section small { font-size:.83rem; line-height:1.5; color:var(--muted); margin:0; }
+.rw-tip { margin:14px auto 0; text-align:center; }
+.my-runway .rw-link,.rw-tip a,.rw-empty a { text-decoration:underline; text-underline-offset:3px; font-size:.84rem; }
+.rw-tabs { overflow-x:auto; gap:18px; border-bottom:1px solid var(--rule); scrollbar-width:thin; }
+.rw-tabs button { flex:none; padding:6px 0 10px; font-size:.85rem; border-bottom:2px solid transparent; }
+.rw-tabs button[aria-pressed=true] { border-color:var(--accent); color:var(--accent); font-weight:600; }
+.garment-rail { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; flex:1; align-content:start; min-height:160px; max-height:clamp(215px,31svh,420px); overflow-y:auto; padding:4px; scrollbar-width:thin; }
+.garment-rail button,.rw-history button { position:relative; overflow:hidden; border:1px solid var(--rule); border-radius:12px; background:var(--floor); aspect-ratio:4/5; }
+.garment-rail img,.rw-history img { width:100%; height:100%; object-fit:contain; }
+.garment-rail button:hover { border-color:var(--accent); }
+.garment-rail button[aria-pressed=true] { outline:2px solid var(--accent); outline-offset:1px; }
+.garment-rail span { position:absolute; bottom:5px; right:5px; background:var(--ink); color:var(--panel); padding:5px; font-size:.68rem; border-radius:16px; }
+.rw-empty { grid-column:1/-1; min-height:150px; padding:20px; border:1px dashed var(--rule); border-radius:14px; display:grid; justify-items:center; align-content:center; gap:14px; font-size:.88rem; text-align:center; color:var(--muted); }
+.rw-checkout { margin-top:auto; text-align:center; }
+.my-runway .rw-closet .rw-try { width:100%; background:var(--ink); color:var(--panel); padding:16px; border-radius:30px; font-weight:600; margin-bottom:10px; }
+.my-runway .rw-closet .rw-try:hover:enabled { background:var(--accent); }
+.my-runway [role=alert] { background:var(--panel); color:var(--accent); padding:12px; }
+.rw-section { margin-top:34px; border-top:1px solid var(--rule); padding-top:28px; }
+.rw-line a { font-size:.85rem; flex:none; }
+.rw-designs,.rw-tools,.rw-designers,.rw-history { margin-top:20px; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; }
+.rw-designs img { width:100%; aspect-ratio:4/5; object-fit:contain; background:var(--floor); border-radius:14px; margin-bottom:10px; }
+.rw-section strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500; }
+.rw-tools { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.rw-tools a,.rw-designers a { background:var(--panel); border:1px solid var(--rule); border-radius:14px; overflow:hidden; font-size:.87rem; }
+.rw-tools img { width:42%; aspect-ratio:1.3; object-fit:cover; }
+.rw-tools strong { font:1.5rem Georgia,serif; margin-bottom:10px; }
+.rw-section a:hover { color:var(--accent); }
+.rw-section svg { display:inline; }
+.rw-designers a { padding:14px; overflow-wrap:anywhere; }
+.rw-designers :is(img,span) { display:grid; place-items:center; width:44px; height:44px; flex:none; border-radius:50%; object-fit:cover; background:var(--floor); }
+.rw-history { display:flex; overflow:auto; padding:5px; }
+.rw-history button { flex:0 0 160px; }
+@media (prefers-reduced-motion:no-preference) {
+  .garment-rail img { transition:transform .25s; }
+  .garment-rail button:hover img { transform:scale(1.05); }
 }
-.runway-intro nav { display: flex; flex-wrap: wrap; align-items: center; gap: 4px clamp(16px, 2vw, 32px); }
-.runway-intro a, .runway-primary { display: inline-flex; align-items: center; gap: .6rem; min-height: 44px; }
-.runway-intro a { position: relative; padding: .45rem 0; font-size: .94rem; color: var(--ink); text-decoration: none; transition: color .25s; }
-.runway-intro a:not(.runway-primary)::after { content: ""; position: absolute; left: 0; right: 0; bottom: 6px; height: 1.5px; background: var(--accent); transform: scaleX(0); transform-origin: right; transition: transform .35s cubic-bezier(.2, .8, .2, 1); }
-.runway-intro a:not(.runway-primary):hover::after, .runway-intro a:not(.runway-primary):focus-visible::after { transform: scaleX(1); transform-origin: left; }
-.runway-intro a:hover { color: var(--accent); }
-.my-runway .runway-primary {
-  position: relative; overflow: hidden; gap: 1rem; color: var(--paper); border: 0; border-radius: 999px; padding: .8rem 1.3rem;
-  background: linear-gradient(120deg, var(--ink), color-mix(in srgb, var(--ink) 65%, var(--accent-2))); box-shadow: 0 10px 26px -12px var(--glow);
-  transition: transform .3s cubic-bezier(.2, .8, .2, 1), box-shadow .3s;
+@media (max-width:980px) {
+  .rw-designers,.rw-designs { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .fitting-layout { grid-template-columns:1fr 1.1fr; }
+  .rw-tabs { gap:12px; }
+  .rw-tools strong { font-size:1.15rem; }
 }
-.my-runway .runway-primary:hover { color: var(--paper); transform: translateY(-2px); box-shadow: 0 16px 30px -12px var(--glow); }
-.my-runway .runway-primary::before { content: ""; position: absolute; inset: 0 auto 0 -60%; width: 40%; background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .45), transparent); transform: skewX(-20deg); }
-.runway-primary svg { transition: transform .3s; }
-.runway-primary:hover svg { transform: translate(3px, -3px) rotate(8deg); }
-
-/* ---------- Guided steps ---------- */
-.runway-steps { display: flex; flex-wrap: wrap; gap: 8px clamp(14px, 3vw, 40px); list-style: none; margin: 0; padding: clamp(14px, 2vw, 22px) 0 0; }
-.runway-steps li { display: inline-flex; align-items: center; gap: 10px; font-size: .88rem; color: var(--muted); transition: color .3s; }
-.runway-steps li + li::before { content: ""; width: clamp(16px, 3vw, 44px); height: 1px; background: var(--rule); margin-right: 4px; order: -1; }
-.runway-steps li[data-active=true], .runway-steps li[data-done=true] { color: var(--ink); }
-.step-dot { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; font-size: .75rem; font-variant-numeric: tabular-nums; border: 1px solid var(--rule); background: var(--paper); transition: background .4s, border-color .4s, color .4s; }
-.runway-steps li[data-active=true] .step-dot { border-color: var(--accent); color: var(--accent); }
-.runway-steps li[data-done=true] .step-dot { border-color: transparent; color: #fff; background: linear-gradient(135deg, var(--brass), var(--accent)); }
-
-/* ---------- Layout ---------- */
-.fitting-room { padding-block: clamp(16px, 3vw, 40px); }
-.fitting-layout { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: clamp(20px, 4vw, 72px); align-items: center; }
-
-/* ---------- The stage (mirror) ---------- */
-.runway-stage {
-  --mx: 50%; --my: 32%;
-  position: relative; isolation: isolate; overflow: hidden; height: clamp(320px, 66vh, 700px);
-  border-radius: 46% 46% 22px 22px / 11% 11% 22px 22px;
-  background: radial-gradient(420px circle at 50% 38%, color-mix(in srgb, var(--light) 90%, transparent), transparent 70%), radial-gradient(ellipse at 50% 30%, var(--light), var(--floor) 82%);
-  box-shadow: 0 40px 90px -42px var(--glow), inset 0 0 0 1px color-mix(in srgb, var(--brass) 30%, transparent);
-  transition: box-shadow .6s;
+@media (max-width:760px) {
+  .runway-intro nav { flex-wrap:nowrap; overflow:auto; white-space:nowrap; padding:4px; scrollbar-width:none; }
+  .fitting-layout,.rw-tools { grid-template-columns:minmax(0,1fr); }
+  .rw-mirror { min-height:clamp(345px,53svh,540px); }
+  .rw-closet { gap:12px; padding:18px 14px; }
+  .garment-rail { display:flex; overflow:auto; min-height:0; }
+  .garment-rail button { flex:0 0 87px; height:110px; }
+  .rw-empty { width:100%; min-height:105px; }
+  .rw-sample { font-size:.54rem; left:10px; bottom:4px; }
+  .rw-designers { grid-template-columns:1fr; }
+  .mirror-actions { inset:10px 10px auto; }
+  .my-runway .rw-pill { padding:0 12px; font-size:.77rem; }
+  .rw-options label { max-width:none; }
 }
-.runway-stage::before { /* spinning gradient frame */
-  content: ""; position: absolute; inset: 0; z-index: 6; pointer-events: none; border-radius: inherit; padding: 2px; opacity: .85;
-  background: conic-gradient(from var(--ang), var(--brass), var(--accent), var(--accent-2), var(--brass));
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
-}
-.runway-stage[data-waiting=true], .runway-stage[data-showing=true] { box-shadow: 0 46px 100px -40px var(--glow), inset 0 0 0 1px color-mix(in srgb, var(--brass) 30%, transparent); }
-.runway-stage>img {
-  position: absolute; inset: 5% 4% 14%; width: 92%; height: 81%; object-fit: contain; z-index: 1;
-  filter: drop-shadow(0 22px 20px rgba(24, 8, 36, .26));
-}
-.runway-stage>.fitting-reveal { z-index: 2; background: var(--floor); }
-.mirror-spot { position: absolute; inset: -6% 10% 30%; z-index: 0; pointer-events: none; transform-origin: 50% 0; filter: blur(6px); mix-blend-mode: soft-light; background: conic-gradient(from 180deg at 50% 0, transparent 160deg, rgba(255, 255, 255, .55) 180deg, transparent 200deg); }
-.dark .mirror-spot { mix-blend-mode: screen; opacity: .3; }
-.mirror-floor { position: absolute; z-index: 0; left: 18%; right: 18%; bottom: 10%; height: 6%; pointer-events: none; background: radial-gradient(ellipse, rgba(24, 8, 36, .32), transparent 70%); filter: blur(3px); }
-.mirror-scan { position: absolute; z-index: 3; inset: 0; pointer-events: none; overflow: hidden; }
-.mirror-scan::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 28%; transform: translateY(-100%); background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--accent) 38%, transparent) 70%, rgba(255, 255, 255, .85) 98%, transparent); }
-.mirror-scan::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(115deg, transparent 35%, rgba(255, 255, 255, .28) 50%, transparent 65%); }
-.stage-caption {
-  position: absolute; z-index: 5; top: 8%; left: 50%; translate: -50% 0; padding: 7px 16px; border-radius: 999px; white-space: nowrap; font-size: .82rem; color: var(--ink);
-  background: var(--glass); border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--rule)); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
-}
-.garment-chip { position: absolute; z-index: 5; right: 9%; top: 16%; display: grid; place-items: center; width: 68px; height: 68px; padding: 10px; border-radius: 50%; background: var(--glass); border: 1px solid var(--rule); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: 0 14px 28px -14px var(--glow); }
-.garment-chip::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 1.5px dashed var(--accent); opacity: .7; }
-.garment-chip img { width: 100%; height: 100%; object-fit: contain; }
-.sparkles { position: absolute; z-index: 4; left: 50%; top: 46%; width: 0; height: 0; pointer-events: none; }
-.sparkles i {
-  position: absolute; width: 8px; height: 16px; border-radius: 80% 20%;
-  opacity: 0; background: hsl(calc(322 + var(--a) * 29) 85% 63%);
-}
-.sparkles i:nth-child(3n) { width: 9px; height: 9px; border-radius: 50%; }
-.sparkles::before {
-  content: ""; position: absolute; width: clamp(140px, 26vw, 320px); aspect-ratio: 1;
-  border-radius: 50%; opacity: 0;
-  background: radial-gradient(ellipse, transparent 35%, rgb(255 138 182 / .32) 49%, rgb(152 122 255 / .27) 56%, transparent 71%);
-}
-.runway-cost {
-  position: absolute; inset: 0; z-index: 8; display: grid; align-content: center; justify-items: center; gap: 10px; padding: 24px; text-align: center;
-  background: color-mix(in srgb, var(--paper) 70%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
-}
-.runway-cost svg { color: var(--accent); }
-.runway-cost h3 { margin: 0; font: 400 1.5rem Georgia, serif; letter-spacing: -.03em; }
-.runway-cost p { margin: 0; max-width: 28ch; color: var(--muted); font-size: .9rem; line-height: 1.5; }
-.runway-cost div { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 6px; }
-.runway-cost button { min-height: 44px; padding: 8px 18px; border-radius: 999px; border: 1px solid var(--rule); background: var(--paper); color: var(--ink); cursor: pointer; transition: transform .25s, border-color .25s; }
-.runway-cost button:hover { transform: translateY(-2px); border-color: var(--accent); }
-.runway-cost .cost-yes { border: 0; color: #fff; background: linear-gradient(120deg, var(--accent), var(--accent-2)); }
-.runway-cost button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-
-/* Glass dock under the mirror */
-.mirror-actions { position: absolute; z-index: 7; bottom: 14px; left: 0; width: 100%; display: flex; justify-content: center; gap: 8px; padding-inline: 12px; flex-wrap: wrap; }
-.mirror-actions button, .room-action {
-  display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 8px 16px; border-radius: 999px; cursor: pointer; color: var(--ink);
-  border: 1px solid var(--rule); background: var(--glass); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
-  transition: transform .25s cubic-bezier(.2, .8, .2, 1), border-color .25s, color .25s, box-shadow .25s;
-}
-.mirror-actions button:hover, .room-action:hover { transform: translateY(-2px); border-color: var(--accent); color: var(--accent); box-shadow: 0 10px 20px -12px var(--glow); }
-.mirror-actions button:active, .room-action:active { transform: scale(.96); }
-.mirror-actions button:focus-visible, .room-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.room-action:disabled { opacity: .55; cursor: default; }
-.my-runway .nudge { border-color: var(--accent); color: var(--accent); }
-
-/* ---------- Rack panel (glass card) ---------- */
-.garment-selection {
-  min-width: 0; padding: clamp(18px, 2.4vw, 34px); border-radius: 26px; background: var(--glass); border: 1px solid color-mix(in srgb, var(--brass) 40%, var(--rule));
-  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); box-shadow: 0 30px 70px -44px var(--glow);
-}
-.garment-selection h2 { margin: 0; font-size: clamp(1.8rem, 3.2vw, 3.2rem); line-height: 1.08; letter-spacing: -.05em; }
-.garment-selection p { color: var(--muted); margin: 8px 0; line-height: 1.5; }
-.rack-hint { font-size: .92rem; }
-.allowance { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 14px 0 4px; padding: 10px 14px; border-radius: 16px; border: 1px solid var(--rule); background: color-mix(in srgb, var(--paper) 55%, transparent); }
-.allow-bar { display: flex; gap: 3px; }
-.allow-bar i { width: 7px; height: 22px; border-radius: 4px; background: var(--rule); transform-origin: bottom; transition: background .4s; }
-.allow-bar i[data-on=true] { background: linear-gradient(180deg, var(--accent), var(--brass)); }
-.allow-text { display: grid; font-size: .88rem; font-variant-numeric: tabular-nums; }
-.allow-text small { color: var(--muted); font-size: .74rem; }
-.rack-controls { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-block: 14px; }
-.rack-controls label { position: relative; overflow: hidden; }
-.rack-controls input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
-.rack-controls label:focus-within { outline: 2px solid var(--accent); }
-.rack-controls label:has(input:disabled) { opacity: .55; }
-.rack-project-choice[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
-.rack-controls>button:not(.room-action) { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 10px 4px; text-decoration: underline; text-underline-offset: 4px; }
-.rack-count { font-size: .85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
-.rack-meter { width: 64px; height: 4px; border-radius: 4px; background: var(--rule); overflow: hidden; }
-.rack-meter i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--brass), var(--accent)); transition: width .6s cubic-bezier(.2, .8, .2, 1); }
-.photo-pick { display: inline-flex; align-items: center; gap: 8px; font-size: .88rem; color: var(--muted); }
-.photo-pick select { min-height: 40px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--rule); background: var(--paper); color: var(--ink); }
-
-.garment-rail {
-  display: flex; overflow-x: auto; overscroll-behavior-x: contain; padding: 0 4px 14px; margin: 14px 0; scrollbar-width: thin; scrollbar-color: var(--rule) transparent;
-  background: linear-gradient(90deg, transparent, var(--brass) 12%, var(--accent) 50%, var(--brass) 88%, transparent) left top 16px / 100% 3px no-repeat;
-}
-.garment-rail button { position: relative; flex: 0 0 clamp(100px, 10vw, 150px); padding: 8px 3px; display: flex; flex-direction: column; align-items: center; color: var(--ink); background: none; border: 0; cursor: pointer; }
-.rack-hanger { width: 100%; display: flex; flex-direction: column; align-items: center; transform-origin: 50% 10px; pointer-events: none; }
-.hanger-hook { width: 14px; height: 20px; border: 2px solid var(--brass); border-left-color: transparent; border-radius: 12px 12px 7px 7px; }
-.hanger-wood { width: 76%; height: 20px; background: linear-gradient(120deg, #af8458, #dfbd93, #b78c62); clip-path: polygon(47% 0, 53% 0, 100% 77%, 98% 100%, 50% 39%, 2% 100%, 0 77%); }
-.rack-image { position: relative; width: 100%; height: clamp(105px, 13vw, 190px); display: grid; place-items: start center; margin-top: -5px; border-radius: 12px; transform-origin: 50% 0; transition: transform .3s cubic-bezier(.2, .8, .2, 1); }
-.rack-image img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 8px 8px rgba(24, 8, 36, .18)); }
-.rack-image::after { content: ""; position: absolute; inset: 8% 4% 0; z-index: -1; border-radius: 50%; opacity: 0; background: radial-gradient(circle, var(--glow), transparent 70%); transition: opacity .4s; }
-.garment-rail button::after { content: ""; width: 6px; height: 6px; margin-top: 8px; border-radius: 50%; background: var(--accent); transform: scale(0); transition: transform .3s cubic-bezier(.3, 1.6, .5, 1); }
-.garment-rail button[aria-pressed=true]::after { transform: scale(1); }
-.garment-rail button[aria-pressed=true] .rack-image { transform: translateY(-4px) scale(1.05); }
-.garment-rail button[aria-pressed=true] .rack-image::after { opacity: 1; }
-.garment-rail button[data-fitting=true] .rack-image::before { content: ""; position: absolute; inset: 0; border-radius: 12px; background: linear-gradient(110deg, transparent 30%, color-mix(in srgb, var(--accent) 30%, transparent) 50%, transparent 70%); background-size: 220% 100%; }
-.garment-rail button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 10px; }
-.rack-name { margin-top: 6px; padding: 2px 10px; border-radius: 999px; font-size: .74rem; color: #fff; background: var(--accent); }
-.rack-status { min-height: 1.5em; font-size: .9rem; }
-.rack-status[data-busy=true]::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
-.runway-tip { display: flex; gap: 10px; align-items: flex-start; margin: 12px 0 0; padding: 10px 12px; border-radius: 14px; font-size: .8rem; background: color-mix(in srgb, var(--brass) 12%, transparent); }
-.runway-tip svg { flex: none; margin-top: 2px; color: var(--brass); }
-.runway-remover-link { color: var(--accent); text-underline-offset: 3px; }
-
-/* ---------- Tools ---------- */
-.runway-tools { margin-top: clamp(20px, 3vw, 44px); padding-top: clamp(16px, 2vw, 28px); border-top: 1px solid var(--rule); }
-.runway-tools h2 { margin: 0 0 18px; font-size: clamp(1.8rem, 3vw, 3rem); line-height: 1.1; letter-spacing: -.045em; }
-.runway-tool-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(12px, 2vw, 28px); }
-.runway-tool {
-  position: relative; overflow: hidden; display: grid; grid-template-columns: 44% 1fr; align-items: center; gap: clamp(12px, 2vw, 26px); padding: 10px; border-radius: 20px;
-  border: 1px solid var(--rule); color: var(--ink); text-decoration: none; background: var(--glass); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
-  transition: transform .4s cubic-bezier(.2, .8, .2, 1), border-color .3s, box-shadow .4s;
-}
-.runway-tool::before { content: ""; position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity .4s; background: radial-gradient(60% 90% at 0% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%); }
-.runway-tool:hover, .runway-tool:focus-visible { border-color: var(--accent); transform: translateY(-4px); box-shadow: 0 24px 44px -24px var(--glow); }
-.runway-tool:hover::before, .runway-tool:focus-visible::before { opacity: 1; }
-.tool-image { display: block; overflow: hidden; border-radius: 12px; aspect-ratio: 3 / 2; }
-.runway-tool img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform .8s cubic-bezier(.2, .8, .2, 1); }
-.runway-tool:hover img { transform: scale(1.08) rotate(.6deg); }
-.runway-tool h3 { margin: 0 0 8px; font-size: clamp(1.1rem, 2vw, 1.75rem); line-height: 1.2; }
-.tool-action { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); font-size: .875rem; }
-.tool-action svg { transition: transform .3s cubic-bezier(.2, .8, .2, 1); }
-.runway-tool:hover .tool-action svg { transform: translate(4px, -4px); }
-
-/* ---------- Responsive ---------- */
-@media (max-width: 900px) { .fitting-layout { grid-template-columns: minmax(0, 1fr); gap: 18px; } }
-@media (max-width: 760px) {
-  .runway-layout { padding: 22px 18px; min-height: auto; }
-  .runway-intro { align-items: start; flex-direction: column; gap: 14px; }
-  .runway-intro nav { gap: 0 18px; }
-  .runway-intro a { font-size: .86rem; }
-  .runway-stage { height: clamp(260px, 46svh, 420px); }
-  .garment-selection h2 { font-size: 1.7rem; }
-  .garment-chip { width: 54px; height: 54px; right: 7%; }
-}
-@media (max-width: 700px) { .runway-tool-grid { grid-template-columns: 1fr; } }
-
-/* ---------- Motion ---------- */
-@media (prefers-reduced-motion: no-preference) {
-  .runway-intro::after { animation: draw-line 1.4s .2s cubic-bezier(.2, .8, .2, 1) forwards; }
-  .runway-intro h1 em, .garment-selection h2 em, .runway-tools h2 em { animation: sheen 3s ease-out 1; }
-  .my-runway .runway-primary::before { animation: glint 4.5s 1.5s ease-in-out infinite; }
-  .runway-steps li { animation: hang-in .7s calc(.3s + var(--i, 0) * 80ms) both; }
-  .runway-steps li[data-active=true] .step-dot, .my-runway .nudge { animation: ring 2s ease-out 2; }
-  .runway-steps li[data-done=true] .step-dot { animation: pop .5s cubic-bezier(.3, 1.6, .5, 1); }
-
-  .runway-stage { animation: stage-in 1s cubic-bezier(.2, .8, .2, 1) both; }
-  .runway-stage[data-waiting=true]::before { opacity: 1; }
-  .mirror-spot { animation: spot-sweep 2.4s .3s cubic-bezier(.4, 0, .2, 1) both, spot-idle 9s 2.7s ease-in-out infinite alternate; }
-  .mirror-scan::before { animation: scan 2s ease-in-out infinite; }
-  .mirror-scan::after { animation: glass-glint 2.6s ease-in-out infinite; }
-  .stage-caption { animation: caption-in .5s cubic-bezier(.2, .8, .2, 1) both; }
-  .garment-chip { animation: chip-in .6s cubic-bezier(.3, 1.5, .5, 1) both, bob 3s .6s ease-in-out infinite; }
-  .garment-chip::after { animation: spin-z 6s linear infinite; }
-  .runway-stage>.fitting-reveal { animation: curtain .52s cubic-bezier(.65, 0, .25, 1) both; }
-  .sparkles::before { animation: runway-bloom .7s ease-out both; }
-  .sparkles i { animation: burst .78s cubic-bezier(.15,.72,.32,1) both; animation-delay: calc(var(--a) * 7ms); }
-  .runway-cost { animation: fade-in .35s ease both; }
-  .rack-status[data-busy=true]::before { animation: dot 1s ease-in-out infinite; }
-
-  .allow-bar i { animation: tick-in .5s calc(.4s + var(--i, 0) * 45ms) cubic-bezier(.3, 1.5, .5, 1) both; }
-  .garment-rail button { animation: hang-in .8s calc(.5s + var(--i, 0) * 80ms) cubic-bezier(.3, 1.5, .5, 1) both; }
-  .garment-rail button:is(:focus-visible, [aria-pressed=true]) .rack-hanger { animation: hanger-sway .9s ease-out both; }
-  .garment-rail button:active .rack-image { transform: scale(.96); }
-  .garment-rail button[data-fitting=true] .rack-image::before { animation: shimmer 1.4s linear infinite; }
-  .garment-rail[data-editing=true] .rack-image { animation: jiggle .45s ease-in-out infinite alternate; animation-delay: calc(var(--i, 0) * -90ms); }
-}
-@media (hover: hover) and (pointer: fine) {
-  .garment-rail button:enabled:hover { z-index: 1; }
-  .garment-rail button:enabled:hover .rack-image { transform: translateY(-3px) scale(1.05); }
-  .garment-rail button:enabled:hover .rack-image::after { opacity: .7; }
-}
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .garment-rail button:enabled:hover .rack-hanger { animation: hanger-sway .9s ease-out both; }
-}
-
-@keyframes aurora { from { transform: translate3d(-3%, 0, 0) scale(1); } to { transform: translate3d(4%, 6%, 0) scale(1.12); } }
-@keyframes draw-line { to { transform: scaleX(1); } }
-@keyframes sheen { to { background-position: -250% 0; } }
-@keyframes glint { 0%, 55% { left: -60%; } 100% { left: 140%; } }
-@keyframes ring { 0% { box-shadow: 0 0 0 0 var(--glow); } 80%, 100% { box-shadow: 0 0 0 12px transparent; } }
-@keyframes pop { 0% { transform: scale(.5); } 100% { transform: scale(1); } }
-@keyframes stage-in { from { opacity: 0; transform: translateY(24px) scale(.97); } to { opacity: 1; transform: none; } }
-@keyframes spin { to { --ang: 360deg; } }
-@keyframes spin-z { to { transform: rotate(360deg); } }
-@keyframes spot-sweep { 0% { opacity: 0; transform: rotate(-26deg); } 40% { opacity: 1; } 100% { opacity: 1; transform: rotate(0); } }
-@keyframes spot-idle { from { transform: rotate(-3deg); } to { transform: rotate(3deg); } }
-@keyframes scan { 0% { transform: translateY(-100%); } 100% { transform: translateY(380%); } }
-@keyframes glass-glint { 0% { transform: translateX(-100%); } 60%, 100% { transform: translateX(100%); } }
-@keyframes caption-in { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
-@keyframes chip-in { from { opacity: 0; transform: scale(.4) rotate(-20deg); } to { opacity: 1; transform: none; } }
-@keyframes bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -6px; } }
-@keyframes curtain { from { opacity: 0; transform: translateY(5px) scale(.985); } to { opacity: 1; transform: none; } }
-@keyframes runway-bloom {
-  0% { opacity: 0; transform: translate(-50%,-50%) scale(.3); }
-  25% { opacity: 1; }
-  100% { opacity: 0; transform: translate(-50%,-50%) scale(1.5); }
-}
-@keyframes burst {
-  0% { opacity: 0; transform: rotate(calc(var(--a) * 30deg)) translateY(-12px) scale(.45); }
-  18% { opacity: .95; }
-  100% { opacity: 0; transform: rotate(calc(var(--a) * 30deg)) translateY(clamp(-180px,-16vw,-88px)) rotate(65deg) scale(.68); }
-}
-@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes dot { 0%, 100% { transform: scale(.6); opacity: .5; } 50% { transform: scale(1.2); opacity: 1; } }
-@keyframes tick-in { from { opacity: 0; transform: scaleY(.2); } to { opacity: 1; transform: none; } }
-@keyframes hang-in { 0% { opacity: 0; transform: translateY(-28px) rotate(-5deg); } 100% { opacity: 1; transform: none; } }
-@keyframes hanger-sway { 0% { transform: rotate(0); } 25% { transform: rotate(-5deg); } 55% { transform: rotate(3deg); } 80% { transform: rotate(-1deg); } 100% { transform: rotate(0); } }
-@keyframes shimmer { from { background-position: 220% 0; } to { background-position: -220% 0; } }
-@keyframes jiggle { from { transform: rotate(-1.8deg); } to { transform: rotate(1.8deg); } }

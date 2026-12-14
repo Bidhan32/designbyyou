@@ -27,7 +27,7 @@ async function run() {
       {slug:"dress",name:"Dress",design_count:0},
     ]}}};
     if (url.endsWith("/runway/photos")) return {data: modelPhotos};
-    if (url.endsWith("/runway/weekly")) return {data:personalLooks};
+    if (url.endsWith("/runway/weekly")) return {data:personalLooks.map(look=>({...look,photo_id:modelPhotos[0]?.id}))};
     return { data: { data: url === "/showcase-hero" ? hero : [] } };
   }};
   const bundle = await esbuild.build({
@@ -89,6 +89,72 @@ async function run() {
   assert.equal(requests.length,2);
   assert.equal(requests[0],requests[1]);
   assert.ok(document.querySelector('img[alt="Original fitting photo"]'));
+  global.Image = class { async decode() {} };
+  const paid=[];
+  global.campaignApi.post=async (url,body)=>{
+    paid.push({url,body});
+    return {data:{data:{id:"fit-1",status:"completed",image_url:images[1]}}};
+  };
+  const settle=()=>React.act(async()=>new Promise(resolve=>setTimeout(resolve,300)));
+  const click=selector=>React.act(async()=>document.querySelector(selector).click());
+  await click(".garment-rail button");
+  await settle();
+  assert.equal(paid.length,0);
+  assert.match(document.querySelector(".rw-try").textContent,/10 AI credits/);
+  await click(".rw-try");
+  await settle();
+  assert.deepEqual(paid,[{url:"/creators/runway/weekly/coat",body:{
+    photo_id:requests[1],confirm_ten_credits:true,retry:false
+  }}]);
+  assert.equal(document.querySelector(".rw-output img").src,images[1]);
+  await click(".rw-options button");
+  assert.equal(document.querySelector('.rw-options input[type="range"]').value,"50");
+  assert.ok(document.querySelector('img[alt="Original fitting photo"]'));
+  await click(".rw-options button");
+  await click(".rw-tabs button");
+  assert.equal(document.querySelector(".rw-output img").src,images[1]);
+  await click(".rw-history button");
+  await settle();
+  assert.equal(paid.length,1);
+  assert.equal(document.querySelector(".rw-try").disabled,true);
+  Object.assign(personalLooks[0],{status:"completed",job_id:"fit-1",image_url:images[1]});
+  personalLooks.push({id:"dress",title:"Dress",from_project:true,status:"completed",job_id:"fit-2",image_url:images[0]});
+  await click(".mirror-actions button");
+  await click(".runway-layout > button");
+  assert.equal(document.querySelector(".rw-output img").src,images[1]);
+  await click('[aria-label="Select Dress"]');
+  assert.equal(document.querySelector(".rw-output img").src,images[0]);
+  assert.equal(paid.length,1);
+  const studio=document.querySelector(".rw-studios");
+  assert.equal(studio.options.length,3);
+  await React.act(async()=>{
+    studio.value="Fashion Week";
+    studio.dispatchEvent(new window.Event("change",{bubbles:true}));
+  });
+  assert.equal(document.querySelector(".rw-stage").dataset.studio,"Fashion Week");
+  await click('[aria-label="Zoom in"]');
+  assert.equal(document.querySelector(".rw-viewport").dataset.zoom,"true");
+  await click('[aria-label="Reset zoom"]');
+  assert.equal(document.querySelector(".rw-viewport").dataset.zoom,"false");
+  const hold=document.querySelector(".rw-hold");
+  for(const type of ["keydown","keyup"]){
+    await React.act(async()=>hold.dispatchEvent(new window.KeyboardEvent(type,{key:" ",bubbles:true})));
+    assert.equal(document.querySelector(".rw-output").style.visibility,type==="keydown"?"hidden":"visible");
+  }
+  const dialog=document.querySelector("dialog");
+  dialog.showModal=()=>dialog.setAttribute("open","");
+  await click(".rw-show-heading button");
+  assert.equal(dialog.querySelector(".rw-studios").value,"Fashion Week");
+  await click('[aria-label="Pause runway"]');
+  assert.ok(dialog.querySelector('[aria-label="Play runway"]'));
+  await click('[aria-label="Next look"]');
+  assert.equal(dialog.querySelector(".rw-slide img").src,images[0]);
+  await click('[aria-label="Previous look"]');
+  assert.equal(dialog.querySelector(".rw-slide img").src,images[1]);
+  await React.act(async()=>dialog.dispatchEvent(new window.Event("close")));
+  assert.equal(dialog.querySelector(".rw-slide"),null);
+  assert.equal(document.querySelector(".rw-output img").src,images[0]);
+  assert.equal(paid.length,1);
   await render("designer");
   assert.equal(document.querySelector('.category-tile[href="/designer/designs?category=formal-style"]').textContent,"Formal style");
   assert.ok(document.querySelector('a[href="/designer/designs"]'));
