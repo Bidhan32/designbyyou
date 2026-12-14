@@ -6,6 +6,8 @@ import garmentFile from "./garmentFile";
 import { buildBookingUrl, getOwnerName } from "./showcaseDesign";
 import "./ShowcaseCampaign.css";
 
+import DesignCategories from "./DesignCategories";
+import useDesignDiscovery from "./useDesignDiscovery";
 import MyRunway from "./MyRunway";
 const Fitting = lazy(() => import("./CreatorVirtualTryOn"));
 const fabric = "/textures/Fabric080_2K-JPG_Color.jpg";
@@ -70,7 +72,8 @@ export default function CreatorShowcase({audience="creator"}) {
 function ShowcaseCampaign({audience}) {
   const hero = useFeed("/showcase-hero");
   const items = useFeed("/creator-showcase/pipeline?page=1&limit=12");
-  const taxonomy = useFeed("/creator-showcase/discovery");
+  const discovery = useDesignDiscovery();
+  const taxonomy = discovery.terms;
   const creator = audience === "creator";
   const designers = useFeed(creator ? "/creator-showcase/top-designers" : null);
   const gallery = "/"+audience+"/designs";
@@ -140,6 +143,7 @@ function ShowcaseCampaign({audience}) {
     </section>
     {fitting && <FittingPanel key={JSON.stringify([fitting.key, fitting.garment])} look={fitting} onClose={close}/>}
     <div className="campaign-body">
+      <DesignCategories discovery={discovery} gallery={gallery} />
       {!!published.length && <section><header><h2>The lookbook</h2><Link to={gallery}>Design Gallery <ArrowUpRight size={15}/></Link></header>
         <div className="campaign-looks">{published.map(look=><article key={look.key}>
           <Link to={"/"+audience+"/showcase/"+encodeURIComponent(look.slug)}><div className="campaign-print"><img loading="lazy" src={look.photo} alt={look.title}/></div>

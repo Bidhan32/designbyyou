@@ -22,6 +22,10 @@ async function run() {
   const reads=[];
   global.campaignApi = { defaults: { baseURL: "/api" }, async get(url) {
     reads.push(url);
+    if (url === "/creator-showcase/discovery") return {data:{data:{categories:[
+      {slug:"formal-style",name:"Formal style",design_count:2},
+      {slug:"dress",name:"Dress",design_count:0},
+    ]}}};
     if (url.endsWith("/runway/photos")) return {data: modelPhotos};
     if (url.endsWith("/runway/weekly")) return {data:personalLooks};
     return { data: { data: url === "/showcase-hero" ? hero : [] } };
@@ -45,6 +49,8 @@ async function run() {
   const render = audience => React.act(async () => root.render(React.createElement(MemoryRouter,null,
     React.createElement(m.exports.default,{audience}))));
   await render("creator");
+  assert.equal(document.querySelector('.category-tile[href="/creator/designs?category=dress"] img').getAttribute("src"),"/images/categories/dress.webp");
+  assert.equal(document.querySelectorAll(".category-tile").length,3);
   assert.equal(document.querySelector("h1").textContent,"My Runway");
   assert.ok(document.querySelector('a[href="/creator/designs"]'));
   assert.equal(document.querySelector('nav[aria-label="Showcase actions"] a[href="/creator/tools"]').textContent, "AI tools");
@@ -84,6 +90,7 @@ async function run() {
   assert.equal(requests[0],requests[1]);
   assert.ok(document.querySelector('img[alt="Original fitting photo"]'));
   await render("designer");
+  assert.equal(document.querySelector('.category-tile[href="/designer/designs?category=formal-style"]').textContent,"Formal style");
   assert.ok(document.querySelector('a[href="/designer/designs"]'));
   assert.equal(document.querySelector(".campaign-actions button"), null);
   await React.act(async () => root.unmount());

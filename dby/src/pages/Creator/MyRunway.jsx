@@ -6,13 +6,13 @@ import { Link } from "react-router-dom";
 import { ArrowUpRight, Check, Images, Lightbulb, Sparkles } from "lucide-react";
 import API from "../../api/axios";
 import FittingPhotos from "./FittingPhotos";
+import { ShowcaseCategories } from "./DesignCategories";
 import PrivateImage from "./PrivateImage";
 import "./MyRunway.css";
 import "./RunwayRack.css";
 import "./RunwayFold.css";
 
 const root = "/creators/runway";
-const runwayStyles = [["Streetwear","streetwear"],["Avant-Garde","avant-garde"],["Minimalism","minimalism"],["High-Fashion","high-fashion"],["Techwear","techwear"],["Sportswear","sportswear"],["Formalwear","formalwear"],["Accessories","accessories"]];
 const featuredTools = [
   { name: "Sketch to Image", slug: "sketch-to-image", image: "sketch-to-image", action: "Bring a sketch to life" },
   { name: "Virtual Try-On", slug: "virtual-try-on", image: "virtual-tryon", action: "Try an outfit" },
@@ -342,7 +342,7 @@ export default function MyRunway() {
         {photoLoadError && !manage && <p role="alert">{photoLoadError} <button onClick={()=>refresh(n=>n+1)}>Reload photos</button></p>}
         {error && <p role="alert">{error} <button onClick={()=>{setError("");setRetryFor(selected);retry(n=>n+1);refresh(n=>n+1);}}>Retry</button></p>}
       </div>
-      {!manage && <section className="runway-styles" aria-labelledby="runway-styles-title"><h2 id="runway-styles-title">Choose your style</h2><div className="runway-style-grid">{runwayStyles.map(([name,image])=><Link key={name} to={'/creator/designs?term='+encodeURIComponent(name.toLowerCase())}><img src={'/images/home/'+image+'.webp'} alt="" loading="lazy"/><span>{name.replace('-', ' ')}</span></Link>)}</div></section>}
+      {!manage && <ShowcaseCategories />}
       {!manage && <section className="runway-tools" aria-labelledby="runway-tools-title">
         <h2 id="runway-tools-title">From concept to <em>couture</em></h2>
         <p className="runway-caption">Your signature. Your style. Your story.</p>

@@ -388,14 +388,14 @@ exports.getShowcaseDiscovery = async (req, res) => {
 
   try {
     const categories = req.query?.gallery === "1" ? (await db.query(`
-      SELECT dc.slug, dc.name
+      SELECT dc.slug, dc.name, count(u.id)::int AS design_count
       FROM design_categories dc
-      JOIN designs d ON d.category_id = dc.id
-      JOIN users u ON u.id = d.owner_id
-      WHERE d.is_public AND d.is_published
+      LEFT JOIN designs d ON d.category_id = dc.id AND d.is_public AND d.is_published
+      LEFT JOIN users u ON u.id = d.owner_id
         AND (u.role = 'creator' OR (u.role = 'designer' AND u.approval_status = 'approved'))
-      GROUP BY dc.slug, dc.name
-      ORDER BY count(*) DESC, dc.name, dc.slug
+      WHERE dc.is_active
+      GROUP BY dc.id, dc.slug, dc.name, dc.sort_order
+      ORDER BY count(u.id) DESC, dc.sort_order, dc.name, dc.slug
     `)).rows : undefined;
 
     const result = await db.query(
@@ -1116,7 +1116,7 @@ exports.getShowcase = async (req, res) => {
 
       query += `
 
-          AND LOWER(
+          AND dc.is_active AND LOWER(
 
             dc.slug
 

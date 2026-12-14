@@ -1,5 +1,7 @@
-import { ArrowLeft, ArrowDown, Search, Shirt, Layers, Sun, Snowflake, Umbrella, Plane, Coffee, Music2, GraduationCap, History, Disc3, Minus, Globe2, Flower2, PartyPopper, BriefcaseBusiness, Dumbbell, Building2, Footprints, ShoppingBag, Scissors, Baby, Users, Watch } from "lucide-react";
+import { ArrowLeft, ArrowDown, Search, Shirt, Sun, Snowflake, Umbrella, Plane, Coffee, Music2, GraduationCap, History, Disc3, Minus, Globe2, Flower2, PartyPopper, BriefcaseBusiness, Dumbbell, Building2, Footprints, ShoppingBag, Scissors, Baby, Users, Watch } from "lucide-react";
 import "./DesignGallery.css";
+import DesignCategories from "./DesignCategories";
+import useDesignDiscovery from "./useDesignDiscovery";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import API from "../../api/axios";
@@ -27,21 +29,22 @@ function CategoryIcon({ item, size = 19 }) {
 
 export default function DesignGallery({ audience }) {
   const location = useLocation();
-  return <Gallery key={location.key} audience={audience} location={location} />;
+  const discovery = useDesignDiscovery();
+  return <Gallery discovery={discovery} key={location.key} audience={audience} location={location} />;
 }
 
-function Gallery({ audience, location }) {
+function Gallery({ audience, location, discovery }) {
   const navigate = useNavigate();
   const [query, setQuery] = useSearchParams();
   const search = query.get("q") || "";
   const term = query.get("term") || "";
   const restore = useRef(positions.get(location.key) || positions.get(location.state?.restore));
   const [draft, setDraft] = useState(search);
-  const [terms, setTerms] = useState({});
+  const terms = discovery.terms || {};
   const [restoredCategory] = useState(restore.current?.category);
   const automatic = !search && !query.has("term") && !query.has("category");
   const category = query.get("category") || (automatic
-    ? restoredCategory || terms.categories?.[0]?.slug
+    ? restoredCategory || terms.categories?.find(c => c.design_count !== 0)?.slug
     : "") || "";
   const selection = category ? "category:" + category : term;
   const [items, setItems] = useState([]);
@@ -52,23 +55,6 @@ function Gallery({ audience, location }) {
   const [retry, setRetry] = useState(0);
   const loaded = useRef(0);
   const path = "/" + audience + "/designs";
-  useEffect(() => {
-    const controller = new AbortController();
-    if (terms.categories) return;
-    setLoading(true);
-    setError("");
-    API.get("/creator-showcase/discovery", { signal: controller.signal, params: { gallery: 1 } })
-      .then(({data}) => {
-        if (!controller.signal.aborted) setTerms({ categories: [], ...data.data });
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          setError("Could not load design categories.");
-          setLoading(false);
-        }
-      });
-    return () => controller.abort();
-  }, [retry, terms.categories]);
   useEffect(() => {
     if (!terms.categories) return;
     const controller = new AbortController();
@@ -122,15 +108,19 @@ function Gallery({ audience, location }) {
         <button className="gallery-submit">Search</button>
       </form>
     </header>
-    {!!terms.categories?.length && <nav className="gallery-categories" aria-label="Design categories"><button type="button" aria-pressed={!selection} onClick={()=>filter(draft,"")}><Layers size={19} aria-hidden="true"/> All designs</button>{terms.categories.map(c=><button type="button" key={c.slug} aria-pressed={category===c.slug} onClick={()=>filter(draft,"category:"+c.slug)}><CategoryIcon item={c}/> {c.name}</button>)}</nav>}
+    <DesignCategories discovery={discovery} selection={selection} onSelect={value => filter(draft,value)} />
     {!!featuredTerms.length && <nav className="gallery-filters" aria-label="Popular design filters">
-      <button aria-pressed={!selection} onClick={()=>filter(draft,"")}>All designs</button>
       {featuredTerms.map(t=><button key={t.slug} aria-pressed={term===t.slug} onClick={()=>filter(draft,t.slug)}><CategoryIcon item={t} size={16}/> {t.name}</button>)}
     </nav>}
     {error && <p role="alert">{error} <button className="underline" onClick={()=>setRetry(n=>n+1)}>Retry</button></p>}
     <div className="gallery-grid">{items.map(item=><ShowcaseDesignCard key={item.slug} item={item}
       ownerName={getOwnerName(item)} ownerAvatar={getOwnerAvatar(item)} designerOwned={isDesignerOwned(item)} rating={getDesignerRating(item)}
       bookingUrl={audience==="creator"?buildBookingUrl(item):null} onOpen={open}><ShowcaseThumbnail item={item}/></ShowcaseDesignCard>)}</div>
-    {loading ? <p role="status" className="gallery-feedback">Loading designs...</p> : !error && (more ? <button className="gallery-more" onClick={()=>setTarget(loaded.current+1)}>Load more designs <ArrowDown size={16}/></button> : !items.length && <div className="gallery-feedback"><p>{selection || search?"No designs match these filters.":"No designs have been published yet."}</p>{(selection || search) && <button className="underline" onClick={()=>setQuery({})}>Clear filters</button>}</div>)}
+    {terms.categories && (loading ? <p role="status" className="gallery-feedback">Loading designs...</p> : !error && (more ? <button className="gallery-more" onClick={()=>setTarget(loaded.current+1)}>Load more designs <ArrowDown size={16}/></button> : !items.length && (
+      <div className="gallery-feedback" role="status">
+        <p>{search || term ? "No designs match these filters." : category ? "No designs have been published in this category yet." : "No designs have been published yet."}</p>
+        {(selection || search) && <button className="underline" onClick={()=>filter("","")}>Browse all designs</button>}
+      </div>
+    )))}
   </main>;
 }
