@@ -3,6 +3,7 @@
  * Pure, non-destructive clipboard + transfer operations for saved garment artwork.
  * The editor performs one atomic updateSelectedImage after preparing all targets.
  */
+import { getPatternLayers, withPatternLayers } from "./GarmentPatternLayers.js";
 export const GARMENT_ARTWORK_LAYER_LIMIT = 24;
 
 const clamp = (value, low, high) => Math.min(high, Math.max(low, Number(value) || 0));
@@ -25,17 +26,17 @@ export function createGarmentArtworkClipboard({
   templateId, garmentObjectId, sourceRegionId, stack, layerId = "all",
 }) {
   if (!templateId || !garmentObjectId || !sourceRegionId || !stack) return null;
-  const source = {
-    pattern: cloneEntry(stack.pattern),
+  const source = withPatternLayers({
     logos: (stack.logos || []).map(cloneEntry),
     texts: (stack.texts || []).map(cloneEntry),
-  };
+  }, getPatternLayers(stack).map(cloneEntry));
   let selection = source;
   let label = "All region artwork";
   if (layerId !== "all") {
     selection = emptyStack();
-    if (source.pattern?.id === layerId) {
-      selection.pattern = source.pattern;
+    const pattern = getPatternLayers(source).find((item) => item.id === layerId);
+    if (pattern) {
+      selection = withPatternLayers(selection, [pattern]);
       label = "Fabric pattern";
     } else {
       const logo = source.logos.find((item) => item.id === layerId);
@@ -79,17 +80,15 @@ export function applyGarmentArtworkTransfer({
     offsetY: clamp((Number(item.offsetY) || 0) * targetH / sourceH, -2000, 2000),
     rotation: clamp((Number(item.rotation) || 0) * (mirrorX ? -1 : 1), -3600, 3600),
   } : null;
-  const copied = {
-    pattern: project(source.pattern),
+  const copied = withPatternLayers({
     logos: (source.logos || []).map(project),
     texts: (source.texts || []).map(project),
-  };
-  const next = operation === "sync" ? copied : {
-    pattern: copied.pattern || target.pattern || null,
+  }, getPatternLayers(source).map(project));
+  const next = operation === "sync" ? copied : withPatternLayers({
     logos: [...(target.logos || []), ...copied.logos],
     texts: [...(target.texts || []), ...copied.texts],
-  };
-  if (next.logos.length > GARMENT_ARTWORK_LAYER_LIMIT ||
+  }, [...getPatternLayers(target), ...getPatternLayers(copied)]);
+  if (getPatternLayers(next).length > GARMENT_ARTWORK_LAYER_LIMIT || next.logos.length > GARMENT_ARTWORK_LAYER_LIMIT ||
       next.texts.length > GARMENT_ARTWORK_LAYER_LIMIT) {
     throw new Error(`One target would exceed the ${GARMENT_ARTWORK_LAYER_LIMIT}-layer limit.`);
   }

@@ -344,7 +344,7 @@ export default function MyRunway() {
       </div>
       {!manage && <section className="runway-styles" aria-labelledby="runway-styles-title"><h2 id="runway-styles-title">Choose your style</h2><div className="runway-style-grid">{runwayStyles.map(([name,image])=><Link key={name} to={'/creator/designs?term='+encodeURIComponent(name.toLowerCase())}><img src={'/images/home/'+image+'.webp'} alt="" loading="lazy"/><span>{name.replace('-', ' ')}</span></Link>)}</div></section>}
       {!manage && <section className="runway-tools" aria-labelledby="runway-tools-title">
-        <h2 id="runway-tools-title">From concept to <em>culture</em></h2>
+        <h2 id="runway-tools-title">From concept to <em>couture</em></h2>
         <p className="runway-caption">Your signature. Your style. Your story.</p>
         <div className="runway-tool-grid">
           {featuredTools.map(tool => (

@@ -111,9 +111,7 @@ const Login = () => {
       - Backend already guarantees verified email before
         a Creator reaches this point.
       DESIGNER:
-      - Pending Designers may still sign in.
-      - Approval-sensitive actions are protected by
-        backend authorization middleware.
+      - Designer sign-in requires admin approval.
       SUPERADMIN:
       - Redirect directly to Superadmin dashboard.
       -------------------------------------------------*/

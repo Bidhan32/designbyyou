@@ -38,8 +38,11 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .problem-grid { display: grid; grid-template-columns: 1fr; gap: 24px; }
 .hero .button.primary { background:#d3a64e; border-color:#d3a64e; color:#211807; }
 @media(max-width:790px) { .problem-layout { grid-template-columns:1fr; } }
-.problem-grid article { border-inline-start: 2px solid var(--ui-action); padding-inline-start: 18px; }
-.problem-grid h3 { font: italic clamp(21px, 2vw, 26px)/1.25 Georgia, serif; letter-spacing: -.025em; text-wrap: balance; }
+.problem-grid details { border-inline-start: 2px solid var(--ui-action); padding-inline-start: 18px; }
+.problem-grid summary { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; cursor: pointer; font: italic clamp(21px, 2vw, 26px)/1.25 Georgia, serif; letter-spacing: -.025em; text-wrap: balance; list-style: none; }
+.problem-grid summary::-webkit-details-marker { display: none; }
+.problem-grid summary::after { content: '+'; flex: none; color: var(--ui-action); font: normal 28px/1 system-ui, sans-serif; }
+.problem-grid details[open] summary::after { content: '−'; }
 .problem-grid p { margin-top: 8px; max-width: 55ch; color: var(--ui-muted); }
 h1, h2, h3, p { margin: 0; }
 h1 { font-size: min(4vw, 48px); line-height: 1.08; letter-spacing: -.055em; font-weight: 550; }
@@ -105,7 +108,9 @@ h3 { font-size: 17px; }
 .journey-list li + li, .questions details + details { border-top: 1px solid var(--ui-line); }
 .questions summary { display: flex; justify-content: space-between; gap: 8px; cursor: pointer; padding: 10px 0; }
 .questions details[open] summary span { transform: rotate(45deg); }
-footer { border-top: 1px solid var(--ui-line); font-size: 12px; }
+footer { border-top: 1px solid var(--ui-line); font-size: 12px; flex-wrap: wrap; }
+.footer-contact { display: flex; flex-direction: column; gap: 4px; max-width: 400px; color: var(--ui-muted); font-style: normal; }
+.footer-contact a { color: var(--ui-ink); }
 .sr-only, .skip:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 @media (max-width: 920px) {
   .style-grid { grid-template-columns: repeat(4,minmax(0,1fr)); }
@@ -121,6 +126,8 @@ footer { border-top: 1px solid var(--ui-line); font-size: 12px; }
   .tool { grid-template-columns: minmax(95px, 32%) 1fr; }
   .hero { gap: 20px; padding-block: 20px; }
   .header-actions, footer { gap: 10px; }
+  .footer-contact { flex-basis: 100%; }
+  footer > div { margin-left: 0; }
   .try-label { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -85,6 +85,7 @@ import {
 } from "../useFashionEditorStore";
 
 import { createGarmentArtworkClipboard, applyGarmentArtworkTransfer, getGarmentMirrorPartner } from "./GarmentArtworkTransfer";
+import { getPatternLayers, withPatternLayers } from "./GarmentPatternLayers";
 
 // Load the WebGL renderer only when a creator clicks 3D.
 const Garment3DViewer = React.lazy(() => import("./Garment3DViewer"));
@@ -1555,6 +1556,7 @@ function ClothingMultiRegionColourPanel({
   const [newTextStyle, setNewTextStyle] = useState(DEFAULT_GARMENT_TEXT_STYLE);
   const [editingTextRegion, setEditingTextRegion] = useState("");
   const [editingPatternRegion, setEditingPatternRegion] = useState("");
+  const [editingPatternId, setEditingPatternId] = useState("");
   const [patternBusy, setPatternBusy] = useState(false);
   const [editingTextId, setEditingTextId] = useState("");
   const [applyingArtwork, setApplyingArtwork] = useState(false);
@@ -1621,7 +1623,7 @@ function ClothingMultiRegionColourPanel({
   const currentSourceStack = sourceRawStack && typeof sourceRawStack === "object"
     ? sourceRawStack : null;
   const availableSourceLayers = [
-    ...(currentSourceStack?.pattern ? [{ id: currentSourceStack.pattern.id, name: "Fabric pattern" }] : []),
+    ...getPatternLayers(currentSourceStack).map((item, i) => ({ id: item.id, name: `Fabric pattern ${i + 1}` })),
     ...(currentSourceStack?.logos || []).map((item, i) => ({ id: item.id, name: `Logo ${i + 1}` })),
     ...(currentSourceStack?.texts || []).map((item, i) => ({ id: item.id, name: `Text ${i + 1}${item.text ? `: ${item.text}` : ""}` })),
   ].filter((item) => item.id);
@@ -1635,15 +1637,15 @@ function ClothingMultiRegionColourPanel({
     return onEditText(editRegion, currentText.id, changes);
   };
   const patternRegion = validRegionIds.has(editingPatternRegion) ? editingPatternRegion : (regions[0]?.id || "");
-  const savedPattern = artworkLayers?.[patternRegion]?.pattern ||
-    (artwork?.[patternRegion]?.type === "pattern"
-      ? { id: "legacy-pattern", ...artwork[patternRegion] } : null);
+  const editablePatterns = getPatternLayers(artworkLayers?.[patternRegion]);
+  const savedPattern = editablePatterns.find((item) => item.id === editingPatternId) || editablePatterns.at(-1) ||
+    (artwork?.[patternRegion]?.type === "pattern" ? { id: "legacy-pattern", ...artwork[patternRegion] } : null);
   const patternTargets = selected.filter((id) => id !== patternRegion);
   const saveExisting2DPattern = async (settings) => {
     if (!savedPattern || disabled || applyingArtwork || transferBusy || patternBusy ||
         typeof onEditPattern !== "function") return false;
     setPatternBusy(true);
-    try { return await onEditPattern(patternRegion, settings); }
+    try { return await onEditPattern(patternRegion, savedPattern.id, settings); }
     finally { setPatternBusy(false); }
   };
   const syncPattern2D = async () => {
@@ -1791,7 +1793,7 @@ function ClothingMultiRegionColourPanel({
       </div>
       <details className="mt-4 space-y-2 border-t border-line pt-3">
         <summary className="cursor-pointer text-xs font-semibold text-ink">Apply artwork to selected regions</summary>
-        <p className="text-[10px] text-muted">Add a separate editable logo, text, or pattern layer to each selected garment part. Existing artwork stays intact (patterns replace the pattern on each selected part). One Apply = one Undo.</p>
+          <p className="text-[10px] text-muted">Add a separate editable logo, text, or pattern layer to each selected garment part. Existing artwork stays intact. One Apply = one Undo.</p>
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Batch 2D artwork type">
           {[{ id: "image", label: "Logo" }, { id: "pattern", label: "Pattern" }, { id: "text", label: "Text" }].map(({id, label}) =>
             <button type="button" key={id} aria-pressed={artworkType === id}
@@ -1852,6 +1854,10 @@ function ClothingMultiRegionColourPanel({
             {regions.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
           </select>
         </label>
+        {editablePatterns.length > 1 && <label className="block space-y-1 text-[10px] text-muted">Pattern layer
+          <select value={savedPattern?.id || ""} onChange={(event) => setEditingPatternId(event.target.value)} className="w-full rounded border border-line bg-surface p-2 text-ink">
+            {editablePatterns.map((item, i) => <option key={item.id} value={item.id}>Pattern {i + 1}</option>)}
+          </select></label>}
         {savedPattern ? <GarmentPatternControls key={`${patternRegion}:${savedPattern.id}`}
           entry={savedPattern} disabled={disabled || applyingArtwork || transferBusy || patternBusy}
           onSave={saveExisting2DPattern} onSync={syncPattern2D}
@@ -5238,6 +5244,10 @@ function FashionEditor() {
       const defaults = getClothingTemplateDefaultColours(
         selectedClothingTemplate,
       );
+      const liveObject = useFashionEditorStore.getState().objects[selectedImageObject.id] || selectedImageObject;
+      const liveMetadata = liveObject.metadata || {};
+      const liveColours = { ...selectedClothingColours, ...(liveMetadata.clothingColours || {}) };
+      const liveArtwork = normaliseClothingTemplateArtwork(selectedClothingTemplate, liveMetadata.clothingArtwork);
 
       const requested =
         requestedColours &&
@@ -5258,7 +5268,7 @@ function FashionEditor() {
 
           result[regionId] =
             requested[regionId] ||
-            selectedClothingColours[regionId] ||
+            liveColours[regionId] ||
             defaults[regionId] ||
             "#ffffff";
 
@@ -5270,7 +5280,7 @@ function FashionEditor() {
       const nextDataUrl = createClothingTemplatePreview(
         selectedClothingTemplate,
         nextColours,
-        selectedClothingArtwork,
+        liveArtwork,
       );
 
       if (!nextDataUrl) {
@@ -5283,7 +5293,7 @@ function FashionEditor() {
         createClothingTemplateMetadata(
           selectedClothingTemplate,
           nextColours,
-          selectedClothingArtwork,
+          liveArtwork,
         ) || {};
 
       updateSelectedImage(
@@ -5301,7 +5311,7 @@ function FashionEditor() {
           mimeType: "image/svg+xml",
 
           metadata: {
-            ...(selectedImageObject.metadata || {}),
+            ...liveMetadata,
 
             ...clothingMetadata,
 
@@ -5912,6 +5922,9 @@ function FashionEditor() {
           const hasExistingStack = Object.prototype.hasOwnProperty.call(existingLayers, regionId);
           const stack = normalizeRegionArtworkStack(existingLayers[regionId],
             hasExistingStack ? null : existingArtwork[regionId]);
+          if (kind === "pattern" && getPatternLayers(stack).length >= 24) {
+            throw new Error(`The ${regionId} region already has 24 patterns.`);
+          }
           if (kind === "image" && stack.logos.length >= 24) {
             throw new Error(`The ${regionId} region already has 24 logos.`);
           }
@@ -5932,7 +5945,7 @@ function FashionEditor() {
             fit: kind === "pattern" ? "cover" : "contain",
           };
           const next = kind === "pattern"
-            ? { ...stack, pattern: newEntry }
+            ? withPatternLayers(stack, [...getPatternLayers(stack), newEntry])
             : kind === "image"
               ? { ...stack, logos: [...stack.logos, newEntry] }
               : { ...stack, texts: [...stack.texts, newEntry] };
@@ -5995,7 +6008,7 @@ function FashionEditor() {
     layer ID, graphic/text neighbors, or the existing project schema.
     The Phase 3.3 artwork callback owns the single Undo/Redo history entry.
     =====================================================*/
-  const handleEditGarmentPattern = useCallback(async (regionId, settings) => {
+  const handleEditGarmentPattern = useCallback(async (regionId, patternId, settings) => {
     if (!selectedImageObject?.id || selectedImageLocked ||
         !selectedClothingArtworkEditable ||
         !selectedClothingArtworkRegions.some((region) => region.id === regionId)) return false;
@@ -6007,9 +6020,9 @@ function FashionEditor() {
     const hasStack = Object.prototype.hasOwnProperty.call(layerMap, regionId);
     const current = normalizeRegionArtworkStack(layerMap[regionId],
       hasStack ? null : artMap[regionId]);
-    if (!current.pattern) return false;
+    if (!getPatternLayers(current).some((item) => item.id === patternId)) return false;
     return handle3DArtworkChange(regionId,
-      { ...current, pattern: { ...current.pattern, ...settings } },
+      withPatternLayers(current, getPatternLayers(current).map((item) => item.id === patternId ? { ...item, ...settings } : item)),
       "Edit garment fabric pattern settings");
   }, [selectedImageObject?.id, selectedImageLocked,
     selectedClothingArtworkEditable, selectedClothingArtworkRegions, handle3DArtworkChange]);
@@ -6283,6 +6296,10 @@ function FashionEditor() {
           Object.hasOwn(rawLayers, regionId) ? null : rawArtwork[regionId],
         );
         const isPattern = type === CLOTHING_ARTWORK_TYPES.PATTERN;
+        if (isPattern && getPatternLayers(stack).length >= 24) {
+          showToast("This garment region supports up to 24 pattern layers.", "error");
+          return false;
+        }
         if (!isPattern && stack.logos.length >= 24) {
           showToast(
             "This garment region supports up to 24 logo layers.",
@@ -6304,7 +6321,7 @@ function FashionEditor() {
           fit: isPattern ? "cover" : "contain",
         };
         const nextStack = isPattern
-          ? { ...stack, pattern: entry }
+          ? withPatternLayers(stack, [...getPatternLayers(stack), entry])
           : { ...stack, logos: [...stack.logos, entry] };
         const flattened = await flattenRegionArtworkStack(
           selectedClothingTemplate?.id || "tshirt",
@@ -6417,60 +6434,13 @@ function FashionEditor() {
       setClothingArtworkImporting(true);
 
       try {
-        /*
-        Reuse the editor's existing image loader so SVG uploads are
-        sanitized and all artwork becomes a portable data URL.
-        */
-
-        const asset = await loadImageAsset(file);
-
-        const previousEntry =
-          selectedClothingArtwork[inputMode.regionId] || null;
-
-        const safeType =
-          inputMode.type === CLOTHING_ARTWORK_TYPES.PATTERN
-            ? CLOTHING_ARTWORK_TYPES.PATTERN
-            : CLOTHING_ARTWORK_TYPES.IMAGE;
-
-        const nextEntry = {
-          ...CLOTHING_ARTWORK_DEFAULTS,
-
-          ...(previousEntry || {}),
-
-          type: safeType,
-
-          source: asset.dataUrl,
-
-          fit:
-            previousEntry?.type === safeType && previousEntry?.fit
-              ? previousEntry.fit
-              : safeType === CLOTHING_ARTWORK_TYPES.PATTERN
-                ? "cover"
-                : "contain",
-        };
-
-        const nextArtwork = {
-          ...selectedClothingArtwork,
-
-          [inputMode.regionId]: nextEntry,
-        };
-
-        const region =
-          selectedClothingArtworkRegions.find(
-            (item) => item.id === inputMode.regionId,
-          ) || null;
-
-        const changed = applySelectedClothingArtwork(
-          nextArtwork,
-          `Add ${safeType === CLOTHING_ARTWORK_TYPES.PATTERN ? "pattern" : "graphic"} to ${region?.label || "garment region"}`,
-        );
+        // Use the layered artwork bridge so adding a graphic preserves existing
+        // artwork, including layers created in the 3D editor.
+        const changed = await handle3DArtworkUpload(inputMode.regionId, inputMode.type, file);
 
         if (changed) {
           setClothingArtworkRegionId(inputMode.regionId);
 
-          showToast(
-            `${safeType === CLOTHING_ARTWORK_TYPES.PATTERN ? "Pattern" : "Graphic"} added to ${region?.label || "garment region"}.`,
-          );
         }
       } catch (error) {
         console.error(error);
@@ -6489,8 +6459,7 @@ function FashionEditor() {
       selectedClothingTemplate,
       selectedClothingArtworkEditable,
       selectedClothingArtworkRegions,
-      selectedClothingArtwork,
-      applySelectedClothingArtwork,
+      handle3DArtworkUpload,
       showToast,
     ],
   );
@@ -11666,6 +11635,14 @@ function FashionEditor() {
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <HeaderButton
+            onClick={() => handleSaveProject()}
+            disabled={projectLoading || projectSaving || !online}
+            title="Save this design to My Projects"
+            className="hidden sm:inline-flex"
+          >
+            {projectSaving ? "Saving..." : "Save to My Projects"}
+          </HeaderButton>
           {signedInUser?.role === "creator" && <details className="relative">
             <summary className="flex h-9 cursor-pointer list-none items-center rounded-md border border-line bg-subtle px-3 text-xs font-semibold text-ink">AI tools</summary>
             <div className="absolute right-0 top-full z-[90] mt-2 w-48 rounded-md border border-line bg-surface p-1 shadow-lg">
@@ -11810,9 +11787,7 @@ function FashionEditor() {
               >
                 {projectSaving
                   ? "Saving…"
-                  : cloudProjectId
-                    ? "Save to cloud"
-                    : "Create cloud project"}
+                  : "Save to My Projects"}
               </button>
 
               <button

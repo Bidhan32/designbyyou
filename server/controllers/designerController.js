@@ -2088,8 +2088,8 @@ exports.updateProfile = async (req, res) => {
   const { bio, portfolio_url, address_line, city, country } = req.body || {};
 
   const rate = req.body?.starting_rate;
-  if (rate != null && rate !== "" && (!/^\d+(\.\d{1,2})?$/.test(String(rate)) || Number(rate) <= 0 || Number(rate) > 200)) {
-    return res.status(400).json({ message: "Enter a starting rate between $0.01 and $200." });
+  if (rate != null && rate !== "" && (!/^\d+(\.\d{1,2})?$/.test(String(rate)) || Number(rate) < 200 || Number(rate) > 9999999999.99)) {
+    return res.status(400).json({ message: "Enter a starting rate of at least $200." });
   }
   const newProfileImage = req.file?.path || null;
 

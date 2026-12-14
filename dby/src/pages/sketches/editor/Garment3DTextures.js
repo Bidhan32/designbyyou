@@ -8,6 +8,7 @@
  */
 
 import * as THREE from "three";
+import { getPatternLayers, withPatternLayers } from "./GarmentPatternLayers";
 import { normalizeGarmentTextStyle, sanitizeGarmentText } from "./GarmentTextArtwork";
 import { normalizeGarmentPatternSettings, calculatePatternTile } from "./GarmentPatternStudio";
 import { getClothingTemplateArtworkBox, getClothingTemplateColourRegions } from "../templates/ClothingTemplates";
@@ -264,13 +265,12 @@ export function normalizeRegionArtworkStack(value, legacyEntry = null) {
         })() : {}),
       };
     };
-    return {
-      pattern: sanitise(value.pattern, "pattern"),
+    return withPatternLayers({
       logos: (Array.isArray(value.logos) ? value.logos : []).slice(0, MAX_LAYERS)
         .map((item) => sanitise(item, "logo")).filter(Boolean),
       texts: (Array.isArray(value.texts) ? value.texts : []).slice(0, MAX_LAYERS)
         .map((item) => sanitise(item, "text")).filter(Boolean),
-    };
+    }, getPatternLayers(value).slice(0, MAX_LAYERS).map((item) => sanitise(item, "pattern")).filter(Boolean));
   }
   // Transparently migrate existing single-entry designs on first 3D edit.
   if (legacyEntry?.source) {
@@ -290,7 +290,8 @@ export async function flattenRegionArtworkStack(templateId, regionId, input) {
   const box = getClothingTemplateArtworkBox(templateId, regionId);
   if (!box) return null;
   const stack = normalizeRegionArtworkStack(input);
-  const entries = [stack.pattern, ...stack.logos, ...stack.texts].filter(Boolean);
+  const patterns = getPatternLayers(stack);
+  const entries = [...patterns, ...stack.logos, ...stack.texts];
   if (!entries.length) return null;
   const unitW = Math.max(1, box.width);
   const unitH = Math.max(1, box.height);
@@ -302,8 +303,8 @@ export async function flattenRegionArtworkStack(templateId, regionId, input) {
   if (!ctx) throw new Error("Cannot compose garment artwork layers.");
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
-  if (stack.pattern) {
-    paintPattern(ctx, await loadLocalImage(stack.pattern.source), stack.pattern, canvas, unitW, unitH);
+  for (const pattern of patterns) {
+    paintPattern(ctx, await loadLocalImage(pattern.source), pattern, canvas, unitW, unitH);
   }
   for (const item of [...stack.logos, ...stack.texts]) {
     paintGraphic(ctx, await loadLocalImage(item.source), item, unitW, unitH,

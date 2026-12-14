@@ -378,6 +378,26 @@ const uploadPreview = multer({
   fileFilter: imageFileFilter,
 });
 
+// Identity and certificate files must never use the public preview storage.
+const registrationMemory = multer.memoryStorage();
+const registrationStorage = {
+  _handleFile(req, file, callback) {
+    return (file.fieldname === "profileImage" ? previewStorage : registrationMemory)._handleFile(req, file, callback);
+  },
+  _removeFile(req, file, callback) {
+    return (file.fieldname === "profileImage" ? previewStorage : registrationMemory)._removeFile(req, file, callback);
+  },
+};
+const uploadRegistration = multer({
+  storage: registrationStorage,
+  limits: { fileSize: FIVE_MB, files: 3, fieldNameSize: MAX_FIELD_NAME_BYTES, fieldSize: MAX_MULTIPART_FIELD_BYTES, fields: MAX_MULTIPART_FIELDS, parts: MAX_MULTIPART_FIELDS + 3 },
+  fileFilter(req, file, callback) {
+    if (file.fieldname === "profileImage") return imageFileFilter(req, file, callback);
+    if (["identityDocument", "certificate"].includes(file.fieldname) && ["image/jpeg", "image/png", "application/pdf"].includes(file.mimetype)) return callback(null, true);
+    return callback(createUploadError("Choose a JPG, PNG or PDF document.", "INVALID_IMAGE_TYPE"));
+  },
+});
+
 /* =========================================================
    8. NEW: Creator Studio Gallery Middleware
    =========================================================
@@ -479,6 +499,7 @@ const uploadDesign = multer({
 module.exports = {
   uploadProfile,
   uploadPreview,
+  uploadRegistration,
   uploadCreatorGallery,
   uploadDesign,
 };

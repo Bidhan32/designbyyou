@@ -22,8 +22,8 @@ const OPTIONS = {
   ],
   mode: [
     ["performance", "Performance (fastest)"],
-    ["balanced", "Balanced (recommended)"],
-    ["quality", "Quality"],
+    ["balanced", "Balanced"],
+    ["quality", "Quality (recommended)"],
   ],
   garmentPhotoType: [
     ["auto", "Automatic"], ["flat-lay", "Flat-lay / mannequin"],
@@ -90,7 +90,7 @@ export default function CreatorVirtualTryOn({ initialGarment = null, initialGarm
   const [submittedGarment, setSubmittedGarment] = useState(null);
   const [submittedGarmentUrl, setSubmittedGarmentUrl] = useState(null);
   const [category, setCategory] = useState("auto");
-  const [mode, setMode] = useState("balanced");
+  const [mode, setMode] = useState("quality");
   const [garmentPhotoType, setGarmentPhotoType] = useState("auto");
   const [generating, setGenerating] = useState(false);
   const [job, setJob] = useState(null);
@@ -246,7 +246,7 @@ export default function CreatorVirtualTryOn({ initialGarment = null, initialGarm
     setOriginal(null); setJob(null); setPerson(null); setGarment(campaign ? initialGarment : null);
     setGarmentModel(campaign ? initialGarmentModel : null);
     setSubmittedGarment(null);
-    setCategory("auto"); setMode("balanced"); setGarmentPhotoType("auto");
+    setCategory("auto"); setMode("quality"); setGarmentPhotoType("auto");
     setError(""); setProgressError("");
     requestKey.current = null;
     if (personInput.current) personInput.current.value = "";
@@ -325,8 +325,8 @@ export default function CreatorVirtualTryOn({ initialGarment = null, initialGarm
           <form onSubmit={submit} className="rounded-md border border-line bg-surface p-4">
             <h2 className="font-serif text-xl">Create your try-on</h2>
             <div className="mt-6 grid gap-4 sm:grid-cols-2">
-              <UploadField id="tryon-person" label="Person photo" help="Use a clear, front-facing photo." file={person} preview={personUrl} disabled={busy} inputRef={personInput} onChange={(f) => updateFile("person", f)} />
-              <UploadField id="tryon-garment" label="Garment photo" help="Use a clear, unobstructed clothing image." file={garment} preview={garmentUrl} disabled={busy} inputRef={garmentInput} onChange={(f) => updateFile("garment", f)} />
+              <UploadField id="tryon-person" label="Person photo" help="Use a clear, well-lit front view with the relevant body area visible and arms away from clothing." file={person} preview={personUrl} disabled={busy} inputRef={personInput} onChange={(f) => updateFile("person", f)} />
+              <UploadField id="tryon-garment" label="Garment photo" help="Use one clear, unobstructed garment, photographed from the front." file={garment} preview={garmentUrl} disabled={busy} inputRef={garmentInput} onChange={(f) => updateFile("garment", f)} />
             </div>
             <div className="mt-6 grid gap-4 sm:grid-cols-2">
               <div><label className="block text-xs font-bold uppercase tracking-wider" htmlFor="tryon-category">Garment category</label>

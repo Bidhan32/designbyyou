@@ -7,12 +7,30 @@ const queuePath = require.resolve("../services/ai/falImageQueue");
 const calls = [];
 require.cache[queuePath] = {
   id: queuePath, filename: queuePath, loaded: true,
-  exports: { submitImage: async (model, payload) => { calls.push({ model, payload }); return "test-request"; }, getImageStatus: async () => ({}) },
+  exports: { submitImage: async (model, payload, options) => { calls.push({ model, payload, options }); return "test-request"; }, getImageStatus: async () => ({}) },
 };
 const multi = require("../services/FashnMultiViewService");
 const costume = require("../services/FashnCostumeExtractorService");
 const tryOn = require("../services/FashnCreatorTryOnService");
 const sharp = require("sharp");
+
+test("try-on sends repeatable high-fidelity settings with private inputs", async () => {
+  calls.length = 0;
+  await tryOn.startPrediction({personDataUri:"person",garmentDataUri:"garment",category:"tops",mode:"quality",garmentPhotoType:"flat-lay"});
+  assert.equal(calls.length, 1);
+  const { model, payload, options } = calls[0];
+  assert.equal(model, "fal-ai/fashn/tryon/v1.6");
+  assert.equal(payload.model_image, "person");
+  assert.equal(payload.garment_image, "garment");
+  assert.equal(payload.mode, "quality");
+  assert.equal(payload.category, "tops");
+  assert.equal(payload.garment_photo_type, "flat-lay");
+  assert.equal(payload.seed, 42);
+  assert.equal(payload.output_format, "png");
+  assert.equal(payload.num_samples, 1);
+  assert.equal(payload.enable_safety_checker, true);
+  assert.equal(options.privateInputs, true);
+});
 
 test("multi-view requests support trousers and preserve the original print", async () => {
   calls.length = 0;

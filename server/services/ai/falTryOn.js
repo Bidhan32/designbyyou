@@ -11,8 +11,10 @@ function startPrediction({ personImage, garmentImage, category, mode, garmentPho
     category,
     mode,
     garment_photo_type: garmentPhotoType,
+    // A fixed seed makes identical requests reproducible; it does not guarantee fidelity.
+    seed: 42,
     num_samples: 1,
-    output_format: "jpeg",
+    output_format: "png",
     sync_mode: true,
     enable_safety_checker: true,
   }, { privateInputs: true });

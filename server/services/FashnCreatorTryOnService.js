@@ -10,7 +10,7 @@ const cloudinary = require("cloudinary").v2;
 
 const falTryOn = require("./ai/falTryOn");
 const BASE = "https://api.fashn.ai/v1";
-const MAX_SOURCE = 12 * 1024 * 1024;
+const MAX_SOURCE = 20 * 1024 * 1024;
 const MAX_OUTPUT = 16 * 1024 * 1024;
 const FORMATS = new Set(["jpeg", "png", "webp"]);
 const MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -86,7 +86,7 @@ async function fetchJson(path, options = {}, maxBytes = 30 * 1024 * 1024) {
 
 async function prepareImage(file, kind, weekly = false) {
   if (!file || !Buffer.isBuffer(file.buffer) || file.buffer.length < 32 || file.buffer.length > MAX_SOURCE || !MIME.has(file.mimetype)) {
-    throw new TryOnServiceError(`Upload a valid JPG, PNG or WebP ${kind} image (12 MB maximum).`, 400, "INVALID_IMAGE");
+    throw new TryOnServiceError(`Upload a valid JPG, PNG or WebP ${kind} image (20 MB maximum).`, 400, "INVALID_IMAGE");
   }
   try {
     const image = sharp(file.buffer, { limitInputPixels: 32_000_000, failOn: "error" });
@@ -96,7 +96,7 @@ async function prepareImage(file, kind, weekly = false) {
     }
     const normalized = image.rotate().flatten({ background: "#ffffff" })
       .resize({ width: 1280, height: 1600, fit: "inside", withoutEnlargement: true });
-    let processed = await normalized.clone().jpeg({ quality: 90, mozjpeg: !weekly }).toBuffer();
+    let processed = await normalized.clone().jpeg({ quality: 95, chromaSubsampling: "4:4:4", mozjpeg: !weekly }).toBuffer();
     if (processed.length > 5 * 1024 * 1024) {
       processed = await normalized.clone().jpeg({ quality: 83, mozjpeg: true }).toBuffer();
     }
@@ -159,7 +159,7 @@ function decodeOutput(output) {
 async function savePrivateResult(outputDataUri, creatorId, jobId, weekly = false) {
   const buffer = decodeOutput(outputDataUri);
   const jpeg = await sharp(buffer, { limitInputPixels: 32_000_000 })
-    .rotate().jpeg({ quality: 90, mozjpeg: !weekly }).toBuffer();
+    .rotate().jpeg({ quality: 95, chromaSubsampling: "4:4:4", mozjpeg: !weekly }).toBuffer();
   return new Promise((resolve, reject) => {
     const uploader = cloudinary.uploader.upload_stream({
       // The callback settles our promise. Disable the SDK's second rejection path.

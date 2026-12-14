@@ -20,6 +20,7 @@ import { getGarment3DConfig } from "../templates/GarmentTemplateRegistry";
 import { createGarment3DClickGuard } from "./Garment3DClickGuard";
 import { createGarmentArtworkClipboard, getGarmentMirrorPartner } from "./GarmentArtworkTransfer";
 import { summarizeGarmentArtwork } from "./GarmentArtworkCleanup";
+import { getPatternLayers, withPatternLayers } from "./GarmentPatternLayers";
 import GarmentTextControls, { GarmentTextStyleFields } from "./GarmentTextControls";
 import GarmentPatternControls from "./GarmentPatternControls";
 import { DEFAULT_GARMENT_TEXT_STYLE, restyleGarmentTextLayer } from "./GarmentTextArtwork";
@@ -118,7 +119,7 @@ function findRegionUvPosition(meshes, u, v, modelRoot, backFacing) {
 
 function replaceArtworkLayer(stack, layerId, kind, updates) {
   if (kind === "pattern") {
-    return { ...stack, pattern: stack.pattern?.id === layerId ? { ...stack.pattern, ...updates } : stack.pattern };
+    return withPatternLayers(stack, getPatternLayers(stack).map(item => item.id === layerId ? { ...item, ...updates } : item));
   }
   if (kind === "logo") {
     return { ...stack, logos: stack.logos.map(item => item.id === layerId ? { ...item, ...updates } : item) };
@@ -129,7 +130,7 @@ function replaceArtworkLayer(stack, layerId, kind, updates) {
   return stack;
 }
 
-function Model({ onSnapshot, exportModel = false, modelUrl, templateId, regions, colours, artwork, wireframe, selectedRegions,
+function Model({ fittedSize, onSnapshot, exportModel = false, modelUrl, templateId, regions, colours, artwork, wireframe, selectedRegions,
   onRegionClick, onRegionPointerDown, placementMode, placementRegionId, onPlacementStart, onPlacementMove,
   onPlacementEnd, onPlacementCancel, onError,
   onModelAudit = null, highlightSelection = false, transformMode = false, transformEntry = null, onTransformStart = null,
@@ -199,7 +200,7 @@ function Model({ onSnapshot, exportModel = false, modelUrl, templateId, regions,
     const center = bounds.getCenter(new THREE.Vector3());
     const scale = 2.65 / Math.max(size.x, size.y, size.z, 0.001);
     instance.position.sub(center);
-    return { instance, scale, meshesByRegion, materialsByRegion, ownedGeometries,
+    return { instance, size, scale, meshesByRegion, materialsByRegion, ownedGeometries,
       ownedMaterials, initialEmissive, activeTextures, appliedConfig };
   }, [scene, templateId]);
 
@@ -396,7 +397,7 @@ function Model({ onSnapshot, exportModel = false, modelUrl, templateId, regions,
   }, [placementMode, onPlacementCancel]);
 
   const gizmoSize = clamp(110 * (Number(transformEntry?.scale) || 0.45), 42, 205);
-  return <group ref={modelRootRef} scale={prepared.scale}>
+  return <group ref={modelRootRef} scale={fittedSize ? fittedSize.map((v,i)=>v/Math.max(.001,prepared.size.getComponent(i))) : prepared.scale}>
     <primitive object={prepared.instance} dispose={null}
       onClick={handleClick} onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove} onPointerUp={handlePointerUp}
@@ -464,6 +465,13 @@ class ViewerErrorBoundary extends Component {
  *  onArtworkChange(regionId, stack, label)
  *  onArtworkUpload(regionId, type, file)
  */
+export function WornEditorGarment({ garment, fittedSize }) {
+  const templateId = garment.model;
+  const regions = useMemo(() => getClothingTemplateColourRegions(templateId), [templateId]);
+  return <Model fittedSize={fittedSize} modelUrl={getGarment3DConfig(templateId).url}
+    templateId={templateId} regions={regions} colours={garment.colours} artwork={garment.artwork}/>;
+}
+
 export function GarmentFrontSnapshot({ modelUrl, templateId, colours, artwork, ready, failed, background, exportModel = false }) {
   const regions = useMemo(() => getClothingTemplateColourRegions(templateId), [templateId]);
   return (
@@ -689,7 +697,7 @@ export default function Garment3DViewer({
   const hasStack = Object.prototype.hasOwnProperty.call(artworkLayers || {}, selectedRegion);
   const stack = normalizeRegionArtworkStack(artworkLayers?.[selectedRegion], hasStack ? null : legacyEntry);
   const layers = [
-    ...(stack.pattern ? [{ ...stack.pattern, kind: "pattern", name: "Fabric Pattern" }] : []),
+    ...getPatternLayers(stack).map((item, index) => ({ ...item, kind: "pattern", name: `Fabric Pattern ${index + 1}` })),
     ...stack.logos.map((item, index) => ({ ...item, kind: "logo", name: `Logo / Image ${index + 1}` })),
     ...stack.texts.map((item, index) => ({ ...item, kind: "text", name: item.text ? `Text: ${item.text}` : `Text ${index + 1}` })),
   ];
@@ -873,7 +881,7 @@ export default function Garment3DViewer({
   const changeSetting = (key, value) => {
     if (!entry || !editable || cleanupBusy || placementSaving || placementRef.current || transformRef.current) return;
     const changed = { ...entry, [key]: value };
-    if (entry.kind === "pattern") updateArtwork({ ...stack, pattern: changed }, "Adjust fabric pattern");
+    if (entry.kind === "pattern") updateArtwork(replaceArtworkLayer(stack, entry.id, "pattern", changed), "Adjust fabric pattern");
     else if (entry.kind === "logo") updateArtwork({ ...stack, logos: stack.logos.map((item) => item.id === entry.id ? changed : item) }, "Adjust garment logo");
     else updateArtwork({ ...stack, texts: stack.texts.map((item) => item.id === entry.id ? changed : item) }, "Adjust garment text");
   };
@@ -882,11 +890,11 @@ export default function Garment3DViewer({
         entry?.kind !== "pattern") return false;
     const activeRegion = selectedRegion;
     const current = normalizeCurrentStack(activeRegion);
-    if (!current.pattern || current.pattern.id !== entry.id) return false;
+    if (!getPatternLayers(current).some(item => item.id === entry.id)) return false;
     setBusy(true);
     try {
       return await onArtworkChange(activeRegion,
-        { ...current, pattern: { ...current.pattern, ...settings } },
+        replaceArtworkLayer(current, entry.id, "pattern", settings),
         "Edit garment fabric pattern settings");
     } catch (error) { onError?.(error); return false; }
     finally { setBusy(false); }
@@ -894,10 +902,10 @@ export default function Garment3DViewer({
   const patternSyncTargets = selectedRegions.filter((id) => id !== selectedRegion);
   const syncSavedPattern = async () => {
     if (!editable || busy || placementSaving || placementMode || transformMode ||
-        !stack.pattern || !patternSyncTargets.length || !onArtworkTransfer || !garmentObjectId) return false;
+        entry?.kind !== "pattern" || !patternSyncTargets.length || !onArtworkTransfer || !garmentObjectId) return false;
     const clipboard = createGarmentArtworkClipboard({
       templateId, garmentObjectId, sourceRegionId: selectedRegion,
-      stack: normalizeCurrentStack(selectedRegion), layerId: stack.pattern.id,
+      stack: normalizeCurrentStack(selectedRegion), layerId: entry.id,
     });
     if (!clipboard) return false;
     setBusy(true);
@@ -944,7 +952,7 @@ export default function Garment3DViewer({
   const removeSelectedLayer = () => {
     if (!entry || !editable || placementSaving || placementRef.current || transformRef.current) return;
     setPlacementMode(false);
-    if (entry.kind === "pattern") updateArtwork({ ...stack, pattern: null }, "Remove garment pattern");
+    if (entry.kind === "pattern") updateArtwork(withPatternLayers(stack, getPatternLayers(stack).filter(item => item.id !== entry.id)), "Remove garment pattern");
     else if (entry.kind === "logo") updateArtwork({ ...stack, logos: stack.logos.filter((item) => item.id !== entry.id) }, "Remove garment logo");
     else updateArtwork({ ...stack, texts: stack.texts.filter((item) => item.id !== entry.id) }, "Remove garment text");
     setSelectedLayerId("");

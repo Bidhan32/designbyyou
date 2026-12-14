@@ -58,7 +58,7 @@ exports.start = async (req, res) => {
     return error(res, 400, "ACTION_REQUIRED", "Select Generate try-on to submit your images.");
   }
   const category = body.category || "auto";
-  const mode = body.mode || "balanced";
+  const mode = body.mode || "quality";
   const garmentPhotoType = body.garment_photo_type || "auto";
   if (!CATEGORIES.has(category) || !MODES.has(mode) || !PHOTO_TYPES.has(garmentPhotoType)) {
     return error(res, 400, "INVALID_SETTINGS", "Unsupported category, mode, or garment photo type.");

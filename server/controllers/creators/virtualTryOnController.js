@@ -87,7 +87,7 @@ FASHN Configuration
 const { FAL_MODEL, startPrediction, getPredictionStatus } = require("../../services/ai/falTryOn");
 
 /*
-Balanced is FASHN v1.6's normal middle-ground mode.
+Use quality mode by default; deployments may choose a different mode.
 
 Optional backend environment override:
 
@@ -98,13 +98,13 @@ FASHN_TRYON_MODE=quality
 
 const ALLOWED_FASHN_MODES = new Set(["performance", "balanced", "quality"]);
 
-const configuredMode = String(process.env.FASHN_TRYON_MODE || "balanced")
+const configuredMode = String(process.env.FASHN_TRYON_MODE || "quality")
   .trim()
   .toLowerCase();
 
 const FASHN_TRYON_MODE = ALLOWED_FASHN_MODES.has(configuredMode)
   ? configuredMode
-  : "balanced";
+  : "quality";
 
 
 
@@ -165,7 +165,7 @@ const PERSON_IMAGE_MAX_WIDTH = 1280;
 
 const PERSON_IMAGE_MAX_HEIGHT = 1600;
 
-const PERSON_IMAGE_JPEG_QUALITY = 82;
+const PERSON_IMAGE_JPEG_QUALITY = 95;
 
 const PERSON_IMAGE_OUTPUT_MIME = "image/jpeg";
 

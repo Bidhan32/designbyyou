@@ -1,0 +1,68 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const sharp = require('sharp');
+const identity = require('../services/registrationIdentity');
+const { isolatedServer } = require('./support/isolated-app.cjs');
+
+process.env.IDENTITY_DOCUMENT_KEY = crypto.randomBytes(32).toString('hex');
+process.env.OTP_SECRET = crypto.randomBytes(32).toString('hex');
+process.env.JWT_SECRET = crypto.randomBytes(32).toString('hex');
+const base = { full_name:'Test User', email:'test@example.invalid', password:'password123', confirm_password:'password123', date_of_birth:'1990-02-28', city:'Kathmandu', country:'Nepal', phone:'+9779812345678', portfolio_url:'https://example.com/portfolio' };
+function res() { return { statusCode:200, status(c) { this.statusCode=c; return this; }, json(v) { this.body=v; return this; }, sendStatus(c) { this.statusCode=c; return this; }, set(v) { this.headers=v; return this; }, type(v) { this.mime=v; return this; }, send(v) { this.body=v; return this; } }; }
+
+test('registration validates both account types and designer portfolio', () => {
+  assert.equal(identity.validateDetails(base,'creator'), null);
+  assert.equal(identity.validateDetails(base,'designer'), null);
+  assert.match(identity.validateDetails({...base,date_of_birth:'2023-02-30'},'creator'), /date of birth/);
+  assert.match(identity.validateDetails({...base,phone:'123'},'creator'), /country code/);
+  assert.match(identity.validateDetails({...base,portfolio_url:''},'designer'), /portfolio/);
+  assert.match(identity.validateDetails({...base,portfolio_url:'javascript:alert(1)'},'designer'), /portfolio/);
+});
+
+test('documents are validated, encrypted and authenticated', async () => {
+  const bytes = await sharp({create:{width:2,height:2,channels:3,background:'#ffffff'}}).png().toBuffer();
+  const doc = await identity.validateDocument({buffer:bytes});
+  const sealed = identity.encrypt(doc);
+  assert.notDeepEqual(sealed, bytes);
+  assert.deepEqual(identity.decrypt(sealed), doc);
+  const changed = Buffer.from(sealed); changed[changed.length - 1] ^= 1;
+  assert.throws(() => identity.decrypt(changed));
+  await assert.rejects(identity.validateDocument({buffer:Buffer.from('not an image')}), /JPG/);
+  await assert.rejects(identity.validateDocument(), /Upload an ID/);
+  const key = process.env.IDENTITY_DOCUMENT_KEY; delete process.env.IDENTITY_DOCUMENT_KEY;
+  assert.throws(() => identity.encrypt(doc), { code:'IDENTITY_NOT_CONFIGURED' });
+  process.env.IDENTITY_DOCUMENT_KEY = key;
+});
+
+test('registration saves encrypted ID for creators and designers in the registration transaction', async () => {
+  const image = await sharp({create:{width:2,height:2,channels:3,background:'#ffffff'}}).png().toBuffer();
+  for (const role of ['creator','designer']) {
+    const calls = [], id = crypto.randomUUID();
+    const client = { async query(sql, values) { calls.push({sql,values}); if (sql.includes('INSERT INTO users')) return {rows:[{id, role}]}; return {rows:[]}; }, release() {} };
+    const db = { async query() { return {rows:[]}; }, async connect() { return client; } };
+    const loaded = isolatedServer({db, stripe:{}, overrides:{'utils/sendMail.js':async () => {}}});
+    const response = res();
+    await loaded.load('controllers/authController.js').register({body:{...base,role},files:{identityDocument:[{buffer:image}],...(role === 'designer' ? {certificate:[{buffer:image}]} : {})}}, response);
+    assert.equal(response.statusCode,201);
+    const saved = calls.find(c => c.sql.includes('INSERT INTO public.registration_identity_reviews'));
+    assert.ok(saved); assert.deepEqual(identity.decrypt(saved.values[5]).bytes,image);
+    assert.equal(Boolean(saved.values[6]),role === 'designer');
+    assert.ok(calls.some(c => c.sql === 'COMMIT'));
+    assert.ok(calls.some(c => c.sql.includes(role === 'creator' ? 'INSERT INTO creator_profiles' : 'INSERT INTO designer_profiles')));
+  }
+});
+
+test('admin review only changes pending records and delivers decrypted files as attachments', async () => {
+  const id = crypto.randomUUID(), admin = crypto.randomUUID();
+  const original = Buffer.from('%PDF-example');
+  const sealed = identity.encrypt({mime:'application/pdf',bytes:original});
+  const calls=[];
+  const db={async query(sql, values) { calls.push({sql,values}); if (sql.startsWith('SELECT id_document')) return {rows:[{document:sealed}]}; return {rowCount:1,rows:[{status:'verified'}]}; }};
+  const controller=isolatedServer({db,stripe:{}}).load('controllers/registrationIdentityController.js');
+  let response=res(); await controller.document({params:{id,kind:'identity'}},response);
+  assert.deepEqual(response.body,original); assert.equal(response.mime,'application/pdf'); assert.match(response.headers['Content-Disposition'],/attachment/);
+  response=res(); await controller.review({params:{id},body:{status:'verified'},user:{id:admin}},response);
+  assert.equal(response.body.data.status,'verified'); assert.match(calls[1].sql,/status='pending'/); assert.equal(calls[1].values[2],admin);
+  response=res(); await controller.review({params:{id},body:{status:'approved'},user:{id:admin}},response); assert.equal(response.statusCode,400);
+});

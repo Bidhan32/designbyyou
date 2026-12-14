@@ -27,6 +27,8 @@ const Register = () => {
   const [initialStyle] = useState(() =>
     (new URLSearchParams(window.location.search).get("style") || "").slice(0, 120)
   );
+  const [referralCode, setReferralCode] = useState(() =>
+    (new URLSearchParams(window.location.search).get("ref") || "").slice(0, 128));
   const previewUrlRef = useRef(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -37,6 +39,10 @@ const Register = () => {
     email: "",
     password: "",
     confirm_password: "",
+    date_of_birth: "",
+    phone: "",
+    identityDocument: null,
+    certificate: null,
     role: "creator",
     /* Creator fields */
     company_name: "",
@@ -204,6 +210,15 @@ const Register = () => {
       setError("Passwords do not match.");
       return;
     }
+    if (!formData.date_of_birth || formData.date_of_birth > new Date().toISOString().slice(0, 10)) { setError("Enter a valid date of birth."); return; }
+    if (!formData.city.trim() || !formData.country.trim()) { setError("Enter your city and country."); return; }
+    if (!/^\+[1-9][0-9]{7,14}$/.test(formData.phone.trim())) { setError("Enter your phone number with its country code, for example +9779812345678."); return; }
+    if (!formData.identityDocument) { setError("Upload an ID document."); return; }
+    if (role === "designer") {
+      try { const url = new URL(formData.portfolio_url.trim()); if (!["http:", "https:"].includes(url.protocol)) throw new Error(); }
+      catch { setError("Enter a valid portfolio link beginning with http:// or https://."); return; }
+    }
+    if ([formData.identityDocument, formData.certificate].some(file => file && (file.size > 5 * 1024 * 1024 || !["image/jpeg", "image/png", "application/pdf"].includes(file.type)))) { setError("Choose JPG, PNG or PDF documents up to 5 MB."); return; }
     setLoading(true);
     try {
       /*-------------------------------------------------
@@ -221,6 +236,13 @@ const Register = () => {
       payload.append("password", formData.password);
       payload.append("confirm_password", formData.confirm_password);
       payload.append("role", role);
+      if (role === "creator" && referralCode) payload.append("referral_code", referralCode);
+      payload.append("date_of_birth", formData.date_of_birth);
+      payload.append("phone", formData.phone.trim());
+      payload.append("city", formData.city.trim());
+      payload.append("country", formData.country.trim());
+      payload.append("identityDocument", formData.identityDocument);
+      if (role === "designer" && formData.certificate) payload.append("certificate", formData.certificate);
       if (formData.profileImage) {
         payload.append("profileImage", formData.profileImage);
       }
@@ -241,8 +263,6 @@ const Register = () => {
         payload.append("portfolio_url", formData.portfolio_url.trim());
         payload.append("bio", formData.bio.trim());
         payload.append("address_line", formData.address_line.trim());
-        payload.append("city", formData.city.trim());
-        payload.append("country", formData.country.trim());
       }
       const { data } = await API.post("/auth/register", payload);
       /*-------------------------------------------------
@@ -336,11 +356,21 @@ const Register = () => {
           <span>{role === "creator" ? "Make designs and work with designers." : "Share a portfolio and accept bookings."}</span>
         </label>)}</div>
       </fieldset>
-      {formData.role === "designer" && <p className="auth-help">Verify your email after signing up. Your designer account also needs approval before you can accept paid work.</p>}
+      {formData.role === "designer" && <p className="auth-help">Verify your email after signing up. An admin must approve your designer account before you can sign in.</p>}
+      {referralCode && formData.role === "creator" && <p className="auth-help">You were invited by a creator. After email verification and ID approval, you can receive 5 reward points. <button type="button" className="underline" onClick={() => setReferralCode("")}>Remove referral</button></p>}
       <AuthField id="register-name" label="Full name" name="full_name" value={formData.full_name} onChange={handleChange} autoComplete="name" maxLength={150} required disabled={loading} />
       <AuthField id="register-email" label="Email address" name="email" type="email" value={formData.email} onChange={handleChange} autoComplete="email" inputMode="email" placeholder="you@example.com" required disabled={loading} />
       <AuthField id="register-password" label="Password" name="password" type="password" value={formData.password} onChange={handleChange} autoComplete="new-password" hint="Use at least 8 characters. Longer passwords with uncommon words are easier to remember." required disabled={loading} />
       <AuthField id="register-confirm" label="Confirm password" name="confirm_password" type="password" value={formData.confirm_password} onChange={handleChange} autoComplete="new-password" required disabled={loading} />
+      <AuthField id="register-birth" label="Date of birth" name="date_of_birth" type="date" value={formData.date_of_birth} onChange={handleChange} required disabled={loading} />
+      <AuthField id="register-phone" label="Phone number" name="phone" type="tel" value={formData.phone} onChange={handleChange} autoComplete="tel" placeholder="+9779812345678" required disabled={loading} />
+      <AuthField id="register-city" label="City" name="city" value={formData.city} onChange={handleChange} autoComplete="address-level2" required disabled={loading} />
+      <AuthField id="register-country" label="Country" name="country" value={formData.country} onChange={handleChange} autoComplete="country-name" required disabled={loading} />
+      <AuthField id="register-id" label="Identity document" type="file" name="identityDocument" accept="image/jpeg,image/png,application/pdf" onChange={event => updateField("identityDocument", event.target.files?.[0] || null)} required disabled={loading} hint="JPG, PNG or PDF, up to 5 MB. Reviewed privately by the admin." />
+      {formData.role === "designer" && <>
+        <AuthField id="register-portfolio" label="Portfolio link" name="portfolio_url" type="url" value={formData.portfolio_url} onChange={handleChange} autoComplete="url" placeholder="https://" required disabled={loading} />
+        <AuthField id="register-certificate" label="Certificate of completion (optional)" type="file" name="certificate" accept="image/jpeg,image/png,application/pdf" onChange={event => updateField("certificate", event.target.files?.[0] || null)} disabled={loading} hint="JPG, PNG or PDF, up to 5 MB." />
+      </>}
       <details className="auth-details" open={Boolean(initialStyle)}><summary>Profile details (optional)</summary><div className="auth-stack">
         <p className="auth-help">You can add these now or complete your profile later.</p>
         <AuthField id="register-photo" label="Profile photo" type="file" name="profileImage" accept=".jpg,.jpeg,.png,image/jpeg,image/png" onChange={handleProfileImage} disabled={loading} hint="JPG or PNG, up to 5 MB." />
@@ -349,10 +379,7 @@ const Register = () => {
           <AuthField id="register-company" label="Company or brand" name="company_name" value={formData.company_name} onChange={handleChange} autoComplete="organization" disabled={loading} />
           <AuthField id="register-category" label="Design interests" name="preferred_category" value={formData.preferred_category} onChange={handleChange} placeholder="For example, streetwear" disabled={loading} />
         </> : <>
-          <AuthField id="register-portfolio" label="Portfolio link" name="portfolio_url" type="url" value={formData.portfolio_url} onChange={handleChange} autoComplete="url" placeholder="https://" disabled={loading} />
           <AuthField id="register-address" label="Street address" name="address_line" value={formData.address_line} onChange={handleChange} autoComplete="street-address" disabled={loading} />
-          <AuthField id="register-city" label="City" name="city" value={formData.city} onChange={handleChange} autoComplete="address-level2" disabled={loading} />
-          <AuthField id="register-country" label="Country" name="country" value={formData.country} onChange={handleChange} autoComplete="country-name" disabled={loading} />
           <div className="auth-field"><label htmlFor="register-bio">About your work</label><textarea id="register-bio" name="bio" rows={3} className="auth-control" value={formData.bio} onChange={handleChange} disabled={loading} /></div>
         </>}
       </div></details>

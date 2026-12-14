@@ -153,6 +153,7 @@ async function signToken(id, role, tokenVersion, factor) {
 exports.register = async (req, res) => {
   let client = null;
   let transactionStarted = false;
+  let committed = false;
   try {
     const body = req.body || {};
     const role = normalizeRole(body.role);
@@ -208,6 +209,16 @@ exports.register = async (req, res) => {
         status: "error",
         message: "Passwords do not match.",
       });
+    }
+    const identity = require("../services/registrationIdentity");
+    const detailsError = identity.validateDetails(body, role);
+    if (detailsError) return res.status(400).json({ status: "error", message: detailsError });
+    let encryptedId, encryptedCertificate;
+    try {
+      encryptedId = identity.encrypt(await identity.validateDocument(req.files?.identityDocument?.[0]));
+      encryptedCertificate = role === "designer" ? identity.encrypt(await identity.validateDocument(req.files?.certificate?.[0], false)) : null;
+    } catch (err) {
+      return res.status(err.code === "IDENTITY_NOT_CONFIGURED" ? 503 : 400).json({ status: "error", message: err.code === "IDENTITY_NOT_CONFIGURED" ? "Identity review is temporarily unavailable." : err.message });
     }
     /*-------------------------------------------------
     Existing Account Check
@@ -318,11 +329,17 @@ exports.register = async (req, res) => {
         verificationOtpHash,
         verificationOtpExpires,
         approvalStatus,
-        req.file ? req.file.path : null,
+        req.files?.profileImage?.[0]?.path || req.file?.path || null,
       ],
     );
     const createdUser = newUser.rows[0];
     const userId = createdUser.id;
+    await client.query(`INSERT INTO public.registration_identity_reviews
+      (user_id, date_of_birth, city, country, phone, id_document, certificate)
+      VALUES ($1,$2,$3,$4,$5,$6,$7)`, [userId, body.date_of_birth, String(body.city).trim(), String(body.country).trim(), String(body.phone).trim(), encryptedId, encryptedCertificate]);
+    if (role === "creator" && body.referral_code) {
+      await require("../services/creatorReferrals").attachReferral(client, userId, body.referral_code);
+    }
     /*=================================================
     DESIGNER PROFILE
     =================================================*/
@@ -415,6 +432,7 @@ exports.register = async (req, res) => {
     Commit Registration
     -------------------------------------------------*/
     await client.query("COMMIT");
+    committed = true;
     transactionStarted = false;
     /**
      * Release PostgreSQL connection before waiting for
@@ -452,6 +470,7 @@ exports.register = async (req, res) => {
         console.error("Registration rollback failed:", rollbackError);
       }
     }
+    if (error?.status === 400) return res.status(400).json({status:"error",message:error.message});
     if (error?.code === "23505") {
       return res.status(409).json({
         status: "error",
@@ -467,6 +486,11 @@ exports.register = async (req, res) => {
     });
   } finally {
     client?.release?.();
+    const uploadedProfile = req.files?.profileImage?.[0];
+    if (!committed && uploadedProfile?.filename) {
+      try { await require("cloudinary").v2.uploader.destroy(uploadedProfile.filename, { resource_type: "image", invalidate: true }); }
+      catch (cleanupError) { console.error("Registration profile cleanup failed:", cleanupError?.http_code || cleanupError?.name); }
+    }
   }
 };
 /*=========================================================
@@ -556,10 +580,16 @@ exports.verifyEmail = async (req, res) => {
         message: "Invalid or expired verification code.",
       });
     }
+    const verifiedUser = result.rows[0];
+    if (normalizeRole(verifiedUser.role) === "creator") {
+      try { await require("../services/creatorReferrals").processOne(verifiedUser.id); }
+      catch (err) { console.error("Referral reward will be retried:", err.code || err.name); }
+    }
+    const designerWaiting = normalizeRole(verifiedUser.role) === "designer" && normalizeRole(verifiedUser.approval_status) !== "approved";
     return res.status(200).json({
       status: "success",
-      message: "Email verified successfully. You can now sign in.",
-      ...(loginChallenge && ["creator", "designer"].includes(normalizeRole(result.rows[0].role))
+      message: designerWaiting ? "Email verified. Your designer account must be approved by an admin before you can sign in." : "Email verified successfully. You can now sign in.",
+      ...(loginChallenge && !designerWaiting && ["creator", "designer"].includes(normalizeRole(result.rows[0].role))
         ? { token: await signToken(result.rows[0].id, normalizeRole(result.rows[0].role), Number(result.rows[0].token_version)) }
         : {}),
     });
@@ -710,8 +740,7 @@ exports.login = async (req, res) => {
      * Account Policy
      *
      * DESIGNER:
-     * - May sign in while pending administrator approval.
-     * - Approval-required actions use requireApprovedAccount.
+     * - Requires administrator approval before sign-in.
      *
      * CREATOR:
      * - Does not require administrator approval.
@@ -726,6 +755,10 @@ exports.login = async (req, res) => {
         login_challenge: jwt.sign({ purpose: "email_verification_login", id: preUser.id, email,
           version: Number(preUser.token_version ?? 0) }, getJwtSecret(), { algorithm: "HS256", expiresIn: "10m" }),
       });
+    }
+    if (role === "designer" && normalizeRole(preUser.approval_status) !== "approved") {
+      const rejected = normalizeRole(preUser.approval_status) === "rejected";
+      return res.status(403).json({ status: "error", code: rejected ? "ACCOUNT_REJECTED" : "ACCOUNT_PENDING_APPROVAL", message: rejected ? "Your designer application was not approved. Please contact support." : "Your designer account is awaiting admin approval." });
     }
     let factor;
     const adminMfa = require("../services/adminMfa");

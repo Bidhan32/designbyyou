@@ -286,6 +286,7 @@ function safeMultiViewUpload(req, res, next) {
 
 router.use(requireHandler("protect", protect));
 router.use(requireHandler("authorize('creator')", authorize("creator")));
+router.get("/referrals", require("../middlewares/authMiddleware").requireVerifiedEmail, require("../controllers/creators/creatorReferralController").get);
 router.post("/generation-image-preview", require("express-rate-limit").rateLimit({windowMs:60000,limit:30,keyGenerator:req=>String(req.user.id)}),
   generationUpload({files:1,fields:0,parts:2},"single","image"),
   (req,res)=>req.file ? res.set("Cache-Control","private, no-store").type("webp").send(req.file.buffer) : res.status(400).json({message:"Choose an image."}));

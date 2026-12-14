@@ -107,10 +107,34 @@ async function check(name, run) { await run(); console.log(`PASS ${name}`); chec
     await mount(pages.Register); await input("register-name", "Test User"); await input("register-email", "test@example.com");
     await input("register-password", "é".repeat(37)); await input("register-confirm", "é".repeat(37)); await submit(); assert.equal(calls.length, 0);
     await input("register-password", "Password-123"); await input("register-confirm", "Password-123");
-    await click(container.querySelector('input[value="designer"]')); assert.ok(container.textContent.includes("needs approval"));
+    await click(container.querySelector('input[value="designer"]')); assert.ok(container.textContent.includes("approve your designer account before you can sign in"));
+    await input("register-birth", "1990-01-01"); await input("register-phone", "+9779812345678");
+    await input("register-city", "Kathmandu"); await input("register-country", "Nepal");
+    await input("register-portfolio", "https://example.com/portfolio");
+    const identity = document.getElementById("register-id");
+    Object.defineProperty(identity, "files", { configurable: true, value: [new dom.window.File(["fixture"], "id.png", { type: "image/png" })] });
+    await act(() => identity.dispatchEvent(new Event("change", { bubbles: true })));
     globalThis.__authUI.respond = async () => { throw denied(409, "EMAIL_ALREADY_EXISTS", "Already registered"); };
     await submit(); assert.equal(calls[0][1].get("role"), "designer");
     await click(button("Verify email")); assert.equal(location.pathname, "/verify-otp"); assert.equal(location.state.email, "test@example.com");
+  });
+  await check("Creator referral is submitted with creator signup", async () => {
+    const referral = "A".repeat(32);
+    window.history.replaceState({}, "", `/?ref=${referral}`);
+    try {
+      await mount(pages.Register);
+      assert.ok(container.textContent.includes("you can receive 5 reward points"));
+      await input("register-name", "New Creator"); await input("register-email", "creator@example.com");
+      await input("register-password", "Password-123"); await input("register-confirm", "Password-123");
+      await input("register-birth", "1990-01-01"); await input("register-phone", "+9779812345678");
+      await input("register-city", "Kathmandu"); await input("register-country", "Nepal");
+      const identity = document.getElementById("register-id");
+      Object.defineProperty(identity, "files", { configurable: true, value: [new dom.window.File(["fixture"], "id.png", { type: "image/png" })] });
+      await act(() => identity.dispatchEvent(new Event("change", { bubbles: true })));
+      await submit();
+      assert.equal(calls[0][1].get("role"), "creator");
+      assert.equal(calls[0][1].get("referral_code"), referral);
+    } finally { window.history.replaceState({}, "", "/"); }
   });
   await check("Verification accepts a full code, rejects wrong codes, and keeps success visible", async () => {
     await mount(pages.VerifyOTP, { email: "test@example.com" }); await input("verify-code", "123456");

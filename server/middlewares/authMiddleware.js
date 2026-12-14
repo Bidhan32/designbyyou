@@ -41,10 +41,7 @@ Creator:
 
 Designer:
 
-- may sign in while pending
-- sensitive Designer actions may use:
-  requireApprovedAccount
-- approved status is required only where explicitly needed
+- must be approved before signing in or using protected routes
 
 =========================================================
 GLOBAL SUSPENSION POLICY
@@ -412,19 +409,8 @@ exports.protect = async (req, res, next) => {
 
     Suspension is now enforced centrally.
 
-    IMPORTANT:
-
-    We deliberately DO NOT globally reject:
-
-    pending
-    rejected
-
-    here.
-
-    Those statuses remain controlled by the relevant
-    feature-level approval policy.
-
-    Only "suspended" is a universal protected-route block.
+    Pending and rejected designer accounts are also denied
+    protected access until an administrator approves them.
     =====================================================*/
 
   const approvalStatus = normalizeValue(user.approval_status);
@@ -436,6 +422,10 @@ exports.protect = async (req, res, next) => {
       "ACCOUNT_SUSPENDED",
       "Your account is suspended and cannot access this service.",
     );
+  }
+
+  if (normalizeValue(user.role) === "designer" && approvalStatus !== "approved") {
+    return sendAuthError(res, 403, approvalStatus === "rejected" ? "ACCOUNT_REJECTED" : "ACCOUNT_PENDING_APPROVAL", approvalStatus === "rejected" ? "Your designer application was not approved. Please contact support." : "Your designer account is awaiting admin approval.");
   }
 
   /*=====================================================

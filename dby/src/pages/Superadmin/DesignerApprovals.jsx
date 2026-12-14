@@ -12,6 +12,50 @@ function portfolioLink(value) {
   }
 }
 
+function IdentityReviews() {
+  const [rows, setRows] = useState(null);
+  const [message, setMessage] = useState("");
+  const [loadError, setLoadError] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    API.get("/superadmin/identity-reviews", { signal: controller.signal }).then(({data}) => {
+      if (!controller.signal.aborted) setRows(data.data);
+    }).catch(() => { if (!controller.signal.aborted) { setLoadError(true); setMessage("Could not load identity reviews. Verify your admin session and refresh."); } });
+    return () => controller.abort();
+  }, [revision]);
+  async function documentFor(person, kind) {
+    setBusy(true); setMessage("");
+    try {
+      const {data} = await API.get(`/superadmin/identity-reviews/${person.id}/documents/${kind}`, {responseType:"blob"});
+      const url = URL.createObjectURL(data), link = document.createElement("a");
+      const extension = { "image/jpeg": ".jpg", "image/png": ".png", "application/pdf": ".pdf" }[data.type] || "";
+      link.href = url; link.download = (kind === "identity" ? "identity-document" : "certificate") + extension;
+      document.body.appendChild(link); link.click(); link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) { setMessage(err.response?.status === 401 || err.response?.status === 403 ? "Verify your admin session, then open the document again." : "Could not open the document."); }
+    finally { setBusy(false); }
+  }
+  async function review(person, status) {
+    setBusy(true); setMessage("");
+    try { await API.patch(`/superadmin/identity-reviews/${person.id}`, {status}); setRows(current => current.filter(row => row.id !== person.id)); setMessage(`${person.full_name}: identity ${status}.`); }
+    catch (err) { setMessage(err.response?.data?.message || "Could not save the identity review."); }
+    finally { setBusy(false); }
+  }
+  return <section className="space-y-3 border-b border-line pb-6">
+    <div className="flex items-center justify-between"><h2 className="text-xl font-semibold">Identity reviews</h2><button className={button} onClick={() => {setRows(null); setLoadError(false); setMessage(""); setRevision(n => n + 1);}}>Refresh</button></div>
+    {message && <p role="status" className="text-sm">{message}</p>}
+    {loadError ? null : rows === null ? <p>Loading identity reviews.</p> : rows.length === 0 ? <p className="rounded-md border border-line p-4">No pending identity reviews.</p> : rows.map(person => <article key={person.id} className="space-y-2 rounded-md border border-line bg-surface p-4 text-sm">
+      <h3 className="font-semibold">{person.full_name} · {person.role}</h3>
+      <p>{person.email}</p><p>{person.city}, {person.country} · {person.phone}</p>
+      <p>Date of birth: {String(person.date_of_birth).slice(0,10)}</p>
+      <div className="flex flex-wrap gap-2"><button className={button} disabled={busy} onClick={() => documentFor(person,"identity")}>Download ID</button>{person.has_certificate && <button className={button} disabled={busy} onClick={() => documentFor(person,"certificate")}>Download certificate</button>}</div>
+      <div className="flex gap-2"><button className="h-9 rounded-md bg-action px-3 text-on-action disabled:opacity-50" disabled={busy} onClick={() => review(person,"verified")}>Mark verified</button><button className={button} disabled={busy} onClick={() => review(person,"rejected")}>Reject ID</button></div>
+    </article>)}
+  </section>;
+}
+
 export default function DesignerApprovals() {
   const [applications, setApplications] = useState(null);
   const [loadError, setLoadError] = useState("");
@@ -53,6 +97,7 @@ export default function DesignerApprovals() {
   }
 
   return <section className="mx-auto max-w-4xl space-y-3 text-ink">
+    <IdentityReviews />
     <h1 className="text-xl font-semibold">Designer approvals</h1>
     <p role="status" className="text-sm">{feedback}</p>
     {loadError ? <div role="alert">{loadError} <button className={button} onClick={refresh}>Retry</button></div>

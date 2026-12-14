@@ -51,7 +51,7 @@ export default function DesignerDirectory() {
 
   const [selectedSpecialty, setSelectedSpecialty] = useState("All");
 
-  const [maxBudget, setMaxBudget] = useState(200);
+  const [maxBudget, setMaxBudget] = useState("");
 
   const [sortBy, setSortBy] = useState("top_rated");
 
@@ -168,7 +168,7 @@ export default function DesignerDirectory() {
           designer.starting_rate || designer.base_rate || 0,
         );
 
-        const matchesPrice = startingRate ? startingRate <= maxBudget : maxBudget === 200;
+        const matchesPrice = maxBudget === "" || (startingRate > 0 && startingRate <= Number(maxBudget));
 
         return matchesSearch && matchesSpecialty && matchesPrice;
       })
@@ -439,19 +439,20 @@ export default function DesignerDirectory() {
                     font-mono text-action text-xs
                   "
                 >
-                  ${maxBudget} USD
+                  {maxBudget === "" ? "Any" : `$${maxBudget} USD`}
                 </span>
               </div>
 
               <input
-                type="range"
-                min="1"
-                max="200"
-                step="1"
+                type="number"
+                min="0"
+                step="0.01"
                 value={maxBudget}
-                onChange={(event) => setMaxBudget(Number(event.target.value))}
+                onChange={(event) => setMaxBudget(event.target.value)}
+                placeholder="Any amount"
+                aria-label="Maximum starting rate in USD"
                 className="
-                  w-full h-1 bg-subtle rounded-md appearance-none cursor-pointer accent-action
+                  w-full rounded-md border border-line bg-canvas p-2 text-sm text-ink
                 "
               />
             </div>
@@ -537,7 +538,7 @@ export default function DesignerDirectory() {
 
                 setSelectedSpecialty("All");
 
-                setMaxBudget(200);
+                setMaxBudget("");
               }}
               className="
                 mt-4 px-6 py-2.5 bg-subtle hover:bg-subtle text-action text-[11px] uppercase tracking-widest font-bold rounded-md border border-line transition-colors

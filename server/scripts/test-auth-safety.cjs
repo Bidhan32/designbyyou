@@ -56,8 +56,21 @@ test("DB outage is a service failure rather than invalid credentials", async () 
 test("current verification and designer approval gates use fresh database state", async () => {
   const s = setup({ ...current, role: "designer", is_email_verified: false, approval_status: "pending" });
   const result = await protect(s, token({ role: "designer", isEmailVerified: true, approvalStatus: "approved" }));
-  assert.equal(result.next, true);
-  for (const gate of [s.auth.requireApprovedAccount, s.auth.requireVerifiedEmail]) { const res = response(); gate(result.req, res, () => assert.fail("Stale claim bypass")); assert.equal(res.statusCode, 403); }
+  assert.equal(result.next, false);
+  assert.equal(result.res.body.code, "ACCOUNT_PENDING_APPROVAL");
+});
+test("verified pending designer cannot sign in or use an existing session", async () => {
+  const bcrypt = require("bcryptjs");
+  const row = { ...current, role:"designer", approval_status:"pending", password_hash:await bcrypt.hash("password123", 4) };
+  const s = setup(row); const res = response();
+  await s.controller.login({body:{email:"test@example.invalid",password:"password123"}},res);
+  assert.equal(res.statusCode,403); assert.equal(res.body.code,"ACCOUNT_PENDING_APPROVAL");
+  assert.equal((await protect(s, token())).res.body.code,"ACCOUNT_PENDING_APPROVAL");
+});
+test("email verification never issues a session to a designer awaiting approval", async () => {
+  const s = setup({...current,role:"designer",approval_status:"pending"}); const res = response();
+  await s.controller.verifyEmail({body:{email:"test@example.invalid",otp:"123456",login_challenge:challenge()}},res);
+  assert.equal(res.statusCode,200); assert.equal(res.body.token,undefined); assert.match(res.body.message,/admin/);
 });
 for (const password of ["short", "a".repeat(73), "\u00e9".repeat(37), "\u{1f510}".repeat(19)]) test(`registration/reset/change reject invalid password of ${Buffer.byteLength(password)} bytes before DB access`, async () => {
   const s = setup(); const body = { role: "creator", full_name: "Test User", email: "test@example.invalid", password, confirm_password: password };

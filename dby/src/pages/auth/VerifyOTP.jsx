@@ -24,6 +24,7 @@ export default function VerifyOTP() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState(location.state?.message || "");
   const [verified, setVerified] = useState(false);
+  const [verifiedMessage, setVerifiedMessage] = useState("");
   useEffect(() => {
     if (cooldown <= 0) return;
     const timer = window.setTimeout(() => setCooldown(value => Math.max(0, value - 1)), 1000);
@@ -50,7 +51,7 @@ export default function VerifyOTP() {
           ...(loginChallenge ? { login_challenge: loginChallenge } : {}) });
         if (data?.status !== "success") throw new Error("Invalid response");
         if (!data.token) {
-          saveSession(EMAIL_KEY, ""); saveSession("pending_verification_login", ""); setVerified(true); return;
+          saveSession(EMAIL_KEY, ""); saveSession("pending_verification_login", ""); setVerifiedMessage(data.message || "Your email verification is complete."); setVerified(true); return;
         }
         pendingAccess.current = data.token;
       }
@@ -77,8 +78,8 @@ export default function VerifyOTP() {
       failure(err, "We couldn’t request a new code. Please try again.");
     } finally { setResending(false); }
   };
-  if (verified) return <AuthLayout title="Email verified" subtitle="You can now sign in to your account.">
-    <div className="auth-stack"><AuthNotice>Your email verification is complete.</AuthNotice>
+  if (verified) return <AuthLayout title="Email verified" subtitle="Your email verification is complete.">
+    <div className="auth-stack"><AuthNotice>{verifiedMessage}</AuthNotice>
       <Link to="/login" replace state={{ email: email.trim().toLowerCase() }} className="auth-button">Continue to sign in</Link>
     </div>
   </AuthLayout>;

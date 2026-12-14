@@ -13,7 +13,7 @@ const rateLimit = require("express-rate-limit");
 
 const authController = require("../controllers/authController");
 
-const { uploadPreview } = require("../middlewares/upload");
+const { uploadRegistration } = require("../middlewares/upload");
 
 const { protect } = require("../middlewares/authMiddleware");
 
@@ -185,7 +185,7 @@ router.post(
 
   registerLimiter,
 
-  uploadPreview.single("profileImage"),
+  uploadRegistration.fields([{ name: "profileImage", maxCount: 1 }, { name: "identityDocument", maxCount: 1 }, { name: "certificate", maxCount: 1 }]),
 
   authController.register,
 );

@@ -68,6 +68,7 @@ const { startRunwayWorker, stopRunwayWorker } = require("./services/runwayWorker
 const { startCleanup, stopCleanup } = require("./services/tryOnAssetCleanup");
 const { startBookingEmails, stopBookingEmails } = require("./services/bookingEmailWorker");
 const { startModelWorker, stopModelWorker } = require("./services/ai/modelJobs");
+const creatorReferrals = require("./services/creatorReferrals");
 const creatorPatternExtractorRoutes = require("./routes/creatorPatternExtractorRoutes");
 /*=========================================================
 Application Configuration
@@ -628,6 +629,7 @@ function startServer() {
       startCleanup();
       startBookingEmails();
       startP2PBookingExpiryJob();
+      creatorReferrals.start();
     } catch (error) {
       /*
         A synchronous startup problem in the worker should
@@ -653,7 +655,7 @@ Stop Background Jobs
 
 async function stopBackgroundJobs() {
   try {
-    await Promise.all([stopRunwayWorker(), stopCleanup(), stopBookingEmails(), stopModelWorker(), stopP2PBookingExpiryJob()]);
+    await Promise.all([stopRunwayWorker(), stopCleanup(), stopBookingEmails(), stopModelWorker(), stopP2PBookingExpiryJob(), creatorReferrals.stop()]);
 
     console.log("P2P unpaid-booking expiry job stopped.");
   } catch (error) {
