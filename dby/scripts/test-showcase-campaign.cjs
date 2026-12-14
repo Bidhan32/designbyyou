@@ -7,6 +7,37 @@ const { createRoot } = require("react-dom/client");
 const esbuild = require("esbuild");
 
 async function run() {
+  const {buildStudio,frameCamera,renderBudget}=await import("../src/pages/Creator/runwayScene.js");
+  const {PerspectiveCamera,Vector3}=await import("three");
+  for(const name of ["Luxury Atelier","Paris Fashion Week","Minimal Studio"]){
+    for(const reflections of [true,false]){
+      const {scene,lamps}=buildStudio(name,reflections);
+      assert.equal(lamps.length,2);
+      assert.equal(scene.children.some(item=>item.isReflector),reflections && name!=="Minimal Studio");
+      assert.ok(scene.children.some(item=>item.isMesh));
+    }
+  }
+  const budget=renderBudget(false);
+  assert.equal(budget.scale,1);
+  budget.sample(120);
+  assert.equal(budget.scale,1);
+  for(let i=0;i<100;i++)budget.sample(35);
+  assert.equal(budget.scale,.62);
+  assert.equal(budget.interval,1000/30);
+  for(let i=0;i<320;i++)budget.sample(16);
+  assert.equal(budget.scale,1);
+  assert.equal(renderBudget(true).interval,1000/30);
+  const camera=new PerspectiveCamera(31,1,.05,40);
+  for(const [width,height] of [[320,360],[540,670],[1920,1080]]){
+    for(const angle of [-.07,0,.07]){
+      for(const base of [76,100]){
+        frameCamera(camera,width,height,base,angle);
+        const point=new Vector3().project(camera);
+        assert.ok(Math.abs(point.x)<1e-6);
+        assert.ok(Math.abs((1-point.y)*height/2-(height-base))<1e-6);
+      }
+    }
+  }
   const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost", pretendToBeVisual:true });
   global.window = dom.window;
   global.document = dom.window.document;
@@ -35,6 +66,7 @@ async function run() {
     jsx: "automatic", bundle: true, write: false, platform: "node", format: "cjs", packages: "external",
     loader: { ".css": "empty" },
     plugins: [{name: "campaign-fixtures", setup(build) {
+      build.onResolve({filter: /\.\/runwayMask$/},()=>({path:"runwayMask",external:true}));
       build.onResolve({filter: /api\/axios$|\.\/CreatorVirtualTryOn$|\.\/garmentFile$/}, args => ({path: args.path, namespace: "fixture"}));
       build.onLoad({filter: /.*/, namespace: "fixture"}, args => ({
         contents: args.path.endsWith("axios") ? "export default globalThis.campaignApi" :
@@ -107,7 +139,9 @@ async function run() {
     photo_id:requests[1],confirm_ten_credits:true,retry:false
   }}]);
   assert.equal(document.querySelector(".rw-output img").src,images[1]);
+  const fittedImage=document.querySelector(".rw-output img");
   await click(".rw-options button");
+  assert.equal(document.querySelector(".rw-output img"),fittedImage);
   assert.equal(document.querySelector('.rw-options input[type="range"]').value,"50");
   assert.ok(document.querySelector('img[alt="Original fitting photo"]'));
   await click(".rw-options button");
@@ -126,12 +160,13 @@ async function run() {
   assert.equal(document.querySelector(".rw-output img").src,images[0]);
   assert.equal(paid.length,1);
   const studio=document.querySelector(".rw-studios");
-  assert.equal(studio.options.length,3);
+  assert.deepEqual([...studio.options].map(option=>option.value),["Luxury Atelier","Paris Fashion Week","Minimal Studio","Photo only"]);
+  assert.equal(document.querySelector(".rw-stage").dataset.webgl,"false");
   await React.act(async()=>{
-    studio.value="Fashion Week";
+    studio.value="Paris Fashion Week";
     studio.dispatchEvent(new window.Event("change",{bubbles:true}));
   });
-  assert.equal(document.querySelector(".rw-stage").dataset.studio,"Fashion Week");
+  assert.equal(document.querySelector(".rw-stage").dataset.studio,"Paris Fashion Week");
   await click('[aria-label="Zoom in"]');
   assert.equal(document.querySelector(".rw-viewport").dataset.zoom,"true");
   await click('[aria-label="Reset zoom"]');
@@ -144,15 +179,22 @@ async function run() {
   const dialog=document.querySelector("dialog");
   dialog.showModal=()=>dialog.setAttribute("open","");
   await click(".rw-show-heading button");
-  assert.equal(dialog.querySelector(".rw-studios").value,"Fashion Week");
+  assert.equal(dialog.querySelector(".rw-studios").value,"Paris Fashion Week");
+  assert.equal(document.querySelector(".rw-stage").dataset.paused,"true");
+  await React.act(async()=>dialog.querySelector(".rw-slide img").dispatchEvent(new window.Event("load")));
+  assert.equal(dialog.querySelector(".rw-slide[aria-hidden=true] img").src,images[0]);
   await click('[aria-label="Pause runway"]');
+  assert.equal(dialog.querySelectorAll(".rw-slide").length,1);
   assert.ok(dialog.querySelector('[aria-label="Play runway"]'));
   await click('[aria-label="Next look"]');
   assert.equal(dialog.querySelector(".rw-slide img").src,images[0]);
   await click('[aria-label="Previous look"]');
   assert.equal(dialog.querySelector(".rw-slide img").src,images[1]);
+  await React.act(async()=>document.dispatchEvent(new window.KeyboardEvent("keydown",{key:"ArrowRight"})));
+  assert.equal(dialog.querySelector(".rw-slide img").src,images[0]);
   await React.act(async()=>dialog.dispatchEvent(new window.Event("close")));
   assert.equal(dialog.querySelector(".rw-slide"),null);
+  assert.equal(document.querySelector(".rw-stage").dataset.paused,"false");
   assert.equal(document.querySelector(".rw-output img").src,images[0]);
   assert.equal(paid.length,1);
   await render("designer");

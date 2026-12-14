@@ -1,11 +1,68 @@
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Columns2, Download, Eye, Minus, Pause, Play, Plus } from "lucide-react";
-import PrivateImage from "./PrivateImage";
 import "./RunwayStage.css";
 
-const studios=["Luxury Studio","Fashion Week","Minimal Studio"];
+const studios=["Luxury Atelier","Paris Fashion Week","Minimal Studio","Photo only"];
 const initial={scale:1,x:0,y:0};
 const clamp=(n,max)=>Math.max(-max,Math.min(n,max));
+
+const StudioEnabled=createContext(false);
+const MaskCache=createContext(null);
+
+function Portrait({src,...props}){
+  const enabled=useContext(StudioEnabled);
+  const image=useRef(null);
+  const cache=useContext(MaskCache);
+  const [mask,setMask]=useState(()=>cache.get(src));
+  useEffect(()=>{
+    if(!enabled || !src || mask?.src===src || src.startsWith("/images/runway/"))return;
+    const cached=cache.get(src);
+    if(cached){setMask(cached);return;}
+    const node=image.current;
+    const controller=new AbortController();
+    const {signal}=controller;
+    async function soften(){
+      try{
+        const {portraitMask}=await import("./runwayMask");
+        if(signal.aborted)return;
+        const url=await portraitMask(node,signal);
+        if(!signal.aborted && url){
+          const entry={src,url};
+          if(cache.size>=12)cache.delete(cache.keys().next().value);
+          cache.set(src,entry);
+          setMask(entry);
+        }
+      }catch{ /* Keep the original image on unsupported devices or unavailable masks. */ }
+    }
+    let task;
+    function schedule(){
+      if(window.requestIdleCallback)task=window.requestIdleCallback(soften,{timeout:350});
+      else task=setTimeout(soften,30);
+    }
+    if(node.complete && node.naturalWidth)schedule();
+    else node.addEventListener("load",schedule,{once:true});
+    return ()=>{
+      controller.abort();node.removeEventListener("load",schedule);
+      if(window.requestIdleCallback)window.cancelIdleCallback(task);
+      else clearTimeout(task);
+    };
+  },[src,enabled,mask,cache]);
+  const style=enabled && mask && mask.src===src ? {maskImage:"url("+mask.url+")"} : undefined;
+  return <img decoding="async" {...props} ref={image} src={src} style={style}/>;
+}
+
+function StudioBackdrop({onReady}){
+  const canvas=useRef(null);
+  useEffect(()=>{
+    if(!window.WebGL2RenderingContext)return;
+    let stopped=false,dispose;
+    import("./runwayScene").then(({mountStudio})=>{
+      if(!stopped)dispose=mountStudio(canvas.current,onReady);
+    }).catch(()=>{if(!stopped)onReady(false);});
+    return ()=>{stopped=true;dispose?.();};
+  },[onReady]);
+  return <canvas ref={canvas} className="rw-world" aria-hidden="true"/>;
+}
 
 function ZoomView({children}){
   const viewport=useRef(null);
@@ -26,7 +83,7 @@ function ZoomView({children}){
   useEffect(()=>{
     const node=viewport.current;
     function wheel(e){
-      if(!e.deltaY)return;
+      if(!e.deltaY || (!e.ctrlKey && !e.metaKey && node.dataset.zoom==="false" && e.deltaY>0))return;
       e.preventDefault();
       move(Math.exp(-clamp(e.deltaY,150)*.002),0,0,e.clientX,e.clientY);
     }
@@ -39,7 +96,7 @@ function ZoomView({children}){
     const other=[...points.current.values()].find(p=>p!==old);
     const x=e.clientX,y=e.clientY;
     points.current.set(e.pointerId,{x,y});
-    if(!other){move(1,x-old.x,y-old.y);return;}
+    if(!other){if(view.scale>1)move(1,x-old.x,y-old.y);return;}
     const before=Math.hypot(old.x-other.x,old.y-other.y);
     const after=Math.hypot(x-other.x,y-other.y);
     if(before>1)move(after/before,(x-old.x)/2,(y-old.y)/2,(old.x+other.x)/2,(old.y+other.y)/2);
@@ -63,7 +120,7 @@ function ZoomView({children}){
   </>;
 }
 
-function Fitting({photo,current,ready}){
+function Fitting({photo,portrait,current,ready}){
   const [split,setSplit]=useState(null);
   const [holding,setHolding]=useState(false);
   const [downloadError,setDownloadError]=useState(false);
@@ -83,12 +140,15 @@ function Fitting({photo,current,ready}){
   }
   const comparing=split!==null;
   const release=()=>setHolding(false);
+  const inStudio=useContext(StudioEnabled);
   return <>
-    <ZoomView key={comparing?"compare":"single"}>
-      {ready && <PrivateImage path={photo?"/creators/runway/photos/"+photo.id+"/file":null}
-        fallback={photo?.url || "/images/runway/navy-tee.webp"} alt={photo?"Original fitting photo":"Sample runway model"}/>}
+    <ZoomView>
+      <div className="rw-before" style={inStudio && current && !holding ? {clipPath:"inset(0 "+(100-(split??0))+"% 0 0)"}:undefined}>
+        {ready && (!photo || portrait) && <Portrait src={photo?portrait:"/images/runway/navy-tee.webp"}
+          draggable={false} alt={photo?"Original fitting photo":"Sample runway model"}/>}
+      </div>
       {current && <div className="rw-output" data-compare={comparing} style={{"--split":split+"%",visibility:holding?"hidden":"visible"}}>
-        <img src={current.url} draggable={false} alt="Your saved fitting" onLoad={()=>setFailed(false)} onError={()=>setFailed(true)}/>
+        <Portrait src={current.url} draggable={false} alt="Your saved fitting" onLoad={()=>setFailed(false)} onError={()=>setFailed(true)}/>
       </div>}
       {comparing && !holding && <div className="rw-divider" style={{"--split":split+"%"}}/>}
     </ZoomView>
@@ -114,21 +174,51 @@ function Fitting({photo,current,ready}){
 function FashionShow({slides}){
   const [index,setIndex]=useState(0);
   const [playing,setPlaying]=useState(true);
+  const [hidden,setHidden]=useState(document.hidden);
+  const [loaded,setLoaded]=useState(()=>new Set());
+  const [missed,setMissed]=useState(null);
   const [failed,setFailed]=useState(false);
+  useEffect(()=>{
+    const change=()=>setHidden(document.hidden);
+    function keys(event){
+      if(event.target?.matches?.("select,input,textarea") || event.altKey || event.metaKey || event.ctrlKey)return;
+      if(event.key!=="ArrowRight" && event.key!=="ArrowLeft")return;
+      event.preventDefault();
+      setFailed(false);
+      setIndex(i=>(i+(event.key==="ArrowRight"?1:-1)+slides.length)%slides.length);
+    }
+    document.addEventListener("keydown",keys);
+    document.addEventListener("visibilitychange",change);
+    return ()=>{
+      document.removeEventListener("visibilitychange",change);
+      document.removeEventListener("keydown",keys);
+    };
+  },[slides.length]);
   const total=slides.length;
+  const next=(index+1)%total;
+  const url=slides[index].image_url;
+  const ready=loaded.has(url);
+  const preload=playing && !hidden && ready && missed!==slides[next].image_url && !window.navigator.connection?.saveData;
+  function loadedImage(src){
+    setLoaded(old=>old.has(src)?old:new Set([...old,src]));
+  }
   function step(direction){
     setFailed(false);
     setIndex(i=>(i+direction+total)%total);
   }
   useEffect(()=>{
-    if(!playing || failed)return;
+    if(!playing || failed || hidden || !ready)return;
     const timer=setTimeout(()=>setIndex(i=>(i+1)%total),4500);
     return ()=>clearTimeout(timer);
-  },[playing,index,total,failed]);
+  },[playing,index,total,failed,hidden,ready]);
   return <>
-    <div className="rw-slide" key={slides[index].id}>
-      <img src={slides[index].image_url} alt={"Saved look "+(index+1)} onError={()=>{setFailed(true);setPlaying(false);}}/>
-    </div>
+    {(preload?[index,next]:[index]).map(i=>
+      <div className="rw-slide" key={slides[i].id} aria-hidden={i!==index}>
+        <Portrait src={slides[i].image_url} alt={"Saved look "+(i+1)}
+          onLoad={()=>loadedImage(slides[i].image_url)}
+          onError={()=>{if(i===index){setFailed(true);setPlaying(false);}else setMissed(slides[i].image_url);}}/>
+      </div>
+    )}
     {failed && <p className="rw-progress" role="alert">Image unavailable. Choose another look.</p>}
     <div className="rw-player">
       <button aria-label="Previous look" onClick={()=>step(-1)}><ChevronLeft/></button>
@@ -139,11 +229,18 @@ function FashionShow({slides}){
   </>;
 }
 
-export default function RunwayStage({studio,setStudio,slides,photo,current,waiting,message,ready}){
-  return <div className="rw-stage" data-studio={studio} data-waiting={waiting} data-show={!!slides}>
+export default function RunwayStage({maskCache,studio,setStudio,paused=false,slides,photo,portrait,current,waiting,message,ready}){
+  const [active,setActive]=useState(false);
+  const enabled=active && studio!=="Photo only";
+  return <div className="rw-stage" data-paused={paused} data-webgl={enabled} data-studio={studio} data-waiting={waiting} data-show={!!slides}>
     <div className="rw-set" aria-hidden="true"/>
+    <StudioBackdrop onReady={setActive}/>
+    <MaskCache.Provider value={maskCache}>
+    <StudioEnabled.Provider value={enabled}>
     {slides ? <FashionShow slides={slides}/> :
-      <Fitting key={(photo?.id || "")+"-"+(current?.lookId || "")} photo={photo} current={current} ready={ready}/>}
+      <Fitting key={(photo?.id || "")+"-"+(current?.lookId || "")} photo={photo} portrait={portrait} current={current} ready={ready}/>}
+    </StudioEnabled.Provider>
+    </MaskCache.Provider>
     <select className="rw-studios" aria-label="Runway environment" value={studio} onChange={e=>setStudio(e.target.value)}>
       {studios.map(name=><option key={name}>{name}</option>)}
     </select>

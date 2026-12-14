@@ -11,6 +11,7 @@ import useDesignDiscovery from "./useDesignDiscovery";
 import { mediaUrl, useFeed } from "./showcaseFeed";
 import { getOwnerName } from "./showcaseDesign";
 import PrivateImage from "./PrivateImage";
+import usePrivateImage from "./usePrivateImage";
 import "./MyRunway.css";
 import RunwayStage from "./RunwayStage";
 
@@ -48,6 +49,20 @@ function flyGarment(mirror){
   animation.onfinish=animation.oncancel=()=>copy.remove();
 }
 
+function GarmentThumbnail({id}){
+  const anchor=useRef(null);
+  const [visible,setVisible]=useState(()=>!window.IntersectionObserver);
+  useEffect(()=>{
+    if(visible)return;
+    const observer=new IntersectionObserver(([entry])=>{
+      if(entry.isIntersecting)setVisible(true);
+    },{root:anchor.current.closest(".garment-rail"),rootMargin:"150px"});
+    observer.observe(anchor.current);
+    return ()=>observer.disconnect();
+  },[visible]);
+  return visible?<PrivateImage path={root+"/garments/"+id} alt=""/>:<i className="rw-placeholder" ref={anchor} aria-hidden="true"/>;
+}
+
 export default function MyRunway() {
   const confirmAction = useConfirmation();
   const [revision,refresh]=useState(0);
@@ -60,7 +75,7 @@ export default function MyRunway() {
   const mirror=useRef(null);
   const dialog=useRef(null);
   const [expanded,setExpanded]=useState(null);
-  const [studio,setStudio]=useState("Luxury Studio");
+  const [studio,setStudio]=useState("Luxury Atelier");
   const [selected,setSelected]=useState(null);
   const [result,setResult]=useState(null);
   const uploadCount=looks.filter(look=>!look.from_project).length;
@@ -270,7 +285,9 @@ export default function MyRunway() {
     dialog.current.showModal();
     setExpanded(mode);
   }
-  const stageProps={photo,current,ready:photosLoaded,waiting,message:fitMessage,studio,setStudio};
+  const [maskCache]=useState(()=>new Map());
+  const portrait=usePrivateImage(photo?root+"/photos/"+photo.id+"/file":null,photo?.url);
+  const stageProps={maskCache,photo,portrait,current,ready:photosLoaded,waiting,message:fitMessage,studio,setStudio};
 
   return <section className="my-runway" aria-label="Private fitting room">
     <div className="runway-layout">
@@ -293,7 +310,7 @@ export default function MyRunway() {
       </> : <>
         <div className="fitting-layout" data-fitting={!!confirmedFor}>
           <div className="rw-mirror" ref={mirror}>
-            <RunwayStage {...stageProps}/>
+            <RunwayStage {...stageProps} paused={!!expanded}/>
             <div className="mirror-actions">
               <button className="rw-pill" disabled={busy || !photosLoaded} onClick={openPhotos}><Images size={16}/>{photo?"Manage photo":"Add your photo"}</button>
               <button className="rw-pill" aria-label="Full screen preview" onClick={()=>expand("preview")}><Maximize2 size={16}/></button>
@@ -319,7 +336,7 @@ export default function MyRunway() {
                 const action=editingRack?(look.from_project?"Hide":"Remove"):"Select";
                 return <button key={look.id} disabled={busy} aria-pressed={selected===look.id} aria-label={action+" "+name}
                   onClick={()=>editingRack?removeGarment(look):selectLook(look.id)}>
-                  <PrivateImage path={root+"/garments/"+look.id} alt=""/>
+                  <GarmentThumbnail id={look.id}/>
                   {editingRack?<span>{action}</span>:selected===look.id?<span><Check size={15}/></span>:look.image_url?<span>Saved</span>:null}
                 </button>;
               })}

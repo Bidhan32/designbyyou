@@ -6,7 +6,7 @@
   --base:76px;
   position:absolute; inset:0; overflow:hidden; background:var(--backdrop);
 }
-.rw-stage[data-studio="Fashion Week"] {
+.rw-stage[data-studio="Paris Fashion Week"] {
   --stage-ink:#fff;
   --platform:linear-gradient(#8d8c9b,#242430);
   --backdrop:conic-gradient(from 12deg at 15% -5%,transparent 119deg,#dfdfff38 133deg,transparent 154deg),
@@ -68,13 +68,13 @@
   }
   .rw-curtain::after { inset:0 0 0 50%; --direction:101%; }
   @keyframes rw-open { to { transform:translateX(var(--direction,-101%)); } }
-  .rw-output,.rw-slide { animation:rw-drape .9s cubic-bezier(.21,.7,.25,1); }
+  .rw-output,.rw-slide[aria-hidden=false] { animation:rw-drape .9s cubic-bezier(.21,.7,.25,1); }
   @keyframes rw-drape {
     from { clip-path:polygon(0 0,100% 0,100% 0,0 0); }
     to { clip-path:polygon(0 0,100% 0,100% 130%,0 100%); }
   }
   .rw-output[data-compare=true] { animation:none; }
-  .rw-output img,.rw-slide img { animation:rw-settle 1.4s ease-out; }
+  .rw-output img,.rw-slide[aria-hidden=false] img { animation:rw-settle 1.4s ease-out; }
   @keyframes rw-settle { from { transform:scale(1.055); } }
   .rw-scan::before { content:""; position:absolute; left:15%; width:70%; height:2px;
     background:linear-gradient(90deg,transparent,#fff,transparent); box-shadow:0 0 18px #fff;
@@ -97,3 +97,32 @@
   .rw-options { left:5px; right:5px; }
   .rw-options .rw-pill { padding:0 8px; }
 }
+
+.rw-world,.rw-before { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+.rw-world { visibility:hidden; }
+.rw-stage[data-webgl=true] .rw-world { visibility:visible; }
+.rw-stage[data-webgl=true] .rw-set,
+.rw-stage[data-webgl=true] .rw-output::before,
+.rw-stage[data-webgl=true] .rw-output::after { display:none; }
+.rw-stage[data-webgl=true] .rw-output { background:transparent; }
+.rw-stage[data-webgl=true] :is(.rw-camera,.rw-slide)::before {
+  content:""; position:absolute; left:33%; right:33%; bottom:calc(var(--base) - 6px);
+  height:20px; background:radial-gradient(ellipse,#190e0566,transparent 70%);
+}
+.rw-stage[data-webgl=true] img {
+  mask-size:contain; mask-position:center bottom; mask-repeat:no-repeat; object-position:center bottom;
+}
+.rw-stage[data-studio="Photo only"] { --backdrop:var(--floor); --stage-ink:var(--ink); }
+.rw-stage[data-studio="Photo only"] :is(.rw-set,.rw-output)::before,
+.rw-stage[data-studio="Photo only"] :is(.rw-set,.rw-output)::after { display:none; }
+.rw-stage[data-studio="Photo only"] img { filter:none; }
+.rw-studios { max-width:155px; }
+@media (min-width:1101px) {
+  .rw-mirror>.rw-stage .rw-studios { left:auto; right:76px; transform:none; }
+}
+
+.rw-slide[aria-hidden=true] { visibility:hidden; pointer-events:none; }
+.rw-stage[data-paused=true] * { animation-play-state:paused; }
+.rw-viewport[data-zoom=false] { touch-action:pan-y; }
+
+.garment-rail .rw-placeholder { display:block; width:100%; height:100%; }
