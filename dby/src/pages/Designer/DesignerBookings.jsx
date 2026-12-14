@@ -821,11 +821,10 @@ function DesignerBookings() {
                           <div className="rounded-md border border-line bg-canvas p-3.5 dark:bg-subtle">
                             <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-muted">
                               <BadgeDollarSign size={13} />
-                              Agreed Value
+                              {booking.earnings?.final ? "Credited" : booking.earnings?.locked ? "Your earnings" : booking.earnings ? "Estimated earnings" : "Earnings"}
                             </div>
                             <p className="mt-2 font-mono text-lg font-semibold text-action">
-                              {formatCurrency(booking.agreed_price)}
-                              {booking.earnings && <span className="block font-sans text-sm">{booking.earnings.final ? "Credited" : "Estimated earnings"} {formatCurrency(booking.earnings.amount)}</span>}
+                              {booking.earnings ? formatCurrency(booking.earnings.amount) : "—"}
                               {booking.dispute_hold && <span className="block text-sm">Payment on hold</span>}
                             </p>
                           </div>

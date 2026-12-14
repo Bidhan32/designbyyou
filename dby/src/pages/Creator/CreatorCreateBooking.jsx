@@ -33,7 +33,7 @@ IMPORTANT SECURITY / FINANCIAL RULES
     - base amount
     - connection fee
     - total charge
-    - fee waiver
+    - one-time level unlock
 - Stripe payment success does NOT directly mutate escrow.
 - Backend verification / signed webhook processing owns
   escrow state.
@@ -2041,7 +2041,7 @@ export default function CreatorCreateBooking() {
                         <p
                           className="mt-2 max-w-lg text-xs leading-5 text-muted"
                         >
-                          Your total includes any applicable fees.
+                          Each new booking costs $5 in addition to the discounted design price and any one-time level unlock.
                         </p>
                       </div>
 

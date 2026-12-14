@@ -146,20 +146,6 @@ function humanize(value, fallback = "") {
     .replace(/\b\w/g, (character) => character.toUpperCase());
 }
 
-function getTierCommissionPercent(tier) {
-  const normalizedTier = cleanText(tier, "bronze").toLowerCase();
-
-  const commissionByTier = {
-    bronze: 10,
-    silver: 15,
-    gold: 20,
-    platinum: 25,
-    diamond: 30,
-  };
-
-  return commissionByTier[normalizedTier] ?? 10;
-}
-
 function isCancelledRequest(error) {
   return (
     error?.code === "ERR_CANCELED" ||
@@ -1137,7 +1123,6 @@ const ProfileSetting = () => {
 
   const whatsappEnabled = toBoolean(formData.whatsapp_contact_enabled, false);
 
-  const tierCommissionPercent = getTierCommissionPercent(user?.tier);
 
   /* =======================================================
      Render
@@ -1778,7 +1763,7 @@ const ProfileSetting = () => {
                   <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
                     <div className="flex flex-col gap-2">
                       <label className="text-[10px] font-bold uppercase tracking-normal text-muted">
-                        Tier Commission
+                        Designer level
                       </label>
 
                       <div className="rounded-md border border-line bg-subtle px-5 py-4">
@@ -1787,13 +1772,10 @@ const ProfileSetting = () => {
                             {humanize(user?.tier, "Bronze")} tier
                           </span>
 
-                          <span className="font-mono text-lg font-semibold text-action">
-                            {tierCommissionPercent}%
-                          </span>
                         </div>
 
                         <p className="mt-2 text-[11px] leading-5 text-muted">
-                          Commission is assigned automatically from your completed-booking tier and cannot be edited here.
+                          Your level updates automatically as you complete bookings.
                         </p>
                       </div>
                     </div>
@@ -2035,7 +2017,7 @@ const ProfileSetting = () => {
                 <div className="flex items-center justify-between pt-4 sm:pl-6 sm:pt-0">
                   <div className="space-y-1">
                     <p className="text-[10px] font-bold uppercase tracking-normal text-action">
-                      Funds held in escrow
+                      Pending earnings
                     </p>
 
                     <p className="text-[10px] font-bold uppercase text-muted">
@@ -2134,11 +2116,11 @@ const ProfileSetting = () => {
                           <div className="flex flex-wrap items-center gap-4">
                             <div className="flex items-center gap-1.5 rounded-md border border-line bg-canvas dark:bg-subtle px-3 py-1.5 text-[11px] font-semibold uppercase tracking-normal text-action">
                               <Lock size={12} />
-                              Funds held
+                              Your earnings
                             </div>
 
                             <span className="font-sans text-2xl tabular-nums text-ink">
-                              {formatMoney(contract?.agreed_price)}
+                              {contract?.earnings ? formatMoney(contract.earnings.amount) : "—"}
                             </span>
                           </div>
                         </div>

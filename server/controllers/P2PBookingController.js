@@ -9,6 +9,7 @@ const stripe = process.env.STRIPE_SECRET_KEY
   : null;
 
 const { designerTerms } = require("../services/designerAccess");
+const { tierForCount, lockEarnings, payoutFor, designerBooking } = require("../services/bookingEarnings");
 const { bookingTerms } = require("../services/bookingMembership");
 const availability = require("../services/bookingAvailability");
 
@@ -437,103 +438,6 @@ function normalizeStatus(value) {
   return String(value || "")
     .trim()
     .toLowerCase();
-}
-
-/*
-=========================================================
-DESIGNER TIER COMMISSION POLICY
-=========================================================
-
-The platform pays the Designer a commission based on the
-Designer's completed-booking tier.
-
-Bronze:
-- 0-4 completed bookings
-- 10%
-
-Silver:
-- 5-19 completed bookings
-- 15%
-
-Gold:
-- 20-34 completed bookings
-- 20%
-
-Platinum:
-- 35-49 completed bookings
-- 25%
-
-Diamond:
-- 50+ completed bookings
-- 30%
-
-The booking currently being completed counts toward the tier
-used for that booking's payout. Therefore:
-- the 5th completed booking pays Silver commission
-- the 20th pays Gold commission
-- the 35th pays Platinum commission
-- the 50th pays Diamond commission
-=========================================================
-*/
-
-const DESIGNER_TIER_POLICY = Object.freeze({
-  bronze: Object.freeze({
-    minimumCompletedBookings: 0,
-    commissionRate: 0.1,
-    commissionPercent: 10,
-  }),
-
-  silver: Object.freeze({
-    minimumCompletedBookings: 5,
-    commissionRate: 0.15,
-    commissionPercent: 15,
-  }),
-
-  gold: Object.freeze({
-    minimumCompletedBookings: 20,
-    commissionRate: 0.2,
-    commissionPercent: 20,
-  }),
-
-  platinum: Object.freeze({
-    minimumCompletedBookings: 35,
-    commissionRate: 0.25,
-    commissionPercent: 25,
-  }),
-
-  diamond: Object.freeze({
-    minimumCompletedBookings: 50,
-    commissionRate: 0.3,
-    commissionPercent: 30,
-  }),
-});
-
-function getDesignerTierForCompletedBookings(value) {
-  const completedBookings = Math.max(0, Number.parseInt(value, 10) || 0);
-
-  if (completedBookings >= 50) {
-    return "diamond";
-  }
-
-  if (completedBookings >= 35) {
-    return "platinum";
-  }
-
-  if (completedBookings >= 20) {
-    return "gold";
-  }
-
-  if (completedBookings >= 5) {
-    return "silver";
-  }
-
-  return "bronze";
-}
-
-function getDesignerCommissionPolicy(tier) {
-  const normalizedTier = normalizeStatus(tier);
-
-  return DESIGNER_TIER_POLICY[normalizedTier] || DESIGNER_TIER_POLICY.bronze;
 }
 
 function isActiveSubscription(user) {
@@ -1566,7 +1470,7 @@ async function cancelBookingSafely({
             ? "The booking was rejected."
             : "The booking was cancelled.",
 
-        booking: finalized.booking,
+        booking: booking.designer_id === userId ? designerBooking(finalized.booking) : finalized.booking,
       });
     }
 
@@ -1685,7 +1589,7 @@ async function cancelBookingSafely({
 
             paymentIntentCancelled: true,
 
-            booking: finalized.booking,
+            booking: booking.designer_id === userId ? designerBooking(finalized.booking) : finalized.booking,
           });
         } catch (error) {
           await rollbackQuietly(finalClient);
@@ -1737,7 +1641,7 @@ async function cancelBookingSafely({
 
             paymentIntentCancelled: true,
 
-            booking: finalized.booking,
+            booking: booking.designer_id === userId ? designerBooking(finalized.booking) : finalized.booking,
           });
         } catch (error) {
           await rollbackQuietly(finalClient);
@@ -2571,7 +2475,7 @@ exports.createP2PBooking = async (req, res) => {
             scheduledAt?.toISOString() || null,
             paymentIntent.id,
             clientRequestId,
-            terms,
+            lockEarnings(latest, price.cents),
             availability.validZone(body.creator_timezone) ? body.creator_timezone : null,
           ],
         );
@@ -3205,15 +3109,10 @@ exports.getUnifiedPeerPipeline = async (req, res) => {
     return res.status(200).json({
       status: "success",
 
-      data: pipeline.rows.map(({designer_completed,credited,designer_share_percent,...row}) => {
-        if (row.designer_id !== userId || row.status === "cancelled") return row;
-        if (row.status === "completed") return {...row, earnings: credited == null ? null :
-          {amount:credited, percent:designer_share_percent, final:true}};
-        if (designer_completed == null) return row;
-        const level = getDesignerTierForCompletedBookings(Number(designer_completed)+1);
-        const percent = getDesignerCommissionPolicy(level).commissionPercent;
-        return {...row, earnings:{percent,level,final:false,
-          amount:centsToMoney(Math.round(moneyToCents(row.agreed_price)*percent/100))}};
+      data: pipeline.rows.map(row => {
+        if (row.designer_id === userId) return designerBooking(row);
+        const { designer_completed, credited, designer_share_percent, ...booking } = row;
+        return booking;
       }),
     });
   } catch (error) {
@@ -3490,7 +3389,7 @@ exports.acceptProject = async (req, res) => {
 
         message: "The booking was already accepted.",
 
-        booking,
+        booking: designerBooking(booking),
       });
     }
 
@@ -3534,7 +3433,7 @@ exports.acceptProject = async (req, res) => {
         ? "Project accepted. Escrow is funded and work can begin."
         : "Project accepted. The creator can now fund escrow.",
 
-      booking: updated.rows[0],
+      booking: designerBooking(updated.rows[0]),
     });
   } catch (error) {
     await rollbackQuietly(client);
@@ -3743,7 +3642,7 @@ exports.submitPrototype = async (req, res) => {
 
       message: "Prototype submitted for creator review.",
 
-      booking: updated.rows[0],
+      booking: designerBooking(updated.rows[0]),
 
       revision,
     });
@@ -3990,7 +3889,7 @@ exports.submitFinalDeliverables = async (req, res) => {
 
       message: "Final deliverables submitted for creator approval.",
 
-      booking: updated.rows[0],
+      booking: designerBooking(updated.rows[0]),
 
       revision,
     });
@@ -4269,38 +4168,10 @@ exports.releaseP2PPayout = async (req, res) => {
       Number.parseInt(designerProfile.total_completed_bookings, 10) || 0,
     );
 
-    /*
-    This booking is becoming completed inside this transaction,
-    so it counts toward the tier used for THIS payout.
-    */
+    // Profile progression is independent from the quote stored at booking time.
     const nextCompletedBookings = currentCompletedBookings + 1;
-
-    const payoutTier = getDesignerTierForCompletedBookings(
-      nextCompletedBookings,
-    );
-
-    const commissionPolicy = getDesignerCommissionPolicy(payoutTier);
-
-    const commissionRate = commissionPolicy.commissionRate;
-
-    const commissionPercent = commissionPolicy.commissionPercent;
-
-    const grossCents = moneyToCents(booking.agreed_price);
-
-    if (!Number.isInteger(grossCents) || grossCents <= 0) {
-      throw new Error("The booking contains an invalid agreed price.");
-    }
-
-    /*
-    The Designer receives the tier commission on the original agreed price.
-
-    Example:
-    $100 Silver booking
-    -> Designer receives $15
-    -> Platform retains $85
-    */
-    const designerCommissionCents = Math.round(grossCents * commissionPercent / 100);
-
+    const nextTier = tierForCount(nextCompletedBookings);
+    const { percent: commissionPercent, cents: designerCommissionCents } = payoutFor(booking, nextCompletedBookings);
     const platformRetainedCents = serviceCents(booking) - designerCommissionCents;
 
     const grossAmount = centsToMoney(serviceCents(booking));
@@ -4419,8 +4290,8 @@ exports.releaseP2PPayout = async (req, res) => {
         `,
       [
         nextCompletedBookings,
-        payoutTier,
-        commissionPercent,
+        nextTier.level,
+        nextTier.percent,
         booking.designer_id,
       ],
     );
@@ -4506,11 +4377,11 @@ exports.releaseP2PPayout = async (req, res) => {
 
         netAmount: designerCommissionAmount,
 
-        commissionRate,
+        commissionRate: commissionPercent / 100,
 
         commissionPercent,
 
-        tier: payoutTier,
+        tier: booking.membership_terms?.payout ? booking.membership_terms.designer_level.toLowerCase() : nextTier.level,
 
         completedBookings: nextCompletedBookings,
 

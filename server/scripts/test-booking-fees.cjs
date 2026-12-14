@@ -1,27 +1,117 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { bookingTerms, freeBookingFeeCents } = require("../services/bookingMembership");
+const { bookingTerms } = require("../services/bookingMembership");
+const { publicPlan, priceAccess } = require("../services/designerAccess");
+const { lockEarnings, payoutFor, designerBooking } = require("../services/bookingEarnings");
+const { randomUUID } = require("node:crypto");
+const { isolatedServer } = require("./support/isolated-app.cjs");
+const { sandboxDatabase } = require("./support/sandbox-database.cjs");
 
-test("free booking fee uses the agreed price and exact bracket boundaries", () => {
-  for (const [price, fee] of [[1,200],[2000,200],[2001,500],[4999,500],[5000,800],[9999,800],[10000,1000],[19999,1000],[20000,2000],[49999,2000],[50000,3000],[99999,3000],[100000,4000],[149999,4000],[150000,5000],[199999,5000],[200000,6000],[249999,6000],[250000,7000],[300000,8000]]) {
-    assert.equal(freeBookingFeeCents(price), fee, `price ${price} cents`);
+test("Diamond unlock is separate from the flat booking fee and the Pro discount", async () => {
+  for (const [tier,spent,expected] of [["free",0,130500],["free",300000,100500],["pro",300000,90500]]) {
+    const db={query:async()=>({rows:[{tier,version:1,rewards_per_1000_usd:0,alteration_limit:1,purchase_discount_percent:0}]})};
+    const plan=await bookingTerms(db,{id:"fixture"},false,100000);
+    const terms=priceAccess(plan,100000,{completed:50,spent,paid:0,paid_rank:0});
+    assert.equal(100000-terms.discount_cents+terms.fee_cents+terms.access_cents,expected);
+    assert.equal(lockEarnings(terms,100000).payout.cents,30000);
   }
-  assert.equal(freeBookingFeeCents(0), 0);
-  assert.throws(() => freeBookingFeeCents(-1));
 });
 
-test("eligible paid plans waive the fee while unrecognized plans use free pricing", async () => {
+test("payouts use the original price without unlocks or discounts and preserve historical estimates", () => {
+  for (const [level, amount] of [["Bronze",100],["Silver",150],["Gold",200],["Platinum",250],["Diamond",300]]) {
+    const terms = lockEarnings({designer_level:level, discount_cents:10000, access_cents:30000, fee_cents:500},100000);
+    assert.equal(payoutFor({membership_terms:terms,agreed_price:"1000.00"},51).cents,amount * 100);
+  }
+  const row = { agreed_price:"1000.00", designer_completed:4, status:"progress", secret:"hidden" };
+  assert.deepEqual(designerBooking(row),{status:"progress",earnings:{amount:"150.00",locked:false,final:false}});
+  assert.deepEqual(designerBooking({...row,status:"cancelled"}),{status:"cancelled"});
+});
+
+test("checkout, escrow, designer views and settlement agree across a tier upgrade", async t => {
+  require("dotenv").config({quiet:true});
+  const sandbox = await sandboxDatabase();
+  t.after(()=>sandbox.dispose());
+  const db = sandbox.pool, creator = randomUUID(), designer = randomUUID();
+  for (const [id,role] of [[creator,"creator"],[designer,"designer"]]) {
+    await db.query("INSERT INTO users(id,role,full_name,email,password_hash,approval_status,is_email_verified) VALUES($1,$2,'Fixture',$3,'fixture','approved',true)",[id,role,id+"@example.invalid"]);
+  }
+  await db.query("INSERT INTO designer_profiles(user_id,portfolio_url,total_completed_bookings) VALUES($1,'fixture',20)",[designer]);
+  let intent;
+  const stripe = {paymentIntents:{create:async input => {
+    intent = {...input,id:"pi_offline",status:"requires_payment_method",client_secret:"fixture"};
+    return intent;
+  }}};
+  const previous = process.env.STRIPE_SECRET_KEY;
+  process.env.STRIPE_SECRET_KEY="sk_test_fixture";
+  t.after(()=>{if(previous===undefined) delete process.env.STRIPE_SECRET_KEY; else process.env.STRIPE_SECRET_KEY=previous;});
+  const app=isolatedServer({db,stripe});
+  const controller=app.load("controllers/P2PBookingController.js");
+  const wallet=app.load("controllers/designerFinanceController.js");
+  async function call(fn,id,params={},body={}) {
+    const res={status(code){this.code=code;return this;},json(value){this.body=value;return this;}};
+    await fn({user:{id,role:id===designer?"designer":"creator"},params,query:{},body},res);
+    assert.ok([200,201].includes(res.code),res.body?.message);
+    return res.body;
+  }
+  const checkout=await call(controller.createP2PBooking,creator,{},{
+    receiver_id:designer,client_request_id:randomUUID(),agreed_price:"1000.00",booking_type:"commission",
+    brief_text:"Fixture with a sufficiently detailed brief.",deadline:new Date(Date.now()+7*86400000).toISOString(),
+  });
+  const id=checkout.booking.id;
+  assert.equal(intent.amount,110500);
+  assert.equal(checkout.payment.accessFee,100);
+  assert.equal(checkout.payment.connectionFee,5);
+  const paid=await controller.processEscrowLockInternal({...intent,status:"succeeded",amount_received:intent.amount},db);
+  assert.equal(paid.success,true,paid.reason);
+  const checkPrivate = row => {
+    for (const key of ["membership_terms","agreed_price","gross_amount","platform_fee_deducted","designer_share_percent","creator_reward_points"]) {
+      assert.equal(Object.hasOwn(row,key),false,key);
+    }
+    assert.equal(row.earnings?.percent,undefined);
+  };
+  for (let i=0;i<2;i++) checkPrivate((await call(controller.acceptProject,designer,{id})).booking);
+  await db.query("UPDATE designer_profiles SET total_completed_bookings=49 WHERE user_id=$1",[designer]);
+  const pipeline=async user=>(await call(controller.getUnifiedPeerPipeline,user)).data[0];
+  const open=await pipeline(designer);
+  checkPrivate(open);
+  assert.deepEqual(open.earnings,{amount:"200.00",locked:true,final:false});
+  assert.equal((await pipeline(creator)).agreed_price,"1000.00");
+  assert.equal((await call(wallet.getWalletBalance,designer)).data.pending_escrow_balance,"200.00");
+  await db.query("UPDATE bookings SET status='review_final' WHERE id=$1",[id]);
+  assert.equal((await call(controller.releaseP2PPayout,creator,{id})).payout.netAmount,200);
+  assert.equal((await call(controller.releaseP2PPayout,creator,{id})).idempotent,true);
+  const completed=await pipeline(designer);
+  checkPrivate(completed);
+  assert.deepEqual(completed.earnings,{amount:"200.00",final:true});
+  const balance=(await call(wallet.getWalletBalance,designer)).data;
+  assert.equal(balance.pending_escrow_balance,"0.00");
+  assert.equal(balance.available_balance,"200.00");
+  const ledger=(await call(wallet.getEarningsLedger,designer)).data;
+  assert.equal(ledger.length,1);
+  checkPrivate(ledger[0]);
+  assert.equal(ledger[0].net_amount,"200.00");
+  const profile=(await db.query("SELECT tier, commission_rate FROM designer_profiles WHERE user_id=$1",[designer])).rows[0];
+  assert.equal(profile.tier,"diamond");
+  assert.equal(Number(profile.commission_rate),30);
+});
+
+test("all plans and preview quotes have one flat five dollar fee", async () => {
   const previous = { ...process.env };
   process.env.STRIPE_SECRET_KEY = "sk_test_fixture";
   process.env.CREATOR_SUBSCRIPTION_BASIC_TEST_PRICE_ID = "price_basic_fixture";
   process.env.CREATOR_SUBSCRIPTION_PRO_TEST_PRICE_ID = "price_pro_fixture";
-  const db = { query: async (_sql, args) => ({ rows: [{ tier: args[1], version: 1, booking_fee_usd_cents: 500, rewards_per_1000_usd: 0, alteration_limit: 1, purchase_discount_percent: 0 }] }) };
+  const db = { query: async (_sql, args) => ({ rows: [{ tier: args[1], version: 1, booking_fee_usd_cents: 0, rewards_per_1000_usd: 0, alteration_limit: 1, purchase_discount_percent: 0 }] }) };
   try {
     for (const id of ["price_basic_fixture", "price_pro_fixture"]) {
-      assert.equal((await bookingTerms(db, { id: "user", stripe_subscription_price_id: id }, true, 10000)).fee_cents, 0);
+      assert.equal((await bookingTerms(db, { id: "user", stripe_subscription_price_id: id }, true, 10000)).fee_cents, 500);
     }
-    assert.equal((await bookingTerms(db, { id: "user", stripe_subscription_price_id: "price_unknown" }, true, 10000)).fee_cents, 1000);
-    assert.equal((await bookingTerms(db, { id: "user" }, false, 1000)).fee_cents, 200);
+    assert.equal((await bookingTerms(db, { id: "user", stripe_subscription_price_id: "price_unknown" }, true, 10000)).fee_cents, 500);
+    for (const cents of [0, 1000, 20000, 100000, 300000]) {
+      assert.equal((await bookingTerms(db, { id: "user" }, false, cents)).fee_cents, 500);
+    }
+    for (const tier of ["free","basic","pro","enterprise"]) {
+      assert.equal(publicPlan({tier,booking_fee_usd_cents:0}).booking_fee_usd_cents, 500);
+    }
   } finally {
     for (const key of ["STRIPE_SECRET_KEY", "CREATOR_SUBSCRIPTION_BASIC_TEST_PRICE_ID", "CREATOR_SUBSCRIPTION_PRO_TEST_PRICE_ID"]) {
       if (previous[key] === undefined) delete process.env[key]; else process.env[key] = previous[key];

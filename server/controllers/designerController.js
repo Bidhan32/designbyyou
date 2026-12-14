@@ -1,4 +1,5 @@
 "use strict";
+const { pendingEarningsSql } = require("../services/bookingEarnings");
 
 const crypto = require("crypto");
 const db = require("../config/db");
@@ -570,7 +571,7 @@ exports.getDashboard = async (req, res) => {
       `
             SELECT
               w.available_balance,
-              w.pending_escrow_balance,
+              ${pendingEarningsSql("w.user_id")} AS pending_escrow_balance,
 
               (
                 SELECT COUNT(*)
@@ -2061,7 +2062,7 @@ exports.getPublicProfile = async (req, res) => {
     return res.status(200).json({
       status: "success",
 
-      data: profileQuery.rows[0],
+      data: { ...profileQuery.rows[0], commission_rate: undefined },
     });
   } catch (error) {
     console.error("Public profile fetch failed:", error);
@@ -2214,8 +2215,7 @@ exports.updateProfile = async (req, res) => {
               dp.city,
               dp.country,
               dp.tier,
-              dp.xp_points,
-              dp.commission_rate
+              dp.xp_points
 
             FROM users u
 
@@ -2278,8 +2278,7 @@ exports.getMe = async (req, res) => {
               dp.city,
               dp.country,
               dp.tier,
-              dp.xp_points,
-              dp.commission_rate
+              dp.xp_points
 
             FROM users u
 

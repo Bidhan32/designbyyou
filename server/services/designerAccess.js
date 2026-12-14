@@ -45,6 +45,7 @@ async function designerTerms(db, creatorId, designerId, plan, base) {
 }
 
 function publicPlan(plan) {
+  plan = { ...plan, booking_fee_usd_cents: require("./bookingMembership").BOOKING_FEE_CENTS };
   const multiplier = {basic:1,pro:2}[plan.tier];
   if (!multiplier) return plan.tier === "enterprise"
     ? {...plan,minimum_discount_booking_cents:1000000} : plan;

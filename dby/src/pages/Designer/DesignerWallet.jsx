@@ -913,9 +913,7 @@ export default function DesignerWallet() {
           "Reference",
           "Type",
           "Sender",
-          "Gross",
-          "Platform Fee",
-          "Net",
+          "Earnings",
           "Booking Status",
           "Created At",
         ],
@@ -925,8 +923,6 @@ export default function DesignerWallet() {
           entry.reference_id,
           entry.transaction_type,
           entry.sender_name,
-          entry.gross_amount,
-          entry.platform_fee_deducted,
           entry.net_amount,
           entry.booking_status,
           entry.created_at,
@@ -1004,11 +1000,11 @@ export default function DesignerWallet() {
     },
 
     {
-      title: "Project Funds Pending",
+      title: "Pending Earnings",
 
       value: metrics.pendingEscrow,
 
-      description: "Project funds awaiting release to your wallet",
+      description: "Your share of funded bookings awaiting release",
     },
 
     {
@@ -1928,18 +1924,14 @@ export default function DesignerWallet() {
                 Earnings Table
                 =========================================*/
 
-                <table className="w-full min-w-[920px] text-left">
+                <table className="w-full min-w-[680px] text-left">
                   <thead className="bg-canvas text-[11px] font-semibold uppercase tracking-[0.16em] text-muted dark:bg-subtle">
                     <tr>
                       <th className="px-6 py-4">Transaction</th>
 
                       <th className="px-6 py-4">Source</th>
 
-                      <th className="px-6 py-4 text-right">Gross</th>
-
-                      <th className="px-6 py-4 text-right">Fee</th>
-
-                      <th className="px-6 py-4 text-right">Net credit</th>
+                      <th className="px-6 py-4 text-right">Earnings</th>
 
                       <th className="px-6 py-4">Date</th>
                     </tr>
@@ -1982,16 +1974,6 @@ export default function DesignerWallet() {
                           </p>
                         </td>
 
-                        <td className="px-6 py-5 text-right font-mono text-muted">
-                          {money(entry.gross_amount)}
-                        </td>
-
-                        <td className="px-6 py-5 text-right font-mono text-action">
-                          {safeNumber(entry.platform_fee_deducted) > 0
-                            ? `-${money(entry.platform_fee_deducted)}`
-                            : money(0)}
-                        </td>
-
                         <td className="px-6 py-5 text-right font-mono font-bold text-action">
                           +{money(entry.net_amount)}
                         </td>
@@ -2004,7 +1986,7 @@ export default function DesignerWallet() {
 
                     {earnings.length === 0 && (
                       <tr>
-                        <td colSpan={6} className="px-6 py-20 text-center">
+                        <td colSpan={4} className="px-6 py-20 text-center">
                           <FileText
                             className="mx-auto text-muted"
                             size={32}

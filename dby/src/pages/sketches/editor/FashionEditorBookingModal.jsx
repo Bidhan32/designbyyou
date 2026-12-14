@@ -363,7 +363,7 @@ export default function FashionEditorBookingModal({
               {Number(price) > 0 && <p className="text-sm text-muted">{bookingRewardEstimate(price)}</p>}
               {selectedDesigner && <DesignerAccess id={designerId} />}
               {selectedDesigner && <p className="text-xs text-muted">Selected: <span className="font-semibold text-ink">{selectedDesigner.full_name}</span>. Your booking price and deadline must already be agreed.</p>}
-              <p className="rounded-md border border-line bg-subtle p-3 text-xs leading-5 text-action">Creating a booking starts your existing Stripe checkout and may reserve this designer’s date. Your actual total, including any applicable connection fee, appears on the payment screen. Please confirm the price with the designer before proceeding.</p>
+              <p className="rounded-md border border-line bg-subtle p-3 text-xs leading-5 text-action">Creating a booking starts your existing Stripe checkout and may reserve this designer’s date. Your total includes a $5 booking fee and any one-time level unlock. Review the breakdown before paying.</p>
               {preparedRequestRef.current && <p className="text-xs text-action">Retrying the same booking request and saved design version. Do not open another booking for this request.</p>}
             </form>
           )}

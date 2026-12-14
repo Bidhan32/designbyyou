@@ -496,7 +496,7 @@ const membershipCardDetails = {
     description: "Try the AI tools and book a designer as you need one.",
     benefits: [
       "50 AI credits each month",
-      "Booking fee based on design price",
+      "Flat $5 booking fee",
       "Standard booking prices (0% discount)",
       "No booking reward points",
       "1 alteration per booking",
@@ -507,7 +507,7 @@ const membershipCardDetails = {
     benefits: [
       "1,500 AI credits each month",
       "10% of unused credits roll into the next month for AI tools",
-      "Booking connection fee waived",
+      "Flat $5 booking fee",
       "1× designer level discount: 1% to 5% off. Bronze discounts start at $200 in completed bookings.",
       "5 reward points per $1,000 spent on eligible bookings",
       "2 alterations per booking",
@@ -518,7 +518,7 @@ const membershipCardDetails = {
     benefits: [
       "4,500 AI credits each month",
       "10% of unused credits roll into the next month for AI tools",
-      "Booking connection fee waived",
+      "Flat $5 booking fee",
       "2× designer level discount: 2% to 10% off. Bronze discounts start at $200 in completed bookings.",
       "10 reward points per $1,000 spent on eligible bookings",
       "3 alterations per booking",

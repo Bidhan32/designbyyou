@@ -1490,13 +1490,15 @@ function DesignerBookingDetail() {
                 {statusDetails.description}
               </p>
 
+              {booking.earnings && (
+                <div className="mt-4 flex items-center justify-between gap-3 rounded-md border border-line p-3 text-sm">
+                  <span>{booking.earnings.final ? "Credited to your wallet" : booking.earnings.locked ? "Your earnings" : "Estimated earnings"}</span>
+                  <strong className="font-mono text-lg text-action">{formatCurrency(booking.earnings.amount)}</strong>
+                </div>
+              )}
               <BookingNextStep booking={booking} role="designer" />
               {booking.dispute_hold && <p role="alert" className="mt-3 font-semibold">Payment disputed. Payouts are on hold pending review.</p>}
-              {booking.earnings && <aside className="mt-4 rounded-lg border border-line p-3 text-sm">
-                <strong>{booking.earnings.final ? "Credited to your wallet" : "Estimated earnings"} {formatCurrency(booking.earnings.amount)}</strong>
-                {booking.earnings.percent && <p>Your share is {booking.earnings.percent}% of {formatCurrency(booking.agreed_price)} before creator discounts. Fees are excluded.</p>}
-                {!booking.earnings.final && <p>Estimated at <span className="capitalize">{booking.earnings.level}</span>. Your level at completion determines the final amount.</p>}
-              </aside>}
+
 
               <div className="mt-7 space-y-3">
                 {primaryAction && (
@@ -1915,16 +1917,6 @@ function DesignerBookingDetail() {
               </div>
 
               <div className="mt-6 space-y-4">
-                <div className="flex items-center justify-between gap-4 border-b border-line pb-4">
-                  <span className="text-sm text-muted">
-                    Agreed value
-                  </span>
-
-                  <strong className="font-mono text-lg text-action">
-                    {formatCurrency(booking.agreed_price)}
-                  </strong>
-                </div>
-
                 <div className="flex items-center justify-between gap-4 border-b border-line pb-4">
                   <span className="text-sm text-muted">
                     Payment status

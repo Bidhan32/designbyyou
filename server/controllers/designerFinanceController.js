@@ -1,4 +1,5 @@
 "use strict";
+const { pendingEarningsSql } = require("../services/bookingEarnings");
 
 /*
 =========================================================
@@ -625,7 +626,7 @@ exports.getWalletBalance = async (req, res) => {
           `
               SELECT
                 available_balance,
-                pending_escrow_balance,
+                ${pendingEarningsSql("designer_wallets.user_id")} AS pending_escrow_balance,
                 pending_payout_balance
 
               FROM designer_wallets
@@ -860,8 +861,6 @@ exports.getEarningsLedger = async (req, res) => {
               t.reference_id,
               t.sender_id,
               t.receiver_id,
-              t.gross_amount,
-              t.platform_fee_deducted,
               t.net_amount,
               t.transaction_type,
               t.stripe_payment_intent_id,
@@ -917,10 +916,6 @@ exports.getEarningsLedger = async (req, res) => {
       sender_id: row.sender_id,
 
       receiver_id: row.receiver_id,
-
-      gross_amount: Number(row.gross_amount || 0).toFixed(2),
-
-      platform_fee_deducted: Number(row.platform_fee_deducted || 0).toFixed(2),
 
       net_amount: Number(row.net_amount || 0).toFixed(2),
 
@@ -1758,7 +1753,7 @@ exports.requestPayout = async (req, res) => {
         `
               SELECT
                 available_balance,
-                pending_escrow_balance,
+                ${pendingEarningsSql("designer_wallets.user_id")} AS pending_escrow_balance,
                 pending_payout_balance
 
               FROM designer_wallets
@@ -1796,7 +1791,7 @@ exports.requestPayout = async (req, res) => {
       `
             SELECT
               available_balance,
-              pending_escrow_balance,
+              ${pendingEarningsSql("designer_wallets.user_id")} AS pending_escrow_balance,
               pending_payout_balance
 
             FROM designer_wallets
@@ -1900,7 +1895,7 @@ exports.requestPayout = async (req, res) => {
 
             RETURNING
               available_balance,
-              pending_escrow_balance,
+              ${pendingEarningsSql("designer_wallets.user_id")} AS pending_escrow_balance,
               pending_payout_balance
           `,
       [requestedAmount, designerId],
@@ -2266,7 +2261,7 @@ exports.cancelPayoutRequest = async (req, res) => {
 
             RETURNING
               available_balance,
-              pending_escrow_balance,
+              ${pendingEarningsSql("designer_wallets.user_id")} AS pending_escrow_balance,
               pending_payout_balance
           `,
       [amount, designerId],

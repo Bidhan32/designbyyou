@@ -35,7 +35,7 @@ test("live invoice fixtures grant Basic and Pro once, carry unused credits, and 
   assert.deepEqual(periods.rows,[{tier:"basic",granted:1500,carried:0},{tier:"pro",granted:4500,carried:140}]);
 
   const unknown = await bookingTerms(db, { id:creatorId, stripe_subscription_price_id:"price_unrecognized" }, true, 10000);
-  assert.equal(unknown.fee_cents,1000);
+  assert.equal(unknown.fee_cents,500);
   assert.equal(unknown.tier,"free");
   assert.equal(unknown.rewards_per_1000_usd,0);
   const free = await bookingTerms(db, { id:creatorId }, false, 100000);
@@ -49,7 +49,7 @@ test("live invoice fixtures grant Basic and Pro once, carry unused credits, and 
   await db.query("INSERT INTO membership_plan_versions VALUES('enterprise',2,NULL,10000,0,8,6,20)");
   await db.query("INSERT INTO creator_enterprise_terms(user_id,plan_version,starts_at,ends_at) VALUES($1,2,now()-interval '1 day',now()+interval '30 days')",[creatorId]);
   const terms=await bookingTerms(db,{id:creatorId},false,10000);
-  assert.deepEqual(terms,{tier:"enterprise",version:2,fee_cents:0,discount_percent:0,discount_cents:0,rewards_per_1000_usd:8,alterations:6});
+  assert.deepEqual(terms,{tier:"enterprise",version:2,fee_cents:500,discount_percent:0,discount_cents:0,rewards_per_1000_usd:8,alterations:6});
   for (const [price, discount] of [[999999,0],[1000000,350000],[1200000,420000]]) {
     assert.equal((await bookingTerms(db,{id:creatorId},false,price)).discount_cents,discount);
   }

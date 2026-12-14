@@ -1,3 +1,4 @@
+const { pendingEarningsSql } = require("../services/bookingEarnings");
 const db = require('../config/db');
 const Replicate = require('replicate');
 /**
@@ -13,7 +14,7 @@ exports.getMyProfile = async (req, res) => {
                    dp.portfolio_url, dp.bio, dp.address_line, dp.city, dp.country, 
                    dp.tier, dp.xp_points, dp.avg_rating, dp.total_completed_bookings,
                    COALESCE(w.available_balance, 0.00) as available_balance, 
-                   COALESCE(w.pending_escrow_balance, 0.00) as pending_escrow_balance
+                   ${pendingEarningsSql("w.user_id")} as pending_escrow_balance
             FROM users u
             LEFT JOIN designer_profiles dp ON u.id = dp.user_id
             LEFT JOIN designer_wallets w ON u.id = w.user_id
@@ -122,7 +123,7 @@ exports.getDashboardMetrics = async (req, res) => {
             // Pitches submitted to creator posts that are currently under review
             db.query(`SELECT COUNT(*)::int as pending_pitches FROM designer_pitches WHERE designer_id = $1 AND status = 'pending'`, [designerId]),
             // Financial snapshot from their wallet
-            db.query(`SELECT available_balance, pending_escrow_balance FROM designer_wallets WHERE user_id = $1`, [designerId])
+            db.query(`SELECT available_balance, ${pendingEarningsSql("designer_wallets.user_id")} AS pending_escrow_balance FROM designer_wallets WHERE user_id = $1`, [designerId])
         ]);
 
         const wallet = metricQueries[3].rows[0] || { available_balance: "0.00", pending_escrow_balance: "0.00" };
