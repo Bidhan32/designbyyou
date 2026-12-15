@@ -2,7 +2,8 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
 const esbuild = require('esbuild');
-const dom = new JSDOM('<div id="root"></div>', { url: 'https://dby.test/' });
+const dom = new JSDOM('<div id="root"></div>', { url: 'https://dby.test/', pretendToBeVisual: true });
+globalThis.requestAnimationFrame = dom.window.requestAnimationFrame;
 for (const name of ['window', 'document', 'HTMLElement', 'Event', 'MouseEvent']) globalThis[name] = dom.window[name];
 globalThis.sessionStorage = window.sessionStorage;
 window.scrollTo = () => {};
@@ -12,6 +13,7 @@ const { act } = React;
 const { createRoot } = require('react-dom/client');
 const { MemoryRouter } = require('react-router-dom');
 const id = '00000000-0000-4000-8000-000000000001';
+let cancellations = 0, finishCancel;
 let root, finishPayment, confirms = 0, verifies = 0, failVerify = true, status = 'requires_payment_method';
 const user = { id: 'creator', full_name: 'Creator', email: 'creator@example.test' };
 globalThis.__checkout = {
@@ -23,6 +25,11 @@ globalThis.__checkout = {
       payment: { baseAmount: 100, connectionFee: 5, totalCharged: 105, currency: 'usd' },
     } : { data: url.endsWith('/designers') ? [{ id: 'designer', full_name: 'Linen Studio' }] : [] } }),
     post: async url => {
+      if (url === `/p2p-bookings/${id}/cancel-checkout`) {
+        cancellations++;
+        return new Promise(resolve => { finishCancel = resolve; });
+      }
+      if (url === `/p2p-bookings/${id}/check-payment`) return { data: { status: "success" } };
       assert.equal(url, '/p2p-bookings/verify-escrow');
       verifies++;
       if (failVerify) throw new Error('Confirmation temporarily unavailable');
@@ -67,16 +74,41 @@ globalThis.__checkout = {
   assert.equal(document.querySelector('h1').textContent, 'Linen shirt');
   assert.match(document.querySelector('h1').parentElement.textContent, /Booking with Linen Studio/);
   assert.equal(document.querySelector('aside input'), null);
+  const button = label => [...document.querySelectorAll('button')].find(b => b.textContent.trim() === label);
+  const click = label => act(async () => button(label).click());
+  await mount();
+  await click('Pay Later');
+  assert.equal(document.querySelector('[role="dialog"]'), null);
+  await click('Continue Payment');
+  await click('Cancel Booking');
+  await click('Keep Booking');
+  assert.equal(cancellations, 0);
+  await click('Cancel Booking');
+  await act(async () => {
+    const yes = button('Yes, cancel booking');
+    yes.click();
+    yes.click();
+  });
+  assert.equal(cancellations, 1);
+  assert.ok(button('Keep Booking').disabled);
+  await act(async () => finishCancel({ data: { status: 'error' } }));
+  assert.ok(button('View My Bookings'));
+  await click('Retry cancellation');
+  await act(async () => finishCancel({ data: { status: 'success' } }));
+  assert.equal(document.querySelector('[role="dialog"]'), null);
+  assert.equal(confirms, 0);
   await mount();
   assert.match(document.querySelector('[role="dialog"]').textContent, /Total to pay[\s\S]*\$105\.00/);
   await submit();
   assert.equal(confirms, 1);
   assert.equal(document.querySelector('[aria-label="Close checkout"]').disabled, true);
+  assert.ok(button('Cancel Booking').disabled);
   await submit();
   assert.equal(confirms, 1);
   await act(async () => finishPayment({ paymentIntent: { status: 'succeeded' } }));
   assert.equal(verifies, 1);
   assert.match(document.body.textContent, /Check payment confirmation/);
+  assert.equal(button('Cancel Booking'), undefined);
   failVerify = false;
   await submit();
   assert.equal(verifies, 2);

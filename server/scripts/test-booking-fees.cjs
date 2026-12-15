@@ -61,6 +61,15 @@ test("checkout, escrow, designer views and settlement agree across a tier upgrad
   assert.equal(intent.amount,110500);
   assert.equal(checkout.payment.accessFee,100);
   assert.equal(checkout.payment.connectionFee,5);
+  assert.equal((await call(controller.getUnifiedPeerPipeline,designer)).data.length,0);
+  assert.equal((await call(controller.getUnifiedPeerPipeline,creator)).data.length,1);
+  assert.equal((await db.query("SELECT * FROM booking_emails")).rowCount,0);
+  for (const fn of [controller.acceptProject,controller.rejectProject,controller.getBookingDesignSnapshot,controller.getWhatsAppContact]) {
+    const res={status(code){this.code=code;return this;},json(value){this.body=value;return this;},set() {return this;}};
+    await fn({user:{id:designer,role:"designer"},params:{id},body:{reason:"Draft should be private"}},res);
+    assert.ok([403,404,409].includes(res.code),res.body?.message);
+  }
+  await call(controller.checkPayment,creator,{id});
   const paid=await controller.processEscrowLockInternal({...intent,status:"succeeded",amount_received:intent.amount},db);
   assert.equal(paid.success,true,paid.reason);
   const checkPrivate = row => {

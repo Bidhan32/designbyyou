@@ -119,7 +119,7 @@ exports.getDashboardMetrics = async (req, res) => {
             // Active design concepts published on the feed
             db.query(`SELECT COUNT(*)::int as published_designs FROM designs WHERE owner_id = $1`, [designerId]),
             // Total active contract agreements being worked on right now
-            db.query(`SELECT COUNT(*)::int as active_contracts FROM bookings WHERE designer_id = $1 AND status IN ('pending', 'progress', 'review')`, [designerId]),
+            db.query(`SELECT COUNT(*)::int as active_contracts FROM bookings WHERE designer_id = $1 AND request_sent_at IS NOT NULL AND status IN ('funded', 'progress', 'review')`, [designerId]),
             // Pitches submitted to creator posts that are currently under review
             db.query(`SELECT COUNT(*)::int as pending_pitches FROM designer_pitches WHERE designer_id = $1 AND status = 'pending'`, [designerId]),
             // Financial snapshot from their wallet

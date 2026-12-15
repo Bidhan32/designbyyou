@@ -12,11 +12,13 @@ async function deliverNext() {
   if (!item) return false;
   const key = [item.booking_id,item.event,item.recipient,item.attempts];
   try {
-    const {rows:[b]} = await db.query(`SELECT b.status,b.scheduled_at,b.deadline,b.creator_timezone,
+    const {rows:[b]} = await db.query(`SELECT b.status,b.escrow_locked,b.request_sent_at,b.scheduled_at,b.deadline,b.creator_timezone,
       c.email AS creator_email,d.email AS designer_email,h.timezone AS designer_timezone
       FROM bookings b JOIN users c ON c.id=b.creator_id JOIN users d ON d.id=b.designer_id
       LEFT JOIN designer_hours h ON h.designer_id=d.id WHERE b.id=$1`,[item.booking_id]);
-    if (b && !["cancelled","cancellation_pending","refund_pending","refund_failed","completed"].includes(b.status)) {
+    if (b?.escrow_locked && b.request_sent_at &&
+        ((item.event === "requested" && b.status === "funded") ||
+         (item.event === "confirmed" && b.status === "progress"))) {
       const designer = item.recipient === "designer";
       const confirmed = item.event === "confirmed";
       const title = confirmed ? "Booking confirmed" : designer ? "New booking request" : "Booking request received";
@@ -28,7 +30,7 @@ async function deliverNext() {
         ? "Payment has been received and the designer has accepted the booking. You can now follow the project in DesignByYou."
         : designer
           ? "A creator has sent you a design brief. Open the request to review the project and its schedule."
-          : "Your design brief has been sent. We will send a separate confirmation once payment is received and the designer accepts.";
+          : "Your payment is secured and your brief has been sent. We will let you know when the designer accepts.";
       const details = [
         ["Appointment", b.scheduled_at ? format(b.scheduled_at) + " (" + timezone + ") for 30 minutes" : "Project only"],
         ["Project deadline", format(b.deadline) + " (" + timezone + ")"],

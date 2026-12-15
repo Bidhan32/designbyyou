@@ -12933,7 +12933,7 @@ function FashionEditor() {
         documentTitle={documentData.name}
         previewDataUrl={designerBookingPreview}
         onComplete={({ type }) => {
-          if (type === "booking_created") showToast("Booking created. Complete secure payment to fund it.");
+          if (type === "booking_created") showToast("Private draft saved. Pay to send your request to the designer.");
           if (type === "payment_verified") showToast("Booking paid and private design attached successfully.");
         }}
       />

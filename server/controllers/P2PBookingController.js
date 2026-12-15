@@ -58,7 +58,6 @@ Designer acceptance in this workflow.
 */
 
 const WHATSAPP_CONTACT_ALLOWED_STATUSES = new Set([
-  BOOKING_STATUS.AWAITING_PAYMENT,
   BOOKING_STATUS.PROGRESS,
   BOOKING_STATUS.REVIEW_PROTOTYPE,
   BOOKING_STATUS.FINAL_PRODUCTION,
@@ -72,8 +71,6 @@ const WHATSAPP_BOOKING_MESSAGE =
   "Hi, I'm contacting you about our DesignByYou booking.";
 
 const ACTIVE_SCHEDULE_STATUSES = Object.freeze([
-  BOOKING_STATUS.PENDING,
-  BOOKING_STATUS.AWAITING_PAYMENT,
   BOOKING_STATUS.FUNDED,
   BOOKING_STATUS.PROGRESS,
   BOOKING_STATUS.REVIEW_PROTOTYPE,
@@ -93,7 +90,6 @@ const AUTOMATIC_CANCELLATION_STATUSES = new Set([
 ]);
 
 const DESIGNER_REJECTION_STATUSES = new Set([
-  BOOKING_STATUS.PENDING,
   BOOKING_STATUS.FUNDED,
 ]);
 
@@ -1377,6 +1373,10 @@ async function cancelBookingSafely({
 
     const currentStatus = normalizeStatus(booking.status);
 
+    if (booking.designer_id === userId && !booking.request_sent_at) {
+      await rollbackQuietly(preparationClient);
+      return sendError(res, 404, "Booking not found.");
+    }
     if (mode === "designer_rejection") {
       if (booking.designer_id !== userId) {
         await rollbackQuietly(preparationClient);
@@ -2669,6 +2669,7 @@ exports.processEscrowLockInternal = async (paymentIntentObject, client) => {
       idempotent: true,
       bookingId,
       status: booking.status,
+      needsAppointment: Boolean(booking.needs_appointment),
       message: "Escrow was already locked.",
     };
   }
@@ -2742,11 +2743,10 @@ exports.processEscrowLockInternal = async (paymentIntentObject, client) => {
     };
   }
 
-  const nextStatus = [BOOKING_STATUS.AWAITING_PAYMENT, "accepted"].includes(
-    currentStatus,
-  )
-    ? BOOKING_STATUS.PROGRESS
-    : BOOKING_STATUS.FUNDED;
+  // A verified charge must always be accounted for, even if another payment
+  // won the appointment during authentication. Keep that request private.
+  const nextStatus = BOOKING_STATUS.FUNDED;
+  const needsAppointment = await availability.checkSettlementSlot(client, booking, ACTIVE_SCHEDULE_STATUSES);
 
   await client.query(
     `
@@ -2853,6 +2853,7 @@ exports.processEscrowLockInternal = async (paymentIntentObject, client) => {
     success: true,
     bookingId,
     status: nextStatus,
+    needsAppointment,
 
     payment: {
       baseAmount: centsToMoney(baseCents),
@@ -3025,7 +3026,7 @@ exports.getBookingDesignSnapshot = async (req, res) => {
                    FROM public.booking_tool_references r WHERE r.booking_id = b.id) AS tool_references
          FROM public.bookings b LEFT JOIN public.booking_design_snapshots s ON b.id = s.booking_id
          WHERE b.id = $1::uuid
-           AND (b.creator_id = $2::uuid OR b.designer_id = $2::uuid)
+           AND (b.creator_id = $2::uuid OR (b.designer_id = $2::uuid AND b.request_sent_at IS NOT NULL))
          LIMIT 1`,
       [bookingId, userId],
     );
@@ -3053,7 +3054,7 @@ exports.getUnifiedPeerPipeline = async (req, res) => {
       `
             SELECT
               b.*,
-              booking_follow_up(b) AS follow_up_at,
+              CASE WHEN NOT b.needs_appointment THEN booking_follow_up(b) END AS follow_up_at,
               (SELECT total_completed_bookings FROM designer_profiles WHERE user_id=b.designer_id) AS designer_completed,
               (SELECT net_amount FROM transactions WHERE reference_id=b.id AND transaction_type='escrow_release' LIMIT 1) AS credited,
               CASE WHEN b.membership_terms IS NOT NULL THEN greatest(0,
@@ -3096,8 +3097,7 @@ exports.getUnifiedPeerPipeline = async (req, res) => {
 
               OR
 
-              b.designer_id =
-                $1
+              (b.designer_id = $1 AND b.request_sent_at IS NOT NULL)
 
             ORDER BY
               b.updated_at DESC,
@@ -3166,7 +3166,7 @@ exports.getWhatsAppContact = async (req, res) => {
           id,
           creator_id,
           designer_id,
-          status
+          status, request_sent_at
 
         FROM bookings
 
@@ -3187,7 +3187,7 @@ exports.getWhatsAppContact = async (req, res) => {
     Do not allow administrators or unrelated authenticated users
     to retrieve private booking-participant contact information.
     */
-    if (!bookingParticipantAllowed(booking, userId)) {
+    if (!booking.request_sent_at || !bookingParticipantAllowed(booking, userId)) {
       return sendError(
         res,
         403,
@@ -3349,6 +3349,10 @@ exports.acceptProject = async (req, res) => {
       return sendError(res, 404, "The booking was not found.");
     }
 
+    if (!booking.request_sent_at || !booking.escrow_locked) {
+      await rollbackQuietly(client);
+      return sendError(res, 409, "Only paid booking requests can be accepted.");
+    }
     if (booking.designer_id !== designerId) {
       await rollbackQuietly(client);
 
@@ -3376,7 +3380,7 @@ exports.acceptProject = async (req, res) => {
     }
 
     if (
-      [BOOKING_STATUS.AWAITING_PAYMENT, BOOKING_STATUS.PROGRESS].includes(
+      [BOOKING_STATUS.PROGRESS].includes(
         currentStatus,
       )
     ) {
@@ -3394,7 +3398,7 @@ exports.acceptProject = async (req, res) => {
     }
 
     if (
-      ![BOOKING_STATUS.PENDING, BOOKING_STATUS.FUNDED, "accepted"].includes(
+      ![BOOKING_STATUS.FUNDED, "accepted"].includes(
         currentStatus,
       )
     ) {
@@ -3403,9 +3407,7 @@ exports.acceptProject = async (req, res) => {
       return sendError(res, 400, "The booking is not in an acceptable state.");
     }
 
-    const nextStatus = booking.escrow_locked
-      ? BOOKING_STATUS.PROGRESS
-      : BOOKING_STATUS.AWAITING_PAYMENT;
+    const nextStatus = BOOKING_STATUS.PROGRESS;
 
     const updated = await client.query(
       `
@@ -4400,6 +4402,135 @@ exports.releaseP2PPayout = async (req, res) => {
     return sendError(res, 500, "The payout could not be released safely.");
   } finally {
     client.release();
+  }
+};
+
+// Check the quote and slot immediately before Stripe confirmation. This is
+// deliberately read-only: an abandoned checkout must never hold a time.
+exports.checkPayment = async (req, res) => {
+  const id = String(req.params.id);
+  const creator = getAuthenticatedUserId(req);
+  if (!isUuid(id)) return sendError(res, 400, "Invalid booking.");
+  const { rows: [booking] } = await db.query(
+    "SELECT * FROM bookings WHERE id=$1 AND creator_id=$2", [id, creator]);
+  if (!booking) return sendError(res, 404, "Booking not found.");
+  if (!["pending", "awaiting_payment"].includes(booking.status) || booking.escrow_locked ||
+      !booking.stripe_payment_intent_id) {
+    return sendError(res, 409, "Check the payment status in My Bookings before continuing.");
+  }
+  const { ttlMinutes } = require("../services/p2pBookingExpiryService").getP2PBookingExpiryConfig();
+  if (Date.now() >= +new Date(booking.created_at) + ttlMinutes * 60000 ||
+      Date.now() >= +new Date(booking.deadline)) {
+    return sendError(res, 409, "This draft or its deadline has expired. Start a new booking.");
+  }
+  const { rows } = await db.query("SELECT id, role, approval_status, is_email_verified, subscription_tier, subscription_status, stripe_subscription_price_id FROM users WHERE id=ANY($1::uuid[])", [[creator, booking.designer_id]]);
+  const user = rows.find(row => row.id === creator);
+  if (!user?.is_email_verified || !isEligibleDesignerForNewBooking(rows.find(row => row.id === booking.designer_id))) {
+    return sendError(res, 409, "This booking is no longer available for payment.");
+  }
+  if (booking.scheduled_at && !await availability.isOpen(db, booking.designer_id,
+      new Date(booking.scheduled_at), ACTIVE_SCHEDULE_STATUSES)) {
+    return sendError(res, 409, "This appointment is no longer available. Choose another time in My Bookings.", "SLOT_UNAVAILABLE");
+  }
+  const quote = booking.membership_terms;
+  if (quote) {
+    const base = moneyToCents(booking.agreed_price);
+    const plan = await bookingTerms(db, user, isActiveSubscription(user), base);
+    const terms = await designerTerms(db, creator, booking.designer_id, plan, base);
+    if (!terms || terms.unlock_pending || ["access_cents","discount_cents","fee_cents","access_rank"]
+      .some(key => (quote[key] ?? 0) !== (terms[key] ?? 0))) {
+      return sendError(res, 409, "Your booking terms have changed. Cancel this draft and review a new quote.");
+    }
+  }
+  return res.status(200).json({ status: "success" });
+};
+
+exports.chooseAppointment = async (req, res) => {
+  const id = String(req.params.id);
+  const slot = req.body?.scheduled_at === null ? null : parseRequiredFutureDate(req.body?.scheduled_at);
+  if (!isUuid(id) || (!slot && req.body?.scheduled_at !== null)) return sendError(res, 400, "Choose a future appointment.");
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    const row = await loadBookingForUpdate(client, id);
+    if (!row || row.creator_id !== getAuthenticatedUserId(req) || row.request_sent_at ||
+        !(row.status === "funded" && row.escrow_locked && row.needs_appointment ||
+          ["pending","awaiting_payment"].includes(row.status) && !row.escrow_locked)) {
+      await client.query("ROLLBACK");
+      return sendError(res, 409, "This booking cannot be rescheduled.");
+    }
+    await availability.lock(client, row.designer_id);
+    if (slot && (+slot + 1800000 > +new Date(row.deadline) ||
+        !await availability.isOpen(client, row.designer_id, slot, ACTIVE_SCHEDULE_STATUSES))) {
+      await client.query("ROLLBACK");
+      return sendError(res, 409, "Choose an available time before the deadline.");
+    }
+    await client.query("UPDATE bookings SET scheduled_at=$1, stage_started_at=CASE WHEN needs_appointment THEN now() ELSE stage_started_at END, needs_appointment=false, updated_at=now() WHERE id=$2", [slot, id]);
+    await client.query("COMMIT");
+    return res.json({ status: "success" });
+  } catch (error) {
+    await rollbackQuietly(client);
+    throw error;
+  } finally { client.release(); }
+};
+
+// Checkout never enters the paid cancellation/refund flow. Serialize with
+// funding and provider switches, and allow retry after an interrupted commit.
+exports.cancelCheckout = async (req, res) => {
+  const creatorId = getAuthenticatedUserId(req);
+  const id = String(req.params?.id || "").trim();
+  if (!creatorId || !isUuid(creatorId)) return sendError(res, 401, "Authentication is required.");
+  if (!isUuid(id)) return sendError(res, 400, "A valid booking ID is required.");
+
+  let client;
+  try {
+    client = await db.connect();
+    await client.query("BEGIN");
+    const booking = await loadBookingForUpdate(client, id);
+    if (!booking || booking.creator_id !== creatorId) {
+      await client.query("ROLLBACK");
+      return sendError(res, 404, "Booking not found.");
+    }
+    const status = normalizeStatus(booking.status);
+    if (status === BOOKING_STATUS.CANCELLED) {
+      await client.query("COMMIT");
+      return res.json({ status: "success", idempotent: true });
+    }
+    const conflict = async () => {
+      await client.query("ROLLBACK");
+      return sendError(res, 409, "Payment or booking status changed. Check My Bookings before continuing.");
+    };
+    const intentId = booking.stripe_payment_intent_id;
+    if (![BOOKING_STATUS.PENDING, BOOKING_STATUS.AWAITING_PAYMENT].includes(status) ||
+        booking.escrow_locked || booking.stripe_refund_id || !intentId ||
+        (booking.payment_provider && booking.payment_provider !== "stripe")) {
+      return await conflict();
+    }
+
+    const intents = getStripeClient().paymentIntents;
+    const options = { timeout: 6000, maxNetworkRetries: 0 };
+    const intent = await intents.retrieve(intentId, {}, options);
+    if (intent.id !== intentId || intent.metadata?.booking_id !== id ||
+        intent.metadata?.creator_id !== creatorId || intent.metadata?.designer_id !== booking.designer_id ||
+        intent.amount_received > 0 ||
+        !["requires_payment_method", "requires_confirmation", "requires_action", "canceled"].includes(intent.status)) {
+      return await conflict();
+    }
+    if (intent.status !== "canceled") {
+      const result = await intents.cancel(intentId, {}, {
+        ...options, idempotencyKey: `p2p-booking:${id}:cancel-payment-intent`,
+      });
+      if (result.id !== intentId || result.status !== "canceled") return await conflict();
+    }
+    await finalizeUnpaidCancellation(client, id, "Creator cancelled during checkout", creatorId);
+    await client.query("COMMIT");
+    return res.json({ status: "success" });
+  } catch (error) {
+    await rollbackQuietly(client);
+    console.error("Checkout cancellation failed", id, error.code || error.name);
+    return sendError(res, 503, "Cancellation could not be confirmed. Retry or check My Bookings.");
+  } finally {
+    client?.release();
   }
 };
 

@@ -19,6 +19,7 @@ globalThis.__booking = { API: {
   },
   post: async (url, body) => {
     posts.push({ url, body });
+    if (url.endsWith("/check-payment") || url.endsWith("/cancel-checkout")) return { data: { status: "success" } };
     if (url.endsWith("/create")) {
       if (posts.filter(p => p.url.endsWith("/create")).length === 1) throw new Error("Temporary network failure");
       return { data: { booking: { id: "booking-1" }, clientSecret: "test_secret", payment: { baseAmount: 100, connectionFee: 5, totalCharged: 105 } } };
@@ -49,7 +50,7 @@ async function load(relative) {
 async function input(id, value) {
   const node = document.getElementById(id);
   const prototype = node.tagName === "SELECT" ? HTMLSelectElement.prototype : node.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-  await act(() => { Object.getOwnPropertyDescriptor(prototype, "value").set.call(node, value); node.dispatchEvent(new Event(node.tagName === "SELECT" ? "change" : "input", { bubbles: true })); });
+  await act(async () => { Object.getOwnPropertyDescriptor(prototype, "value").set.call(node, value); node.dispatchEvent(new Event(node.tagName === "SELECT" ? "change" : "input", { bubbles: true })); });
 }
 async function submit() { await act(async () => host.querySelector("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))); }
 async function click(text) { const node = [...host.querySelectorAll("button")].find(b => b.textContent === text); assert.ok(node, text); await act(async () => node.click()); }
@@ -71,7 +72,7 @@ async function click(text) { const node = [...host.querySelectorAll("button")].f
   await input("booking-designer", "designer-1"); await input("booking-brief", "Please make a prototype from my private design."); await input("booking-price", "100");
   await input("booking-deadline", new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10));
   await submit(); assert.equal(saves, 0); assert.match(host.textContent,/Choose an appointment/);
-  await act(()=>host.querySelector("fieldset input[type=checkbox]").click());
+  await act(async ()=>host.querySelector("fieldset input[type=checkbox]").click());
   await submit(); assert.equal(saves, 1); assert.equal(posts.length, 1);
   await submit(); assert.equal(saves, 1); assert.deepEqual(posts[0], posts[1]); assert.equal(posts[0].body.editor_project_version, 7);
   console.log("PASS Validation, current design save with preview, and identical booking retry");
@@ -79,10 +80,29 @@ async function click(text) { const node = [...host.querySelectorAll("button")].f
   await act(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
   assert.equal(closes, 0);
   console.log("PASS Escape respects the pending-payment close warning");
+  await click("Cancel Booking");
+  assert.equal(posts.length, 2);
   await click("Pay $105.00"); assert.equal(confirmations, 1); assert.equal(verificationAttempts, 1);
+  assert.doesNotMatch(host.textContent, /Cancel Booking/);
   await click("Retry payment verification"); assert.equal(confirmations, 1); assert.equal(verificationAttempts, 2);
   assert.equal(host.querySelector("a").getAttribute("href"), "/creator/bookings/booking-1");
   console.log("PASS Verification retries do not charge again; success links to booking details");
+  await act(() => root.unmount());
+  root = createRoot(host);
+  await act(async () => root.render(h(MemoryRouter, {}, h(Modal, { open: true, onClose: () => closes++,
+    onSaveProject: async () => ({ id: "123", version: 7 }) }))));
+  await input("booking-designer", "designer-1");
+  await input("booking-brief", "Please create a second prototype for this project.");
+  await input("booking-price", "100");
+  await input("booking-deadline", new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10));
+  await act(async () => host.querySelector("fieldset input[type=checkbox]").click());
+  await submit();
+  assert.match(host.textContent, /Pay Later/);
+  window.confirm = () => true;
+  await click("Cancel Booking");
+  assert.equal(posts.at(-1).url, "/p2p-bookings/booking-1/cancel-checkout");
+  assert.match(host.textContent, /Booking cancelled/);
+  assert.equal(confirmations, 1);
   await act(() => root.unmount());
   const Attachment = await load("../src/components/BookingDesignAttachment.jsx");
   globalThis.__booking.API.get = async () => ({ data: { data: { design_title: "Saved design", source_project_version: 7, snapshot_data: { bookingPreview: "data:image/png;base64,AAAA" } } } });

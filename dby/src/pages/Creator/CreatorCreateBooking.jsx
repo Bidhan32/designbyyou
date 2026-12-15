@@ -473,6 +473,7 @@ function CheckoutForm({
         await onPaymentSuccess();
         return;
       }
+      await API.post(`/p2p-bookings/${encodeURIComponent(bookingId)}/check-payment`);
       const result = await stripe.confirmCardPayment(clientSecret, {
         payment_method: {
           card,
@@ -742,7 +743,43 @@ export default function CreatorCreateBooking() {
   const [paymentNeedsVerification, setPaymentNeedsVerification] = useState(false);
   const createLock = useRef(false);
   const verifyLock = useRef(false);
-  const checkoutRef = useModalFocus(checkoutOpen && Boolean(createdBooking && clientSecret && payment), () => setCheckoutOpen(false), !verifying && !paymentProcessing);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState("");
+  const cancelLock = useRef(false);
+  const cancelTrigger = useRef(null);
+  const checkoutBusy = verifying || paymentProcessing || cancelling;
+  const canCancelCheckout = !paymentNeedsVerification &&
+    !createdBooking?.escrow_locked && ["pending", "awaiting_payment"].includes(createdBooking?.status);
+  function dismissCheckout() {
+    if (checkoutBusy || cancelLock.current) return;
+    if (cancelError) return navigate("/creator/bookings", { replace: true });
+    if (confirmCancel) {
+      setConfirmCancel(false);
+      requestAnimationFrame(() => cancelTrigger.current?.focus());
+    } else setCheckoutOpen(false);
+  }
+  const checkoutRef = useModalFocus(checkoutOpen && Boolean(createdBooking && clientSecret && payment), dismissCheckout, !checkoutBusy);
+
+  async function cancelCheckout() {
+    if (!confirmCancel || !canCancelCheckout || checkoutBusy || cancelLock.current) return;
+    cancelLock.current = true;
+    setCancelling(true);
+    try {
+      const { data } = await API.post(`/p2p-bookings/${encodeURIComponent(createdBooking.id)}/cancel-checkout`);
+      if (data?.status !== "success") throw new Error("Cancellation was not confirmed.");
+      setCheckoutOpen(false);
+      setClientSecret("");
+      setPayment(null);
+      clientRequestIdRef.current = createClientRequestId();
+      navigate("/creator/bookings", { replace: true });
+    } catch (error) {
+      setCancelError(apiError(error, "Cancellation could not be confirmed. Retry or check My Bookings."));
+    } finally {
+      cancelLock.current = false;
+      setCancelling(false);
+    }
+  }
 
   const [verificationError, setVerificationError] = useState("");
 
@@ -1186,6 +1223,10 @@ export default function CreatorCreateBooking() {
         throw new Error("Payment confirmation did not complete.");
       }
 
+      if (response.data.data?.needsAppointment) {
+        navigate(`/creator/bookings/${createdBooking.id}`, { replace: true });
+        return;
+      }
       setCheckoutOpen(false);
 
       setSuccess(true);
@@ -1216,7 +1257,7 @@ export default function CreatorCreateBooking() {
       verifyLock.current = false;
       setVerifying(false);
     }
-  }, [createdBooking?.id]);
+  }, [createdBooking?.id, navigate]);
 
   /*=======================================================
   Success Screen
@@ -1264,7 +1305,7 @@ export default function CreatorCreateBooking() {
           <p
             className="relative mx-auto mt-4 max-w-md text-sm leading-7 text-muted"
           >
-            Your payment is confirmed. Open your booking to follow the next steps.
+            {createdBooking.needs_appointment ? "Your payment is secured. Open your booking to choose another appointment." : "Your payment is confirmed. Open your booking to follow the next steps."}
           </p>
 
           <div
@@ -1732,7 +1773,7 @@ export default function CreatorCreateBooking() {
                         <h3
                           className="font-semibold text-action"
                         >
-                          Booking created — payment pending
+                          Private draft — pending payment
                         </h3>
 
                         <p
@@ -1740,8 +1781,7 @@ export default function CreatorCreateBooking() {
                         >
                           Booking #
                           {String(createdBooking.id).slice(0, 8).toUpperCase()}{" "}
-                          already exists. Continue that Stripe payment instead
-                          of creating another booking.
+                          is saved. Your designer receives the request only after payment. Appointment times are not reserved yet.
                         </p>
                       </div>
                     </div>
@@ -2136,11 +2176,7 @@ export default function CreatorCreateBooking() {
       {checkoutOpen && createdBooking && clientSecret && payment && (
         <div
           className="fixed inset-0 z-[100] overflow-y-auto bg-subtle p-4 dark:bg-black/85"
-          onMouseDown={() => {
-            if (!verifying && !paymentProcessing) {
-              setCheckoutOpen(false);
-            }
-          }}
+          onMouseDown={dismissCheckout}
         >
           <div
             className="flex min-h-full items-center justify-center py-8"
@@ -2150,7 +2186,7 @@ export default function CreatorCreateBooking() {
               tabIndex={-1}
               role="dialog"
               aria-modal="true"
-              aria-label="Secure booking payment"
+              aria-label={confirmCancel ? "Cancel booking" : "Secure booking payment"}
               onMouseDown={(event) => event.stopPropagation()}
               className="relative w-full max-w-lg overflow-hidden rounded-md border border-line bg-surface p-4"
             >
@@ -2158,7 +2194,26 @@ export default function CreatorCreateBooking() {
                 className="pointer-events-none absolute -right-20 -top-20 h-56 w-56 rounded-full bg-subtle blur-[70px]"
               />
 
-              <div className="relative z-10">
+              {confirmCancel && (
+                <div className="relative z-10 p-2">
+                  <h2 className="text-xl font-semibold text-ink">Cancel this booking?</h2>
+                  <p className="mt-2 text-sm leading-6 text-muted">
+                    If you cancel your booking with {designerName(selectedDesigner)}, you’ll need to start a new booking to pay later.
+                  </p>
+                  {cancelError && <p role="alert" className="mt-3 text-sm text-red-600">{cancelError}</p>}
+                  <div className="mt-5 grid gap-2 sm:grid-cols-2">
+                    <button type="button" autoFocus disabled={cancelling} onClick={dismissCheckout}
+                      className="rounded-md border border-line px-3 py-3 text-sm font-semibold text-ink hover:bg-subtle disabled:opacity-50">
+                      {cancelError ? "View My Bookings" : "Keep Booking"}
+                    </button>
+                    <button type="button" disabled={cancelling} onClick={cancelCheckout}
+                      className="rounded-md bg-red-700 px-3 py-3 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50">
+                      {cancelling ? "Cancelling…" : cancelError ? "Retry cancellation" : "Yes, cancel booking"}
+                    </button>
+                  </div>
+                </div>
+              )}
+              <div hidden={confirmCancel} className="relative z-10">
                 <div
                   className="flex items-start justify-between gap-5 border-b border-line pb-5"
                 >
@@ -2166,7 +2221,7 @@ export default function CreatorCreateBooking() {
                     <p
                       className="text-xs font-semibold tracking-normal text-action"
                     >
-                      Stripe Secure Checkout
+                      Secure Checkout
                     </p>
 
                     <h2
@@ -2206,7 +2261,7 @@ export default function CreatorCreateBooking() {
                         verifying={verifying}
                         verificationError={verificationError}
                         onPaymentSuccess={verifyEscrow}
-                        processing={paymentProcessing}
+                        processing={paymentProcessing || confirmCancel}
                         setProcessing={setPaymentProcessing}
                         paymentNeedsVerification={paymentNeedsVerification}
                         onPaymentAccepted={() => setPaymentNeedsVerification(true)}
@@ -2217,6 +2272,19 @@ export default function CreatorCreateBooking() {
                       className="rounded-md border border-line bg-canvas p-4 text-sm leading-6 text-action dark:bg-subtle"
                     >
                       Card payments are temporarily unavailable. Please try again later.
+                    </div>
+                  )}
+                  {canCancelCheckout && (
+                    <div className="mt-3 grid grid-cols-2 gap-2">
+                      <p className="col-span-2 text-center text-xs leading-5 text-muted">Pay Later saves a private draft in My Bookings. It does not reserve an appointment.</p>
+                      <button type="button" disabled={checkoutBusy} onClick={dismissCheckout}
+                        className="rounded-md border border-line py-3 text-sm font-semibold text-ink hover:bg-subtle disabled:opacity-50">
+                        Pay Later
+                      </button>
+                      <button type="button" ref={cancelTrigger} disabled={checkoutBusy} onClick={() => setConfirmCancel(true)}
+                        className="rounded-md py-3 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-950">
+                        Cancel Booking
+                      </button>
                     </div>
                   )}
                 </div>

@@ -28,6 +28,72 @@ function payment() {
       total_charge_cents: "11000", transaction_purpose: "p2p_escrow_deposit" } };
 }
 
+function checkoutFixture(fields = {}, intentFields = {}, cancelStatus = "canceled") {
+  const row = { ...booking, ...fields };
+  const calls = [];
+  const client = {
+    release() {},
+    async query(sql, args) {
+      if (/SELECT \*\s+FROM bookings/i.test(sql)) return { rows: [row] };
+      if (/UPDATE bookings/i.test(sql)) {
+        calls.push("write");
+        assert.deepEqual(args, ["cancelled", "Creator cancelled during checkout", creator, bookingId]);
+        row.status = args[0];
+        return { rows: [row] };
+      }
+      assert.match(sql, /^(BEGIN|COMMIT|ROLLBACK)$/);
+    },
+  };
+  const stripe = { paymentIntents: {
+    async retrieve() {
+      calls.push("retrieve");
+      return { ...payment(), amount_received: 0, status: "requires_payment_method", ...intentFields };
+    },
+    async cancel(id) {
+      calls.push("cancel");
+      return { id, status: cancelStatus };
+    },
+  } };
+  const controller = isolatedServer({ db: { connect: async () => client }, stripe }).load("controllers/P2PBookingController.js");
+  async function run() {
+    const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; } };
+    await controller.cancelCheckout({ user: { id: creator }, params: { id: bookingId } }, res);
+    return res;
+  }
+  return { calls, run };
+}
+
+test("checkout cancels only once and recovers an already cancelled intent", async () => {
+  const fixture = checkoutFixture();
+  assert.equal((await fixture.run()).body.status, "success");
+  assert.equal((await fixture.run()).body.idempotent, true);
+  assert.deepEqual(fixture.calls, ["retrieve", "cancel", "write"]);
+  const retry = checkoutFixture({ status: "awaiting_payment" }, { status: "canceled" });
+  assert.equal((await retry.run()).body.status, "success");
+  assert.deepEqual(retry.calls, ["retrieve", "write"]);
+});
+
+test("checkout rejects other creators, funded bookings and non-card payments before Stripe", async () => {
+  for (const fields of [{ creator_id: designer }, { status: "funded" }, { escrow_locked: true },
+    { payment_provider: "other" }, { stripe_payment_intent_id: null }, { stripe_refund_id: "re_test" }]) {
+    const fixture = checkoutFixture(fields);
+    assert.equal((await fixture.run()).statusCode, fields.creator_id ? 404 : 409);
+    assert.deepEqual(fixture.calls, []);
+  }
+});
+
+test("checkout never finalizes if payment changed or ownership is uncertain", async () => {
+  for (const intent of [{ status: "processing" }, { status: "succeeded" }, { status: "requires_capture" },
+    { metadata: {} }, { amount_received: 100 }]) {
+    const fixture = checkoutFixture({}, intent);
+    assert.equal((await fixture.run()).statusCode, 409);
+    assert.deepEqual(fixture.calls, ["retrieve"]);
+  }
+  const race = checkoutFixture({}, {}, "succeeded");
+  assert.equal((await race.run()).statusCode, 409);
+  assert.deepEqual(race.calls, ["retrieve", "cancel"]);
+});
+
 test("sandbox runner refuses live and unknown keys before side effects", () => {
   assert.doesNotThrow(() => assertTestKey("sk_test_example"));
   assert.doesNotThrow(() => assertTestKey("rk_test_example"));
@@ -133,7 +199,7 @@ test("signed booking disputes hold payouts and tolerate duplicate and delayed ev
   for (const [id,role] of [[creator,"creator"],[designer,"designer"]]) {
     await db.query("INSERT INTO users(id,role,full_name,email,password_hash) VALUES($1,$2,'Fixture',$3,'fixture')",[id,role,id+"@example.invalid"]);
   }
-  await db.query("INSERT INTO bookings(creator_id,designer_id,brief_text,agreed_price,deadline,status,stripe_payment_intent_id,stage_started_at) VALUES($1,$2,'Fixture',200,now(),'funded','pi_fixture',now()-interval '49 hours')",[creator,designer]);
+  await db.query("INSERT INTO bookings(creator_id,designer_id,brief_text,agreed_price,deadline,status,stripe_payment_intent_id,escrow_locked,stage_started_at) VALUES($1,$2,'Fixture',200,now(),'funded','pi_fixture',true,now()-interval '49 hours')",[creator,designer]);
   const stripe=new Stripe("sk_test_offline");
   const router=isolatedServer({db,stripe}).load("routes/webhookController.js");
   const handle=router.stack.find(l=>l.route?.path==="/stripe").route.stack[0].handle;

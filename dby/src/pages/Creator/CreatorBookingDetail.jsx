@@ -2,6 +2,7 @@ import { useGenerationSelection } from "../../components/generationImage";
 import ToolBookingAction from "../../components/ToolBookingAction";
 import CreatorCreditBalance from "../../components/CreatorCreditBalance";
 import BookingNextStep from "../../components/BookingNextStep";
+import AppointmentPicker from "../../components/AppointmentPicker";
 import { deadlineMessage as getDeadlineMessage, canResumePayment, canCancelBooking, paymentLabel } from "../../components/bookingProgress";
 import BookingDesignAttachment from "../../components/BookingDesignAttachment";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
@@ -77,7 +78,6 @@ IMPORTANT:
 */
 
 const WHATSAPP_CONTACT_STATUSES = new Set([
-  BOOKING_STATUS.AWAITING_PAYMENT,
   BOOKING_STATUS.PROGRESS,
   BOOKING_STATUS.REVIEW_PROTOTYPE,
   BOOKING_STATUS.FINAL_PRODUCTION,
@@ -211,9 +211,9 @@ function getStatusDetails(status, designerName) {
   switch (normalized) {
     case BOOKING_STATUS.PENDING:
       return {
-        label: "Awaiting Designer",
-        title: "Request sent",
-        description: `${firstName} is reviewing your project request.`,
+        label: "Pending Payment",
+        title: "Private booking draft",
+        description: "Pay to send your brief to the designer. Appointment times are not reserved until payment.",
         icon: Hourglass,
         badgeClass:
           "border-line bg-canvas text-action dark:bg-subtle",
@@ -224,9 +224,9 @@ function getStatusDetails(status, designerName) {
     case BOOKING_STATUS.AWAITING_PAYMENT:
       return {
         label: "Payment Required",
-        title: "Designer accepted",
+        title: "Payment pending",
         description:
-          "The designer accepted your request, but the payment has not yet been confirmed.",
+          "Complete payment to send your request to the designer.",
         icon: WalletCards,
         badgeClass:
           "border-line bg-canvas text-action dark:bg-subtle",
@@ -374,7 +374,6 @@ function getTimeline(status, escrowLocked) {
     ].includes(normalized);
 
   const designerAccepted = [
-    BOOKING_STATUS.AWAITING_PAYMENT,
     BOOKING_STATUS.ACCEPTED,
     BOOKING_STATUS.PROGRESS,
     BOOKING_STATUS.REVIEW_PROTOTYPE,
@@ -416,19 +415,19 @@ function getTimeline(status, escrowLocked) {
 
   return [
     {
-      label: "Booking created",
-      description: "Your booking request was created.",
+      label: "Draft saved",
+      description: "Your booking details were saved privately.",
       complete: true,
-    },
-    {
-      label: "Designer accepted",
-      description: "The Designer accepted the booking.",
-      complete: designerAccepted,
     },
     {
       label: "Payment secured",
       description: "Your Stripe payment was confirmed and secured.",
       complete: paymentComplete,
+    },
+    {
+      label: "Designer accepted",
+      description: "The Designer accepted the booking.",
+      complete: designerAccepted,
     },
     {
       label: "Prototype submitted",
@@ -468,6 +467,7 @@ export default function CreatorBookingDetail() {
 
   const [pageError, setPageError] = useState("");
 
+  const [newSlot, setNewSlot] = useState("");
   const [actionName, setActionName] = useState("");
 
   const [revisionOpen, setRevisionOpen] = useState(false);
@@ -846,7 +846,7 @@ export default function CreatorBookingDetail() {
       name: "cancel",
 
       request: () =>
-        API.post(`/p2p-bookings/${bookingId}/cancel`, {
+        API.post(`/p2p-bookings/${bookingId}/${canResumePayment(booking) ? "cancel-checkout" : "cancel"}`, {
           reason,
         }),
 
@@ -1081,6 +1081,11 @@ export default function CreatorBookingDetail() {
     booking.receiver_avatar || booking.designer_avatar || null;
 
   const statusDetails = getStatusDetails(status, designerName);
+  const needsSlot = booking.needs_appointment && status === "funded";
+  if (needsSlot) {
+    statusDetails.title = "Choose another appointment";
+    statusDetails.description = "Your payment is secured. The original time became unavailable. Select a new time or project only to send your request.";
+  }
 
   const StatusIcon = statusDetails.icon;
 
@@ -1197,6 +1202,23 @@ export default function CreatorBookingDetail() {
       </header>
 
       <div className="relative z-10 mx-auto max-w-[1280px] px-4 pt-3 sm:pt-8 sm:px-8 lg:px-10">
+        {(needsSlot || (paymentCheckAvailable && booking.scheduled_at)) && (
+          <details key={booking.id} open={Boolean(needsSlot)} className="mb-4 rounded-md border border-line bg-surface p-4">
+            <summary className="cursor-pointer font-semibold">{needsSlot ? "Choose another time · already paid" : "Change preferred appointment"}</summary>
+            <div className="mt-3">
+              <AppointmentPicker designerId={booking.designer_id} value={newSlot} onChange={setNewSlot}
+                deadline={String(booking.deadline).slice(0,10)} disabled={Boolean(actionName)} />
+              <button type="button" disabled={!newSlot || Boolean(actionName)}
+                className="mt-3 rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-action disabled:opacity-50"
+                onClick={() => runAction({
+                  name: "appointment",
+                  request: () => API.post(`/p2p-bookings/${bookingId}/appointment`, { scheduled_at: newSlot === "none" ? null : newSlot }),
+                  successMessage: needsSlot ? "Booking request sent." : "Draft updated. Pay to reserve the appointment.",
+                  afterSuccess: () => setNewSlot(""),
+                })}>{needsSlot ? "Save and send request" : "Update draft"}</button>
+            </div>
+          </details>
+        )}
         {/* Current stage */}
 
         <section
@@ -1234,7 +1256,7 @@ export default function CreatorBookingDetail() {
                 to={`/creator/bookings/new?booking_id=${encodeURIComponent(bookingId)}`}
                 className="mt-4 inline-flex min-h-9 items-center rounded-md bg-action px-5 text-sm font-semibold text-on-action"
               >
-                Continue payment
+                Pay Now
               </Link>
             )}
             {paymentCheckAvailable && (
@@ -2157,8 +2179,7 @@ export default function CreatorBookingDetail() {
                 </h2>
 
                 <p className="mt-2 text-sm leading-6 text-muted">
-                  Cancellation may trigger a Stripe refund when the payment was
-                  already secured.
+                  {paymentCheckAvailable ? "Cancelling removes this draft from pending payments. You can start a new booking later." : "Cancellation may trigger a refund when the payment was already secured."}
                 </p>
 
                 {cancellationOpen ? (

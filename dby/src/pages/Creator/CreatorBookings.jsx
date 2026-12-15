@@ -153,6 +153,7 @@ const ARCHIVE_STATUSES = new Set([
 ]);
 
 const CREATOR_ACTION_STATUSES = new Set([
+  BOOKING_STATUS.PENDING,
   BOOKING_STATUS.AWAITING_PAYMENT,
   BOOKING_STATUS.REVIEW_PROTOTYPE,
   BOOKING_STATUS.REVIEW_FINAL,
@@ -168,9 +169,13 @@ const TAB_DEFINITIONS = Object.freeze([
   {
     id: "waiting",
 
-    label: "Waiting",
+    label: "Awaiting Designer",
 
-    description: "Requests and payments",
+    description: "Paid requests awaiting acceptance",
+  },
+  {
+    id: "drafts", label: "Pending Payment",
+    description: "Private drafts. Payment sends your request and reserves an available appointment.",
   },
 
   {
@@ -389,7 +394,7 @@ function getTabForStatus(value) {
   const status = normalizeStatus(value);
 
   if (WAITING_STATUSES.has(status)) {
-    return "waiting";
+    return status === BOOKING_STATUS.FUNDED ? "waiting" : "drafts";
   }
 
   if (ACTIVE_STATUSES.has(status)) {
@@ -412,6 +417,7 @@ Deadline
 =========================================================*/
 
 function getDeadlineDetails(value, statusValue) {
+  if (["pending", "awaiting_payment"].includes(statusValue)) return { label: "Proposed deadline", urgent: false };
   const status = normalizeStatus(statusValue);
 
   if (ARCHIVE_STATUSES.has(status)) {
@@ -561,9 +567,9 @@ function getStatusDetails(statusValue, designerName) {
   switch (status) {
     case BOOKING_STATUS.PENDING:
       return {
-        label: "Awaiting Designer",
+        label: "Pending Payment",
 
-        description: `${shortName} is reviewing your booking request.`,
+        description: "Private draft. Your request has not been sent.",
 
         badgeClass:
           "border-line bg-canvas text-action dark:bg-subtle",
@@ -573,7 +579,7 @@ function getStatusDetails(statusValue, designerName) {
 
     case BOOKING_STATUS.AWAITING_PAYMENT:
       return {
-        label: "Payment Required",
+        label: "Pending Payment",
 
         description:
           "The booking is ready for payment. Complete payment to secure the agreed amount.",
@@ -758,9 +764,9 @@ function getNextAction(statusValue) {
   switch (status) {
     case BOOKING_STATUS.PENDING:
       return {
-        label: "Waiting for Response",
+        label: "Complete Payment",
 
-        detail: "The designer is reviewing your request.",
+        detail: "Pay to send your request to the designer.",
 
         icon: Hourglass,
 
@@ -1054,7 +1060,7 @@ export default function CreatorBookings() {
 
   const tabCounts = useMemo(() => {
     const counts = {
-      waiting: 0,
+      waiting: 0, drafts: 0,
       active: 0,
       attention: 0,
       archive: 0,
@@ -1157,7 +1163,7 @@ export default function CreatorBookings() {
   }, [activeTab, bookings, searchQuery]);
 
   const activeTabDefinition =
-    TAB_DEFINITIONS.find((tab) => tab.id === activeTab) || TAB_DEFINITIONS[1];
+    TAB_DEFINITIONS.find((tab) => tab.id === activeTab) || TAB_DEFINITIONS[2];
 
   /*=======================================================
   Render
@@ -1546,8 +1552,16 @@ export default function CreatorBookings() {
                   booking?.reference_design_title || "Custom Design Booking";
 
                 const statusDetails = getStatusDetails(status, designerName);
+                if (booking.needs_appointment && status === "funded") {
+                  statusDetails.label = "Choose appointment";
+                  statusDetails.description = "Payment secured. Choose a new time to send this request.";
+                }
 
                 const actionDetails = getNextAction(canResumePayment(booking) ? BOOKING_STATUS.AWAITING_PAYMENT : status);
+                if (booking.needs_appointment && status === "funded") {
+                  actionDetails.label = "Choose another time";
+                  actionDetails.detail = "Open this booking to choose a time without paying again.";
+                }
 
                 const StatusIcon = statusDetails.icon;
 

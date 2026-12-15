@@ -243,12 +243,14 @@ async function main() {
     expectStatus(await request("/verify-escrow", { body: { bookingId: fixture.booking.id } }), 400, "Declined verification");
     assert.equal((await bookingRow(fixture.booking.id)).escrow_locked, false);
   });
-  await step("Designer acceptance before payment transitions to progress after payment", async () => {
+  await step("Only paid requests can be accepted", async () => {
     const fixture = await createBooking(10);
-    expectStatus(await request(`/${fixture.booking.id}/accept`, { actor: "designer" }), 200, "Accept before funding");
-    assert.equal((await bookingRow(fixture.booking.id)).status, "awaiting_payment");
+    expectStatus(await request(`/${fixture.booking.id}/accept`, { actor: "designer" }), 409, "Accept before funding");
+    assert.equal((await bookingRow(fixture.booking.id)).status, "pending");
     const pi = await confirm(fixture.booking);
-    expectStatus(await deliver(eventFor("payment_intent.succeeded", pi)), 200, "Fund accepted booking");
+    expectStatus(await deliver(eventFor("payment_intent.succeeded", pi)), 200, "Fund private draft");
+    assert.equal((await bookingRow(fixture.booking.id)).status, "funded");
+    expectStatus(await request(`/${fixture.booking.id}/accept`, { actor: "designer" }), 200, "Accept funded booking");
     assert.equal((await bookingRow(fixture.booking.id)).status, "progress");
   });
   await step("Authentication-required payment cannot fund escrow without authentication", async () => {

@@ -25,6 +25,7 @@ export function paymentLabel(booking) {
 
 export function deadlineMessage(value, status, now = new Date()) {
   const stage = normalize(status);
+  if (["pending", "awaiting_payment"].includes(stage)) return "Proposed deadline";
   if (completed.has(stage)) return "Booking completed";
   if (closed.has(stage)) return "Booking closed";
   if (paused.has(stage)) return "Work paused";
@@ -43,6 +44,7 @@ export function deadlineMessage(value, status, now = new Date()) {
 
 export function nextStep(booking, role) {
   const status = normalize(booking.status), designer = role === "designer";
+  if (status === "funded" && booking.needs_appointment) return "Choose another time or project only to send the request. No additional payment is needed.";
   if (status === "refund_failed") return "Contact support with this booking ID. Do not make another payment.";
   if (status === "refund_pending") return "Wait for refund confirmation. No further design work is needed.";
   if (status === "cancellation_pending") return "Wait for cancellation and payment checks to finish.";

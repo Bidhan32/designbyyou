@@ -62,7 +62,7 @@ const stripe = process.env.STRIPE_SECRET_KEY
 Configuration
 =========================================================*/
 
-const DEFAULT_TTL_MINUTES = 30;
+const DEFAULT_TTL_MINUTES = 1440;
 
 const DEFAULT_BATCH_SIZE = 25;
 

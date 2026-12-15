@@ -314,6 +314,9 @@ router.put("/my-hours", ...approvedDesignerAccess, p2pController.saveHours);
 router.get("/designers/:id/access", ...creatorAccess, p2pController.getDesignerAccess);
 router.get("/designers", ...creatorAccess, p2pController.getAvailableDesigners);
 router.get("/:id/payment", ...creatorAccess, p2pController.getBookingPayment);
+router.post("/:id/cancel-checkout", protect, p2pController.cancelCheckout);
+router.post("/:id/check-payment", ...creatorAccess, p2pController.checkPayment);
+router.post("/:id/appointment", ...creatorAccess, p2pController.chooseAppointment);
 
 /* =========================================================
    Create New P2P Booking
@@ -507,7 +510,6 @@ router.post("/verify-escrow", protect, p2pController.verifyEscrowPayment);
 
    Allowed states:
 
-   awaiting_payment
    progress
    review_prototype
    final_production
@@ -556,10 +558,7 @@ router.get("/:id/whatsapp-contact", protect, p2pController.getWhatsAppContact);
    funded
    → progress
 
-   When escrow is not funded:
-
-   pending
-   → awaiting_payment
+   Unpaid drafts are private and cannot be accepted.
 
    Requires:
 

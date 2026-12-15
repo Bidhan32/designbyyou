@@ -80,8 +80,9 @@ async function fixture(role) {
     console.log("PASS Booking creation attaches design atomically and retries do not duplicate payment");
     const endpoint = `/p2p-bookings/${booking.id}/design-snapshot`;
     expect(await api(endpoint, outsider.token), 404);
-    for (const user of [creator, designer]) {
-      const snapshot = expect(await api(endpoint, user.token), 200).data;
+    expect(await api(endpoint, designer.token), 404);
+    {
+      const snapshot = expect(await api(endpoint, creator.token), 200).data;
       assert.deepEqual(snapshot.snapshot_data, project);
       const [savedReference] = snapshot.tool_references;
       assert.equal(savedReference.tool, reference.tool);
@@ -92,8 +93,8 @@ async function fixture(role) {
       assert.equal(preview.format, "webp");
     }
     await isolated.pool.query("UPDATE editor_projects SET project_data = jsonb_set(project_data,'{document,name}','\"Changed\"'), version=version+1 WHERE id=$1", [saved.id]);
-    assert.equal(expect(await api(endpoint, designer.token), 200).data.design_title, project.document.name);
-    console.log("PASS Both participants can read the original design; outsiders cannot; later edits leave it intact");
+    assert.equal(expect(await api(endpoint, creator.token), 200).data.design_title, project.document.name);
+    console.log("PASS Only the creator can read the unpaid design and later edits leave it intact");
     const saveKey = crypto.randomUUID();
     const saveBody = { title: "Autosaved design", project_data: project, client_save_id: saveKey };
     const concurrent = await Promise.all([api("/creators/editor-projects", creator.token, saveBody), api("/creators/editor-projects", creator.token, saveBody)]);
@@ -110,9 +111,10 @@ async function fixture(role) {
     assert.equal(expect(await api(`/creators/editor-projects/${cloud.id}`, creator.token), 200).data.title, "Updated design");
     console.log("PASS Concurrent autosave creation, version-safe updates, private project listing and reopening");
     expect(await api("/p2p-bookings/verify-escrow", creator.token, { bookingId: booking.id }), 400);
+    expect(await api(`/p2p-bookings/${booking.id}/check-payment`, creator.token, {}), 200);
     const pi = intents.get(booking.stripe_payment_intent_id); pi.status = "succeeded"; pi.amount_received = pi.amount;
-    assert.equal(result.payment.totalCharged, 100);
-    assert.equal(pi.amount, 10000);
+    assert.equal(result.payment.totalCharged, 105);
+    assert.equal(pi.amount, 10500);
     expect(await api("/p2p-bookings/verify-escrow", outsider.token, { bookingId: booking.id }), 403);
     expect(await api("/p2p-bookings/verify-escrow", creator.token, { bookingId: booking.id }), 200);
     expect(await api("/p2p-bookings/verify-escrow", creator.token, { bookingId: booking.id }), 200);
@@ -166,8 +168,8 @@ async function fixture(role) {
     const unpaid = expect(await api('/p2p-bookings/create', creator.token, { ...body, client_request_id: crypto.randomUUID(), editor_project_id: undefined, editor_project_version: undefined }), 201).booking;
     const resumed = expect(await api(`/p2p-bookings/${unpaid.id}/payment`, creator.token), 200);
     assert.equal(unpaid.membership_terms.discount_percent, 1);
-    assert.equal(resumed.payment.totalCharged, 99);
-    assert.equal(intents.get(unpaid.stripe_payment_intent_id).amount, 9900);
+    assert.equal(resumed.payment.totalCharged, 104);
+    assert.equal(intents.get(unpaid.stripe_payment_intent_id).amount, 10400);
     assert.equal(resumed.booking.id, unpaid.id);
     assert.equal(resumed.clientSecret, 'mock_secret');
     expect(await api(`/p2p-bookings/${unpaid.id}/payment`, outsider.token), 404);
@@ -208,12 +210,47 @@ async function fixture(role) {
     await isolated.pool.query("UPDATE users SET subscription_tier='monthly', subscription_status='active',stripe_subscription_price_id='price_pro_fixture' WHERE id=$1",[creator.id]);
     const booked = expect(await api("/p2p-bookings/create", creator.token, { ...designBooking, receiver_id: otherDesigner.id }), 201).booking;
     const checkout = expect(await api(`/p2p-bookings/${booked.id}/payment`, creator.token), 200);
-    assert.equal(checkout.payment.totalCharged,98);
+    assert.equal(checkout.payment.totalCharged,103);
     assert.equal(booked.membership_terms.alterations,3);
     assert.equal(checkout.booking.designer_id, otherDesigner.id);
     assert.equal(booked.design_id, designId);
     assert.equal(expect(await api("/p2p-bookings/create", creator.token, { ...designBooking, client_request_id: crypto.randomUUID(), receiver_id: designer.id }), 409).code, "DESIGN_UNAVAILABLE");
     console.log("PASS Showcase checkout preserves the design and its owner and rejects a different designer");
+    const start = new Date(Date.now()+5*86400000);
+    start.setUTCHours(10,0,0,0);
+    await isolated.pool.query("INSERT INTO designer_hours VALUES($1,'UTC','{1,2,3,4,5,6,7}','09:00','15:00','{}')",[otherDesigner.id]);
+    const players = [await fixture("creator"), await fixture("creator")];
+    const drafts = [];
+    for (const player of players) {
+      const draft = expect(await api("/p2p-bookings/create", player.token, {
+        ...designBooking, client_request_id: crypto.randomUUID(), receiver_id:otherDesigner.id, scheduled_at:start,
+      }),201).booking;
+      drafts.push(draft);
+      expect(await api(`/p2p-bookings/${draft.id}/check-payment`,player.token,{}),200);
+      const intent = intents.get(draft.stripe_payment_intent_id);
+      Object.assign(intent,{status:"succeeded",amount_received:intent.amount});
+    }
+    const ids = drafts.map(d=>d.id);
+    const mailCount = async () => (await isolated.pool.query("SELECT * FROM booking_emails WHERE booking_id=ANY($1::uuid[])",[ids])).rowCount;
+    assert.equal(await mailCount(),0);
+    await Promise.all(players.map(async (player,i) => {
+      expect(await api("/p2p-bookings/verify-escrow",player.token,{bookingId:ids[i]}),200);
+    }));
+    const {rows:paidSlots} = await isolated.pool.query("SELECT * FROM bookings WHERE id=ANY($1::uuid[]) AND escrow_locked",[ids]);
+    assert.equal(paidSlots.length,2);
+    assert.equal(paidSlots.filter(b=>b.scheduled_at && b.request_sent_at).length,1);
+    assert.equal(await mailCount(),2);
+    const conflict = paidSlots.find(b=>b.needs_appointment);
+    assert.ok(conflict && !conflict.request_sent_at && !conflict.scheduled_at);
+    const owner = players.find(p=>p.id===conflict.creator_id);
+    const updateSlot = `/p2p-bookings/${conflict.id}/appointment`;
+    expect(await api(updateSlot,owner.token,{scheduled_at:start}),409);
+    expect(await api(updateSlot,owner.token,{scheduled_at:new Date(+start+3600000)}),200);
+    assert.equal(await mailCount(),4);
+    expect(await api(updateSlot,owner.token,{scheduled_at:null}),409);
+    await isolated.pool.query("UPDATE bookings SET created_at=now()-interval '25 hours' WHERE id=$1",[booked.id]);
+    expect(await api(`/p2p-bookings/${booked.id}/check-payment`,creator.token,{}),409);
+    console.log("PASS Private drafts, concurrent slot assignment, recovery without repaying and expired checkout");
     console.log("Editor booking sandbox: PASSED (real HTTP and disposable PostgreSQL; Stripe mocked, no charges).");
   } finally {
     if (server) await new Promise(resolve => server.close(resolve));

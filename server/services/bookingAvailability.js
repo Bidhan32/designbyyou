@@ -26,7 +26,7 @@ async function slots(client,id,first,days,statuses) {
     CROSS JOIN LATERAL generate_series(day+$5::time, day+$6::time-interval '30 minutes', interval '30 minutes') local_time
     WHERE extract(isodow FROM day)::int=ANY($7::int[]) AND NOT(day=ANY($8::date[]))
   ) SELECT start, start>now() AND NOT EXISTS (
-    SELECT 1 FROM bookings b WHERE b.designer_id=$1 AND b.status=ANY($9::varchar[])
+    SELECT 1 FROM bookings b WHERE b.designer_id=$1 AND b.escrow_locked AND b.status=ANY($9::varchar[])
     AND b.scheduled_at > start-interval '30 minutes' AND b.scheduled_at < start+interval '30 minutes'
   ) AS available FROM times WHERE (start AT TIME ZONE $4)=local_time ORDER BY start`,
   [id,first,days,h.timezone,h.opens,h.closes,h.weekdays,h.days_off,statuses]);
@@ -56,4 +56,13 @@ async function save(req,res) {
     return res.sendStatus(204);
   } catch(err) { await client.query("ROLLBACK"); throw err; } finally { client.release(); }
 }
-module.exports = {hours,slots,isOpen,lock,save,validZone,validDate};
+async function checkSettlementSlot(client, booking, statuses) {
+  if (!booking.scheduled_at) return false;
+  await lock(client, booking.designer_id);
+  if (!await isOpen(client, booking.designer_id, new Date(booking.scheduled_at), statuses)) {
+    await client.query("UPDATE bookings SET scheduled_at=NULL, needs_appointment=true WHERE id=$1", [booking.id]);
+    return true;
+  }
+  return false;
+}
+module.exports = {hours,slots,isOpen,lock,save,validZone,validDate,checkSettlementSlot};

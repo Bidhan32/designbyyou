@@ -20,9 +20,13 @@ const {deliverNext} = require("../services/bookingEmailWorker");
   const originalQuery = db.query;
   try {
     await query("BEGIN");
-    await query("CREATE TEMP TABLE users(id uuid PRIMARY KEY,email text); CREATE TEMP TABLE bookings(id uuid PRIMARY KEY,designer_id uuid,creator_id uuid,status text,scheduled_at timestamptz,deadline timestamptz,escrow_locked boolean DEFAULT false)");
+    await query("CREATE TEMP TABLE users(id uuid PRIMARY KEY,email text); CREATE TEMP TABLE bookings(id uuid PRIMARY KEY,designer_id uuid,creator_id uuid,status text,created_at timestamptz DEFAULT now(),scheduled_at timestamptz,deadline timestamptz,escrow_locked boolean DEFAULT false)");
     const migration = fs.readFileSync(path.join(__dirname,"../database/migrations/0048_booking_appointments.sql"),"utf8");
     await query(migration.replaceAll("CREATE TABLE ","CREATE TEMP TABLE ").replaceAll("queue_booking_emails()", "pg_temp.queue_booking_emails()"));
+    await query("CREATE TEMP TABLE transactions(reference_id uuid, transaction_type text)");
+    const drafts = fs.readFileSync(path.join(__dirname,"../database/migrations/0054_private_booking_drafts.sql"),"utf8");
+    await query(drafts.replaceAll("queue_booking_emails()", "pg_temp.queue_booking_emails()")
+      .replaceAll("publish_paid_booking()", "pg_temp.publish_paid_booking()"));
     db.query = query;
     const creator=randomUUID(), designer=randomUUID(), first=randomUUID(), second=randomUUID();
     await query("INSERT INTO users VALUES ($1,'creator@example.test'),($2,'designer@example.test')",[creator,designer]);
@@ -35,20 +39,30 @@ const {deliverNext} = require("../services/bookingEmailWorker");
     await insert(first);
     assert((await schedule()).every(s=>s.available),"Deadline-only bookings leave appointment times open");
     await query("UPDATE bookings SET scheduled_at=$1 WHERE id=$2",[new Date(+slots[0].start+15*60000),first]);
-    assert.deepEqual((await schedule()).map(s=>s.available),[false,false,true,true]);
+    assert((await schedule()).every(s=>s.available));
+    assert.equal(await deliverNext(),false);
+    assert.equal((await query("SELECT * FROM booking_emails")).rowCount,0);
     await query("UPDATE bookings SET status='cancelled' WHERE id=$1",[first]);
     assert((await schedule()).every(s=>s.available));
     await query("UPDATE bookings SET status='funded',escrow_locked=true WHERE id=$1",[first]);
+    assert.deepEqual((await schedule()).map(s=>s.available),[false,false,true,true]);
     await insert(second);
     await query("UPDATE bookings SET status='awaiting_payment' WHERE id=$1",[second]);
     assert.equal((await query("SELECT * FROM booking_emails WHERE event='confirmed'")).rowCount,0);
+    await availability.checkSettlementSlot(client,{id:second,designer_id:designer,scheduled_at:slots[0].start},["funded"]);
+    await query("UPDATE bookings SET status='funded',escrow_locked=true WHERE id=$1",[second]);
+    assert.equal((await query("SELECT * FROM bookings WHERE needs_appointment AND request_sent_at IS NULL")).rowCount,1);
+    assert.equal((await query("SELECT * FROM booking_emails")).rowCount,2);
+    await query("UPDATE bookings SET needs_appointment=false WHERE id=$1",[second]);
+    while(await deliverNext()) { /* drain request mail */ }
+    await query("UPDATE booking_emails SET due_at=now() WHERE due_at IS NOT NULL");
+    assert(await deliverNext());
+    assert.equal(sent.filter(m=>m.subject.endsWith("New booking request")).length,2);
     await query("UPDATE bookings SET status='progress',escrow_locked=true");
     await query("UPDATE bookings SET status='progress'");
     assert.equal((await query("SELECT * FROM booking_emails")).rowCount,8);
     while(await deliverNext()) { /* drain currently due messages */ }
-    assert.equal(sent.length,7);
-    await query("UPDATE booking_emails SET due_at=now() WHERE due_at IS NOT NULL");
-    assert(await deliverNext());
+    assert.equal(sent.length,8);
     assert.equal(await deliverNext(),false);
     for (const email of ["creator@example.test","designer@example.test"]) {
       assert.equal(sent.filter(m=>m.email===email && m.subject.endsWith("Booking confirmed")).length,2);

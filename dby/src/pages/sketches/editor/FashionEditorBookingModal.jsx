@@ -80,6 +80,8 @@ export default function FashionEditorBookingModal({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [phase, setPhase] = useState("details");
+  const [cancelUnconfirmed, setCancelUnconfirmed] = useState(false);
+  const cancelling = useRef(false);
   const [booking, setBooking] = useState(null);
   const [paymentSummary, setPaymentSummary] = useState(null);
   const [clientSecret, setClientSecret] = useState("");
@@ -115,6 +117,7 @@ export default function FashionEditorBookingModal({
   useEffect(() => {
     if (!open) {
       setPhase("details");
+      setCancelUnconfirmed(false);
       setBooking(null);
       setClientSecret("");
       setPaymentSummary(null);
@@ -256,6 +259,7 @@ export default function FashionEditorBookingModal({
       const { data } = await API.post(`${BASE}/create`, preparedRequestRef.current);
       if (!data?.booking?.id || !data?.clientSecret) throw new Error("Booking response has no Stripe checkout details.");
       setBooking(data.booking);
+      setStripePaymentSucceeded(["succeeded", "processing"].includes(data.paymentIntentStatus));
       setClientSecret(data.clientSecret);
       setPaymentSummary(data.payment || null);
       setPhase("payment");
@@ -276,6 +280,7 @@ export default function FashionEditorBookingModal({
     setError("");
     try {
       if (!stripePaymentSucceeded) {
+        await API.post(`${BASE}/${encodeURIComponent(booking.id)}/check-payment`);
         const returnUrl = new URL(window.location.href);
         returnUrl.searchParams.set("editor_booking_id", booking.id);
         const result = await stripeRef.current.confirmPayment({
@@ -285,6 +290,7 @@ export default function FashionEditorBookingModal({
         });
         if (result.error) throw new Error(result.error.message || "Payment could not be completed.");
         if (result.paymentIntent?.status === "processing") {
+          setStripePaymentSucceeded(true);
           setError("Stripe is processing your payment. Check the booking status before retrying.");
           return;
         }
@@ -295,7 +301,8 @@ export default function FashionEditorBookingModal({
         // Never reconfirm Stripe on a server/API verification retry.
         setStripePaymentSucceeded(true);
       }
-      await API.post(`${BASE}/verify-escrow`, { bookingId: booking.id });
+      const response = await API.post(`${BASE}/verify-escrow`, { bookingId: booking.id });
+      if (response.data?.data?.needsAppointment) setBooking(current => ({ ...current, needs_appointment: true }));
       setVerifiedPayment(true);
       setPhase("success");
       onComplete?.({ type: "payment_verified", bookingId: booking.id });
@@ -308,6 +315,26 @@ export default function FashionEditorBookingModal({
   }, [busy, booking, paymentReady, onComplete, stripePaymentSucceeded]);
 
   if (!open) return null;
+  async function cancelCheckout() {
+    if (busy || cancelling.current || stripePaymentSucceeded || phase !== "payment") return;
+    if (!window.confirm("Cancel this booking? Your design will stay saved. You’ll need a new booking if you change your mind.")) return;
+    cancelling.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const { data } = await API.post(`${BASE}/${encodeURIComponent(booking.id)}/cancel-checkout`);
+      if (data?.status !== "success") throw new Error("Cancellation could not be confirmed.");
+      preparedRequestRef.current = null;
+      setClientSecret("");
+      setPhase("cancelled");
+    } catch (cause) {
+      setCancelUnconfirmed(true);
+      setError(apiMessage(cause, "Cancellation could not be confirmed. Retry or check My Bookings."));
+    } finally {
+      cancelling.current = false;
+      setBusy(false);
+    }
+  }
   const requestClose = () => {
     if (busy) return;
     if (phase === "payment" && !window.confirm(
@@ -384,22 +411,25 @@ export default function FashionEditorBookingModal({
                 <div ref={paymentHostRef} aria-label="Stripe payment details" />
                 {!stripeReady && <p className="mt-2 text-xs text-muted">Loading secure payment options…</p>}
               </div>
-              <p className="text-xs text-action">The booking exists but is not paid until Stripe confirms payment. Do not create another booking if confirmation fails; use the same booking ID for recovery.</p>
+              <p className="text-xs text-action">Your draft stays private until payment. Pay Later saves it in My Bookings without reserving an appointment.</p>
             </div>
           )}
+          {phase === "cancelled" && <p role="status" className="py-6 text-center">Booking cancelled. Your design is still saved.</p>}
           {phase === "success" && (
             <div className="space-y-4 py-6 text-center">
               <div className="text-4xl" aria-hidden="true">✓</div>
               <h3 className="text-xl font-semibold text-action">{verifiedPayment ? "Payment secured" : "Booking created"}</h3>
-              <p className="text-sm text-muted">Your design is attached privately. You and your designer can view it from the booking details.</p>
+              <p className="text-sm text-muted">{booking?.needs_appointment ? "Your original appointment was taken. Open the booking to choose a new time without paying again." : "Your design is attached privately. You and your designer can view it from the booking details."}</p>
               <p className="text-xs text-muted">Track acceptance, reviews, and delivery from your booking.</p>
             </div>
           )}
         </div>
-        <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-line p-4">
-          <button type="button" onClick={requestClose} disabled={busy} className={`${BUTTON} border border-line bg-surface text-muted hover:bg-subtle`}>{phase === "success" ? "Close" : phase === "payment" ? "Close (payment pending)" : "Cancel"}</button>
+        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line p-4">
+          <button type="button" onClick={phase === "payment" ? onClose : requestClose} disabled={busy} className={`${BUTTON} border border-line bg-surface text-muted hover:bg-subtle`}>{phase === "details" ? "Cancel" : phase === "payment" && !stripePaymentSucceeded && !cancelUnconfirmed ? "Pay Later" : "Close"}</button>
+          {phase === "payment" && !stripePaymentSucceeded && <button type="button" onClick={cancelCheckout} disabled={busy} className={`${BUTTON} text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950`}>{cancelUnconfirmed ? "Retry cancellation" : "Cancel Booking"}</button>}
+          {(phase === "cancelled" || (cancelUnconfirmed && !busy)) && <Link to="/creator/bookings" className={`${BUTTON} text-action`}>My Bookings</Link>}
           {phase === "details" && <button type="submit" form="editor-booking-form" disabled={busy || loadingDesigners || !designers.length} className={`${BUTTON} bg-action text-on-action hover:bg-action hover:text-on-action`}>{busy ? "Saving and creating…" : "Save design & continue to payment"}</button>}
-          {phase === "payment" && <button type="button" onClick={confirmPayment} disabled={busy || !paymentReady} className={`${BUTTON} bg-action text-on-action hover:bg-action hover:text-on-action`}>{busy ? "Processing payment…" : stripePaymentSucceeded ? "Retry payment verification" : `Pay ${formatDollars(paymentSummary?.totalCharged)}`}</button>}
+          {phase === "payment" && !cancelUnconfirmed && <button type="button" onClick={confirmPayment} disabled={busy || !paymentReady} className={`${BUTTON} bg-action text-on-action hover:bg-action hover:text-on-action`}>{busy ? "Please wait…" : stripePaymentSucceeded ? "Retry payment verification" : `Pay ${formatDollars(paymentSummary?.totalCharged)}`}</button>}
           {phase === "success" && <Link to={`/creator/bookings/${booking.id}`} className={`${BUTTON} bg-action text-on-action hover:bg-action hover:text-on-action`}>View booking</Link>}
         </footer>
       </section>

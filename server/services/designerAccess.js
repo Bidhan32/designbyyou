@@ -37,7 +37,7 @@ async function designerTerms(db, creatorId, designerId, plan, base) {
         coalesce(sum((membership_terms->>'access_cents')::int) FILTER (WHERE status='completed'),0) AS paid,
         coalesce(max((membership_terms->>'access_rank')::int) FILTER
           (WHERE status='completed' AND (membership_terms->>'access_cents')::int>0),0) AS paid_rank,
-        coalesce(bool_or(status NOT IN ('completed','cancelled') AND
+        coalesce(bool_or(escrow_locked AND status NOT IN ('completed','cancelled') AND
           (membership_terms->>'access_cents')::int>0),false) AS pending
       FROM bookings WHERE creator_id=c.id
     ) totals WHERE c.id=$1`,[creatorId, designerId]);
