@@ -242,3 +242,16 @@ test("SQL literals, quoted identifiers, and comments are not rewritten", () => {
   const escaped = "ARRAY['it''s, [pending]'::character varying]::text[]";
   assert.equal(normalizeSqlDefinition(escaped), "ARRAY['it''s, [pending]'::text]");
 });
+
+test("booking-only deployments can add try-on recovery without replaying 0054", () => {
+  const files = loadMigrations(path.join(__dirname, "../database/migrations"));
+  const index = files.findIndex(m => m.name === "0053_tryon_recovery.sql");
+  assert.ok(index > 0);
+  const throughBooking = files.slice(0, index + 2);
+  const deployed = throughBooking.filter((_, i) => i !== index);
+  assert.deepEqual(planMigrations(throughBooking, deployed), [files[index]]);
+  assert.deepEqual(planMigrations(throughBooking, throughBooking), []);
+  assert.throws(() => planMigrations(throughBooking, [...deployed.slice(0,-1),
+    { ...deployed.at(-1), checksum: "modified" }]), /was modified/);
+  assert.throws(() => planMigrations(throughBooking, deployed.slice(1)), /history differs/);
+});

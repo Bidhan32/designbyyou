@@ -162,18 +162,85 @@ router.delete("/hidden-images",mutations,async(req,res)=>{
   await db.query("DELETE FROM creator_runway_hidden_images WHERE creator_id=$1",[req.user.id]);
   res.sendStatus(204);
 });
+// Only a single visible garment can supply the front for a project cover.
+const singleFront=`WITH candidates AS (
+  SELECT r.*, count(*) OVER(PARTITION BY r.project_id) AS garments
+  FROM runway_project_garments r JOIN editor_projects p ON p.id=r.project_id
+  WHERE r.owner_id=$1 AND NULLIF(p.preview_url,'') IS NOT NULL
+) SELECT * FROM candidates WHERE garments=1`;
+const frontInput=multer({limits:{files:1,fields:3,parts:5,fileSize:maxBytes,fieldSize:1024}}).single("image");
+const renderLimit=rateLimit({windowMs:60000,limit:60,keyGenerator:req=>String(req.user.id)});
+function frontParams(owner,{project_id,object_key,appearance}){
+  if(typeof project_id!=="string" || !/^[1-9][0-9]{0,17}$/.test(project_id) ||
+     typeof object_key!=="string" || !object_key.length || object_key.length>512 ||
+     typeof appearance!=="string" || !/^[0-9a-f]{32}$/.test(appearance))return null;
+  return [owner,project_id,object_key,appearance];
+}
+router.get("/pending-project-fronts",async(req,res)=>{
+  const {rows}=await db.query(`SELECT g.project_id::text,g.object_key,g.model,g.appearance
+    FROM (${singleFront}) g WHERE NOT EXISTS (
+      SELECT 1 FROM creator_runway_project_fronts f WHERE f.project_id=g.project_id
+      AND f.object_key=g.object_key AND f.appearance=g.appearance)
+    ORDER BY g.project_id DESC`,[req.user.id]);
+  res.json(rows);
+});
+router.get("/project-front-data",async(req,res)=>{
+  const params=frontParams(req.user.id,req.query);
+  if(!params)return res.sendStatus(400);
+  const {rows}=await db.query(`SELECT model,colours,artwork FROM (${singleFront}) g
+    WHERE project_id=$2 AND object_key=$3 AND appearance=$4`,params);
+  if(!rows.length)return res.sendStatus(404);
+  res.json(rows[0]);
+});
+router.post("/project-fronts",renderLimit,(req,res,next)=>frontInput(req,res,err=>
+  err?res.status(400).json({message:"Invalid garment render."}):next()),async(req,res)=>{
+  const params=frontParams(req.user.id,req.body);
+  if(!params || !req.file)return res.sendStatus(400);
+  let image,thumbnail;
+  try{
+    const source=sharp(req.file.buffer,{limitInputPixels:16000000,failOn:"error"});
+    const meta=await source.metadata();
+    if(!["png","webp","jpeg"].includes(meta.format) || Math.min(meta.width,meta.height)<128)return res.sendStatus(400);
+    image=await source.rotate().resize(1280,1600,{fit:"inside",withoutEnlargement:true}).webp({quality:95}).toBuffer();
+    thumbnail=await sharp(image).resize(240,320,{fit:"inside",withoutEnlargement:true}).webp().toBuffer();
+  }catch{return res.sendStatus(400);}
+  const saved=await db.query(`INSERT INTO creator_runway_project_fronts AS old
+    (project_id,object_key,appearance,image,thumbnail)
+    SELECT project_id,object_key,appearance,$5,$6 FROM (${singleFront}) g
+    WHERE project_id=$2 AND object_key=$3 AND appearance=$4
+    ON CONFLICT(project_id,object_key) DO UPDATE SET id=gen_random_uuid(),
+      image=excluded.image, thumbnail=excluded.thumbnail,appearance=excluded.appearance
+    WHERE old.appearance<>excluded.appearance`,[...params,image,thumbnail]);
+  if(!saved.rowCount){
+    const existing=await db.query(`SELECT 1 FROM (${singleFront}) g
+      WHERE project_id=$2 AND object_key=$3 AND appearance=$4`,params);
+    if(!existing.rowCount)return res.status(409).json({message:"Project changed. Refresh its preview."});
+  }
+  res.sendStatus(204);
+});
+
 const libraryImages = `WITH covers AS (
   SELECT 'design:' || d.id AS source,d.title,
-    COALESCE(NULLIF(d.watermarked_preview_url,''), gallery.image_url) AS url
-  FROM designs d
-  LEFT JOIN LATERAL (SELECT image_url FROM design_images WHERE design_id=d.id ORDER BY display_order LIMIT 1) gallery ON true
+    COALESCE(NULLIF(d.watermarked_preview_url,''), gallery.image_url) AS url,
+    gallery.image_url AS original, dc.slug AS garment_hint, NULL::uuid AS front_id,
+    md5(jsonb_build_array(d.canvas_state,gallery.id,gallery.image_url,dc.slug,d.updated_at)::text) AS revision, d.updated_at AS changed
+  FROM designs d LEFT JOIN design_categories dc ON dc.id=d.category_id
+  LEFT JOIN LATERAL (SELECT id,image_url FROM design_images WHERE design_id=d.id ORDER BY display_order LIMIT 1) gallery ON true
   WHERE d.owner_id=$1 AND (d.source_type='upload' OR (d.is_public AND d.is_published))
   UNION ALL
-  SELECT 'project:' || p.id,p.title,p.preview_url FROM editor_projects p
+  SELECT 'project:' || p.id,p.title,p.preview_url,NULL,g.model,g.front_id,
+    md5(jsonb_build_array(g.appearance,g.front_id,CASE WHEN g.appearance IS NULL THEN p.version END)::text),p.updated_at FROM editor_projects p
+  LEFT JOIN LATERAL (
+    SELECT max(r.model) AS model,max(r.appearance) AS appearance, (array_agg(f.id))[1] AS front_id
+    FROM runway_project_garments r
+    LEFT JOIN creator_runway_project_fronts f ON f.project_id=r.project_id
+      AND f.object_key=r.object_key AND f.appearance=r.appearance
+    WHERE r.project_id=p.id AND r.owner_id=$1 HAVING count(*)=1
+  ) g ON true
   WHERE p.owner_id=$1 AND NULLIF(p.preview_url,'') IS NOT NULL AND NOT EXISTS (
     SELECT 1 FROM designs d WHERE d.owner_id=p.owner_id AND d.editor_project_id=p.id
     AND d.is_public AND d.is_published AND d.watermarked_preview_url=p.preview_url)
-) SELECT md5(source || ':' || url)::uuid AS id,title,url FROM covers WHERE NULLIF(url,'') IS NOT NULL`;
+) SELECT md5(source || ':' || url)::uuid AS id,title,url,original,garment_hint,front_id,revision,changed FROM covers WHERE NULLIF(url,'') IS NOT NULL`;
 
 async function readCover(url) {
   const inline = /^data:image\/[a-z0-9.+-]+;base64,([a-zA-Z0-9+/=]+)$/.exec(url);
@@ -197,31 +264,48 @@ async function readCover(url) {
   }
   return Buffer.concat(chunks,length);
 }
-async function garmentFile(owner,id,thumbnail=false){
+async function garmentFile(owner,id,thumbnail=false,revision=null){
   const field=thumbnail?"thumbnail":"image";
   const {rows:[upload]}=await db.query(`SELECT ${field} AS bytes FROM creator_runway_garments WHERE creator_id=$1 AND id=$2`,[owner,id]);
   if(upload)return upload.bytes;
-  const {rows:[cover]}=await db.query(`SELECT url FROM (${libraryImages}) images WHERE id=$2`,[owner,id]);
-  if(!cover)return null;
-  try{
-    const bytes=await readCover(cover.url);
-    if(!bytes)return null;
-    const image=await preparePhoto({buffer:bytes});
-    return thumbnail ? await sharp(image).resize(240,320,{fit:"inside",withoutEnlargement:true}).webp().toBuffer() : image;
-  }catch{return null;}
+  const {rows:[cover]}=await db.query(`SELECT url,original,front_id,revision FROM (${libraryImages}) images WHERE id=$2`,[owner,id]);
+  if(!cover || (revision && revision!==cover.revision))return null;
+  if(cover.front_id){
+    const {rows:[front]}=await db.query(`SELECT f.${field} AS bytes FROM creator_runway_project_fronts f
+      JOIN editor_projects p ON p.id=f.project_id WHERE f.id=$1 AND p.owner_id=$2`,[cover.front_id,owner]);
+    if(front)return front.bytes;
+  }
+  // Keep the existing cover id for saved looks. Prefer the owner's clean image.
+  for(const url of new Set([cover.original,cover.url].filter(Boolean))){
+    try{
+      const bytes=await readCover(url);
+      if(!bytes)continue;
+      const image=await preparePhoto({buffer:bytes});
+      return thumbnail ? await sharp(image).resize(240,320,{fit:"inside",withoutEnlargement:true}).webp().toBuffer() : image;
+    }catch{ /* Try the original cover if the gallery image has expired. */ }
+  }
+  return null;
 }
 const weeklyPairs = `WITH collection AS (
-  SELECT id, title, slot, false AS from_project FROM creator_runway_garments WHERE creator_id=$1
-  UNION ALL SELECT id,title,0,true FROM (${libraryImages}) images
+  SELECT id, title, slot, false AS from_project,NULL::text AS garment_hint,false AS flat_lay,'1'::text AS revision,NULL::timestamptz AS changed FROM creator_runway_garments WHERE creator_id=$1
+  UNION ALL SELECT id,title,0,true,garment_hint,front_id IS NOT NULL,revision,changed FROM (${libraryImages}) images
     WHERE NOT EXISTS (SELECT 1 FROM creator_runway_hidden_images h WHERE h.creator_id=$1 AND h.image_id=images.id)
 ), poses AS (
   SELECT id
   FROM creator_runway_photos WHERE creator_id=$1 AND active AND ($2::uuid IS NULL OR id=$2) ORDER BY slot LIMIT 1
-) SELECT d.id,d.title,d.from_project,p.id AS photo_id,j.id AS job_id,j.status,j.completed_at,j.output_public_id,
+) SELECT d.id,d.title,d.from_project,d.garment_hint,d.flat_lay,d.revision,p.id AS photo_id,j.id AS job_id,j.status,j.completed_at,j.output_public_id,
     CASE WHEN j.status='failed' AND j.error_message='Runway fitting is temporarily unavailable. No AI credits are required.'
       THEN j.error_message ELSE l.process_error END AS process_error
   FROM collection d LEFT JOIN poses p ON true
-  LEFT JOIN creator_runway_looks l ON l.photo_id=p.id AND l.source='weekly' AND l.project_id=d.id::text AND l.version='1'
+  LEFT JOIN LATERAL (
+    SELECT look.* FROM creator_runway_looks look
+    WHERE look.photo_id=p.id AND look.source='weekly' AND look.project_id=d.id::text
+      AND (look.version=d.revision OR (look.version='1' AND EXISTS (
+        SELECT 1 FROM creator_virtual_tryon_jobs legacy WHERE legacy.creator_id=$1
+          AND legacy.request_key=look.request_key AND legacy.created_at>=d.changed
+          AND legacy.status<>'failed')))
+    ORDER BY (look.version=d.revision) DESC LIMIT 1
+  ) l ON true
   LEFT JOIN creator_virtual_tryon_jobs j ON j.creator_id=$1 AND j.request_key=l.request_key`;
 router.get("/allowance",async(req,res)=>{
   const {rows:[allowance]}=await db.query("SELECT runway_remaining($1) AS remaining",[req.user.id]);
@@ -236,7 +320,7 @@ router.get("/weekly",async(req,res)=>{
 router.get("/garments/:id",async(req,res)=>{
   const id=req.params.id;
   if(!uuid.test(id))return res.sendStatus(404);
-  const image=await garmentFile(req.user.id,id,true);
+  const image=await garmentFile(req.user.id,id,true,req.query.revision);
   if(!image)return res.sendStatus(404);
   res.vary("Authorization").set("Cache-Control","private, max-age=86400").type("image/webp").send(image);
 });
@@ -258,12 +342,21 @@ async function startWeekly(req,res){
   const pair=rows[0];
   if(!pair)return res.sendStatus(404);
   if(!pair?.photo_id) return res.status(409).json({message:"The lineup changed. Refresh your runway."});
+  if(req.body?.revision && req.body.revision!==pair.revision)
+    return res.status(409).json({message:"The garment changed. Refresh the wardrobe before fitting."});
+  if(pair.job_id && pair.status!=="failed"){
+    req.params.jobId=pair.job_id;
+    return require("../controllers/creators/creatorVirtualTryOnController").status(req,{
+      status(code){res.status(code);return this;},
+      json(body){return res.json({...body,reused:true});}
+    });
+  }
   const {rows:keys}=await db.query(`INSERT INTO creator_runway_looks AS l(photo_id,source,project_id,version,process_after)
-    VALUES ($1,'weekly',$2,'1',now()) ON CONFLICT(photo_id,source,project_id,version) DO UPDATE
+    VALUES ($1,'weekly',$2,$5,now()) ON CONFLICT(photo_id,source,project_id,version) DO UPDATE
     SET process_after=coalesce(l.process_after,now()),request_key=CASE WHEN $3::boolean AND EXISTS(SELECT 1 FROM creator_virtual_tryon_jobs WHERE creator_id=$4 AND request_key=l.request_key AND status='failed')
-      THEN gen_random_uuid() ELSE l.request_key END RETURNING request_key`,[pair.photo_id,pair.id,req.body?.retry===true,owner]);
+      THEN gen_random_uuid() ELSE l.request_key END RETURNING request_key`,[pair.photo_id,pair.id,req.body?.retry===true,owner,pair.revision]);
   const [garment,picture]=await Promise.all([
-    garmentFile(owner,pair.id),
+    garmentFile(owner,pair.id,false,pair.revision),
     fittingFile(owner,pair.photo_id)
   ]);
   if(!garment) return res.status(409).json({message:"The weekly collection changed."});
@@ -272,7 +365,8 @@ async function startWeekly(req,res){
     garment_image:[{buffer:garment,mimetype:"image/webp"}]};
   req.weeklyRunway=true;
   req.runwayPaidConfirmed=req.body?.confirm_ten_credits===true;
-  req.body={mode:"quality",action:"try_on",request_key:keys[0].request_key};
+  req.body={mode:"quality",action:"try_on",request_key:keys[0].request_key,
+    category:req.body?.category || "auto",garment_photo_type:pair.flat_lay?"flat-lay":"auto"};
   return require("../controllers/creators/creatorVirtualTryOnController").start(req,res);
 }
 router.post("/weekly/:id",mutations,startWeekly);

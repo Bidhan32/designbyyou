@@ -1,3 +1,4 @@
+import ProjectFronts from "./ProjectFronts";
 import { useConfirmation } from "../../components/ConfirmationProvider";
 import { previewableImage } from "../../components/generationImage";
 import { backgroundRemovalPricing } from "../../components/backgroundRemovalPricing";
@@ -10,6 +11,7 @@ import DesignCategories from "./DesignCategories";
 import useDesignDiscovery from "./useDesignDiscovery";
 import { mediaUrl, useFeed } from "./showcaseFeed";
 import { getOwnerName } from "./showcaseDesign";
+import { tryOnCategory } from "./tryOnCategory";
 import PrivateImage from "./PrivateImage";
 import usePrivateImage from "./usePrivateImage";
 import "./MyRunway.css";
@@ -49,7 +51,7 @@ function flyGarment(mirror){
   animation.onfinish=animation.oncancel=()=>copy.remove();
 }
 
-function GarmentThumbnail({id}){
+function GarmentThumbnail({id,revision}){
   const anchor=useRef(null);
   const [visible,setVisible]=useState(()=>!window.IntersectionObserver);
   useEffect(()=>{
@@ -60,11 +62,12 @@ function GarmentThumbnail({id}){
     observer.observe(anchor.current);
     return ()=>observer.disconnect();
   },[visible]);
-  return visible?<PrivateImage path={root+"/garments/"+id} alt=""/>:<i className="rw-placeholder" ref={anchor} aria-hidden="true"/>;
+  return visible?<PrivateImage path={root+"/garments/"+id+(revision?"?revision="+encodeURIComponent(revision):"")} alt=""/>:<i className="rw-placeholder" ref={anchor} aria-hidden="true"/>;
 }
 
 export default function MyRunway() {
   const confirmAction = useConfirmation();
+  const [frontsChanged,setFrontsChanged]=useState(false);
   const [revision,refresh]=useState(0);
 
   const [photos,setPhotos]=useState([]);
@@ -76,6 +79,7 @@ export default function MyRunway() {
   const dialog=useRef(null);
   const [expanded,setExpanded]=useState(null);
   const [studio,setStudio]=useState("Luxury Atelier");
+  const [category,setCategory]=useState("auto");
   const [selected,setSelected]=useState(null);
   const [result,setResult]=useState(null);
   const uploadCount=looks.filter(look=>!look.from_project).length;
@@ -160,9 +164,12 @@ export default function MyRunway() {
       if(controller.signal.aborted)return;
       setLooks(data.map(look=>({...look,receivedAt:Date.now()})));
       const saved=photoId && savedFitting(data,photoId);
-      if(saved) setResult(previous=> {
+      setResult(previous=> {
         const worn=previous?.photoId===photoId && data.find(item=>item.id===previous.lookId && item.image_url);
-        return previous?.photoId===photoId && !worn ? previous : {url:(worn || saved).image_url,photoId,lookId:(worn || saved).id};
+        const match=worn || saved;
+        if(match)return {url:match.image_url,photoId,lookId:match.id};
+        if(previous?.photoId===photoId && !data.some(item=>item.id===previous.lookId))return previous;
+        return null;
       });
       setLoadedPhotoId(photoId);
     }).catch(()=>{if(!controller.signal.aborted)setRackLoadError("Could not load your saved garments.");});
@@ -208,7 +215,7 @@ export default function MyRunway() {
       try {
         const {data:reply}=jobId
           ? await API.get("/creators/ai/virtual-try-on/"+jobId,options)
-          : await API.post(root+"/weekly/"+look.id,{photo_id:photoId,confirm_ten_credits:authorized,retry:look.status==="failed"},options);
+          : await API.post(root+"/weekly/"+look.id,{photo_id:photoId,...(look.revision?{revision:look.revision}:{}),...(confirmedFor?.category && confirmedFor.category!=="auto"?{category:confirmedFor.category}:{}),confirm_ten_credits:authorized,retry:look.status==="failed"},options);
         if(controller.signal.aborted)return;
         if(reply.active_job_id){
           timer=setTimeout(()=>run(reply.active_job_id,true),1800);
@@ -254,12 +261,18 @@ export default function MyRunway() {
   };
   const selectedLook=looks.find(l=>l.id===selected);
   const busy=waiting || !!confirmedFor || savingRack;
+  useEffect(()=>{
+    if(!frontsChanged || busy || manage)return;
+    setFrontsChanged(false);
+    refresh(n=>n+1);
+  },[frontsChanged,busy,manage]);
   const ready=loaded && !photoLoadError && !rackLoadError;
   const worn=!!current && current.lookId===selected;
   const fitMessage=selectedLook?.image_url ? "Opening saved look…" : fitMessages[tick];
 
   function selectLook(id){
     setSelected(id);
+    setCategory(tryOnCategory(looks.find(item=>item.id===id)?.garment_hint));
     setError("");
     setConfirmedFor(null);
   }
@@ -278,7 +291,7 @@ export default function MyRunway() {
   }
   function startFitting(){
     if(!photo){openPhotos();return;}
-    setConfirmedFor({id:selected,photoId});
+    setConfirmedFor({id:selected,photoId,category});
     flyGarment(mirror.current);
   }
   function expand(mode){
@@ -330,13 +343,14 @@ export default function MyRunway() {
               {Object.keys(groups).map(name=><button key={name} aria-pressed={filter===name} disabled={busy}
                 onClick={()=>{setFilter(name);selectLook(null);}}>{name}</button>)}
             </div>
+            <ProjectFronts onSaved={()=>setFrontsChanged(true)}/>
             <div className="garment-rail" aria-label="Garments" role="group">
               {ready && groups[filter].map((look,i)=>{
                 const name=look.from_project ? look.title || "Design" : "Garment "+(i+1);
                 const action=editingRack?(look.from_project?"Hide":"Remove"):"Select";
                 return <button key={look.id} disabled={busy} aria-pressed={selected===look.id} aria-label={action+" "+name}
                   onClick={()=>editingRack?removeGarment(look):selectLook(look.id)}>
-                  <GarmentThumbnail id={look.id}/>
+                  <GarmentThumbnail id={look.id} revision={look.revision}/>
                   {editingRack?<span>{action}</span>:selected===look.id?<span><Check size={15}/></span>:look.image_url?<span>Saved</span>:null}
                 </button>;
               })}
@@ -355,6 +369,10 @@ export default function MyRunway() {
             </div>
             {editingRack ? <button className="rw-link" disabled={busy} onClick={restoreImages}>Restore hidden projects and Showcase images</button> :
               <div className="rw-checkout">
+                {photo && selectedLook && !worn && !selectedLook.image_url && <label className="rw-line mb-3 text-sm">Garment category
+                  <select className="bg-surface text-ink rounded-lg p-2" disabled={busy} value={category} onChange={event=>setCategory(event.target.value)}>
+                    <option value="auto">Automatic</option><option value="tops">Tops</option><option value="bottoms">Bottoms</option><option value="one-pieces">Dresses / One-pieces</option>
+                  </select></label>}
                 {error ? <p role="alert">{error} <button className="rw-link" onClick={()=>{setError("");setLoadedPhotoId(null);refresh(n=>n+1);}}>Refresh fitting</button></p> :
                   <button className="rw-try" disabled={busy || !ready || (!!photo && (!selectedLook || worn || !!selectedLook.image_url))}
                     onClick={startFitting}>

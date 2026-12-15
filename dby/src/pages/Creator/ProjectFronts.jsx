@@ -9,7 +9,13 @@ const root = "/creators/runway";
 function PrepareFront({ item, finish }) {
   const [data, setData] = useState(null);
   const [image, setImage] = useState(null);
-  const failed = useCallback(() => finish(false), [finish]);
+  const ended=useRef(false);
+  const complete=useCallback(success=>{
+    if(ended.current)return;
+    ended.current=true;
+    finish(success);
+  },[finish]);
+  const failed = useCallback(() => complete(false), [complete]);
   const ready = useCallback(url => url ? setImage(url) : failed(), [failed]);
   useEffect(() => {
     const controller = new AbortController();
@@ -29,11 +35,11 @@ function PrepareFront({ item, finish }) {
       for (const key of ["project_id", "object_key", "appearance"]) form.append(key, item[key]);
       form.append("image", blob, "front.png");
       await API.post(root + "/project-fronts", form, { signal: controller.signal });
-      if (!controller.signal.aborted) finish(true);
+      if (!controller.signal.aborted) complete(true);
     }
     save().catch(() => { if (!controller.signal.aborted) failed(); });
     return () => controller.abort();
-  }, [image, item, finish, failed]);
+  }, [image, item, complete, failed]);
 
   if (!data || image) return null;
   return <div className="pointer-events-none absolute h-px w-px overflow-hidden opacity-0" aria-hidden="true">
@@ -51,6 +57,7 @@ export default function ProjectFronts({ onSaved }) {
   const hasSaved = useRef(false);
   useEffect(() => {
     const controller = new AbortController();
+    if(!window.WebGL2RenderingContext)return;
     API.get(root + "/pending-project-fronts", { signal: controller.signal })
       .then(({ data }) => { if (!controller.signal.aborted) setQueue(data.filter(item => getGarment3DConfig(item.model)?.url)); })
       .catch(() => { if (!controller.signal.aborted) setErrors(true); });

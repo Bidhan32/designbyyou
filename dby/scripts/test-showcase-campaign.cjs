@@ -7,6 +7,11 @@ const { createRoot } = require("react-dom/client");
 const esbuild = require("esbuild");
 
 async function run() {
+  const {tryOnCategory}=await import("../src/pages/Creator/tryOnCategory.js");
+  assert.equal(tryOnCategory("oversized-tshirt"),"tops");
+  assert.equal(tryOnCategory("skirt"),"bottoms");
+  assert.equal(tryOnCategory("Dresses"),"one-pieces");
+  assert.equal(tryOnCategory("formal-style"),"auto");
   const {buildStudio,frameCamera,renderBudget}=await import("../src/pages/Creator/runwayScene.js");
   const {PerspectiveCamera,Vector3}=await import("three");
   for(const name of ["Luxury Atelier","Paris Fashion Week","Minimal Studio"]){

@@ -71,6 +71,16 @@ function loadMigrations(directory) {
 
 function planMigrations(migrations, applied) {
   if (applied.length > migrations.length) throw new Error("The database contains migrations missing from this checkout.");
+  // The booking-only release shipped 0054 before 0053. Allow just that
+  // missing migration, validating every applied file and checksum as usual.
+  const gap = applied.length - 1;
+  if (gap > 0 && migrations[gap - 1]?.name === "0052_creator_referrals.sql" &&
+      migrations[gap]?.name === "0053_tryon_recovery.sql" &&
+      migrations[gap + 1]?.name === "0054_private_booking_drafts.sql" &&
+      applied[gap].name === migrations[gap + 1].name) {
+    migrations = [...migrations];
+    [migrations[gap], migrations[gap + 1]] = [migrations[gap + 1], migrations[gap]];
+  }
   for (let index = 0; index < applied.length; index++) {
     const previous = applied[index];
     const local = migrations[index];

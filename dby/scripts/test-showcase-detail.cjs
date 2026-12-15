@@ -19,7 +19,10 @@ const fixture = {
 };
 let record, failLoad, failOpen, calls = [], location, root;
 globalThis.__detail = {
-  get: async url => { calls.push(['get', url]); if (failLoad) throw new Error('Connection failed'); return { data: { data: record } }; },
+  get: async url => { calls.push(['get', url]);
+    if(url.endsWith('/virtual-try-on/history'))return {data:{data:[],allowance:{limit:7,remaining:0,
+      next_at:"2030-01-01T00:00:00Z",server_time:"2029-12-31T23:00:00Z"}}};
+ if (failLoad) throw new Error('Connection failed'); return { data: { data: record } }; },
   post: async (...args) => { calls.push(['post', ...args]); if (failOpen) throw new Error('Try opening again'); return { data: { data: { project_id: '123' } } }; },
 };
 const h = React.createElement;
@@ -91,6 +94,9 @@ function Probe() { location = useLocation(); return null; }
   };
   await click(button('Virtual try-on'));
   assert.deepEqual(fetched, [fixture.watermarked_preview_url]);
+  assert.match(document.querySelector("dialog").textContent,/0 of 7 try-ons remaining/);
+  assert.equal(document.querySelector("dialog time").dateTime,"2030-01-01T00:00:00Z");
+  assert.ok(button("Daily limit reached").disabled);
   assert.ok(document.querySelector('dialog[open] img[alt="Garment photo"]'));
   assert.equal(document.querySelector('dialog button[type="submit"]').disabled, true);
   assert.ok(!calls.some(([method]) => method === 'post'));

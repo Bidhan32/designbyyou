@@ -1,111 +1,6 @@
 "use strict";
 
-/*
-=========================================================
-DesignByYou
-FASHN AI Virtual Try-On Routes
-Version 1.0
-=========================================================
-
-PURPOSE
----------------------------------------------------------
-
-Creator-only Virtual Try-On for Designer booking
-deliverables.
-
-Endpoint:
-
-POST
-/api/v1/virtual-tryon/bookings/:bookingId
-
-Multipart/form-data:
-
-person_image
-  Required image file containing the Creator.
-
-phase
-  prototype
-  OR
-  final
-
-category
-  Optional:
-
-  auto
-  tops
-  bottoms
-  one-pieces
-
-=========================================================
-SECURITY
-=========================================================
-
-Requires:
-
-1. authenticated user
-2. Creator role
-3. verified Creator email
-4. controller confirms Creator owns booking
-5. controller confirms garment image belongs to booking
-
-Creator admin approval is NOT required.
-
-=========================================================
-PRIVACY
-=========================================================
-
-person_image uses Multer memoryStorage.
-
-Therefore:
-
-- no local disk file is created
-- no permanent upload is created
-- no PostgreSQL image record is created
-- controller receives image in req.file.buffer
-- controller sends it directly to FASHN
-
-=========================================================
-UPLOAD LIMITS
-=========================================================
-
-Allowed:
-
-JPEG
-PNG
-WEBP
-
-Maximum:
-
-20 MB
-
-Only one file may be uploaded.
-
-Expected field name:
-
-person_image
-
-=========================================================
-COST / DUPLICATE PROTECTION
-=========================================================
-
-Only one Virtual Try-On generation may be active for the
-same Creator at a time in this Node process.
-
-This helps prevent:
-
-- double clicks
-- duplicate browser submissions
-- accidental parallel FASHN credit usage
-
-The controller still remains authoritative for:
-
-- booking authorization
-- phase validation
-- garment availability
-- FASHN processing
-=========================================================
-*/
-
+// Booking uploads stay in memory. The shared creator job saves the generated preview privately.
 const express = require("express");
 const multer = require("multer");
 
@@ -416,6 +311,8 @@ prototype
 final
 → delivery_tryon_image_url
 */
+
+router.get("/bookings/:bookingId/latest", virtualTryOnController.latest);
 
 router.post(
   "/bookings/:bookingId",

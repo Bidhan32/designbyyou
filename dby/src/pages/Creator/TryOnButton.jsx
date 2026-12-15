@@ -4,8 +4,9 @@ import { createPortal } from "react-dom";
 
 const CreatorVirtualTryOn = lazy(() => import("./CreatorVirtualTryOn"));
 
-function TryOnDialog({ imageUrl, renderSnapshot, bookingUrl, onClose }) {
+function TryOnDialog({ imageUrl, categoryHint, renderSnapshot, bookingUrl, onClose }) {
   const dialog = useRef(null);
+  const [flatLay,setFlatLay]=useState(false);
   const [snapshot, setSnapshot] = useState(undefined);
   const [garmentModel, setGarmentModel] = useState(null);
   const [garment, setGarment] = useState(undefined);
@@ -32,7 +33,7 @@ function TryOnDialog({ imageUrl, renderSnapshot, bookingUrl, onClose }) {
       for (const url of new Set([snapshot, imageUrl].filter(Boolean))) {
         try {
           const file = await garmentFile(url, controller.signal);
-          if (!controller.signal.aborted) setGarment(file);
+          if (!controller.signal.aborted) {setFlatLay(url===snapshot);setGarment(file);}
           return;
         } catch { if (controller.signal.aborted) return; }
       }
@@ -54,15 +55,15 @@ function TryOnDialog({ imageUrl, renderSnapshot, bookingUrl, onClose }) {
       </div>}
       <Suspense fallback={<p role="status" className="p-4">Opening virtual try-on…</p>}>
         {garment === undefined ? <p role="status" className="p-4">Preparing garment image…</p> :
-          <CreatorVirtualTryOn embedded initialGarment={garment} initialGarmentModel={garmentModel} bookingUrl={bookingUrl} />}
+          <CreatorVirtualTryOn embedded categoryHint={categoryHint} flatLay={flatLay} initialGarment={garment} initialGarmentModel={garmentModel} bookingUrl={bookingUrl} />}
       </Suspense>
     </dialog>, document.body);
 }
 
-export default function TryOnButton({ imageUrl, renderSnapshot, bookingUrl, className, disabled }) {
+export default function TryOnButton({ imageUrl, categoryHint, renderSnapshot, bookingUrl, className, disabled }) {
   const [open, setOpen] = useState(false);
   return <>
     <button type="button" aria-haspopup="dialog" disabled={disabled} className={className} onClick={() => setOpen(true)}>Virtual try-on</button>
-    {open && <TryOnDialog bookingUrl={bookingUrl} imageUrl={imageUrl} renderSnapshot={renderSnapshot} onClose={() => setOpen(false)} />}
+    {open && <TryOnDialog categoryHint={categoryHint} bookingUrl={bookingUrl} imageUrl={imageUrl} renderSnapshot={renderSnapshot} onClose={() => setOpen(false)} />}
   </>;
 }

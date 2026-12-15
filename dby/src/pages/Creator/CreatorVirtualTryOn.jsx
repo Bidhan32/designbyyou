@@ -1,3 +1,5 @@
+import TryOnPhotoHint from "./TryOnPhotoHint";
+import { tryOnCategory } from "./tryOnCategory";
 import { useConfirmation } from "../../components/ConfirmationProvider";
 import { useGenerationSelection } from "../../components/generationImage";
 import { useToolHandoff } from "../../components/toolHandoff";
@@ -61,6 +63,7 @@ function UploadField({ id, label, help, file, preview, disabled, onChange, input
           </div>
         )}
       </label>
+      <TryOnPhotoHint src={preview}/>
       <input
         ref={inputRef}
         id={id}
@@ -78,7 +81,7 @@ function UploadField({ id, label, help, file, preview, disabled, onChange, input
   );
 }
 
-export default function CreatorVirtualTryOn({ initialGarment = null, initialGarmentModel = null, embedded = false, campaign = false, bookingUrl }) {
+export default function CreatorVirtualTryOn({ categoryHint, flatLay=false, initialGarment = null, initialGarmentModel = null, embedded = false, campaign = false, bookingUrl }) {
   const confirmAction = useConfirmation();
   const [person, setPerson] = useState(null);
   const [garment, setGarment] = useState(initialGarment);
@@ -89,11 +92,12 @@ export default function CreatorVirtualTryOn({ initialGarment = null, initialGarm
   const [garmentUrl, setGarmentUrl] = useState("");
   const [submittedGarment, setSubmittedGarment] = useState(null);
   const [submittedGarmentUrl, setSubmittedGarmentUrl] = useState(null);
-  const [category, setCategory] = useState("auto");
+  const [category, setCategory] = useState(()=>tryOnCategory(categoryHint));
   const [mode, setMode] = useState("quality");
-  const [garmentPhotoType, setGarmentPhotoType] = useState("auto");
+  const [garmentPhotoType, setGarmentPhotoType] = useState(flatLay?"flat-lay":"auto");
   const [generating, setGenerating] = useState(false);
   const [job, setJob] = useState(null);
+  const [allowance,setAllowance]=useState(null);
   const [history, setHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(true);
   const [error, setError] = useState("");
@@ -127,6 +131,7 @@ export default function CreatorVirtualTryOn({ initialGarment = null, initialGarm
   const refreshHistory = useCallback(async () => {
     const response = await API.get(`${ENDPOINT}/history`);
     const items = Array.isArray(response.data?.data) ? response.data.data : [];
+    setAllowance(response.data?.allowance || null);
     setHistory(items);
     setHistoryError("");
     return items;
@@ -137,6 +142,7 @@ export default function CreatorVirtualTryOn({ initialGarment = null, initialGarm
     API.get(`${ENDPOINT}/history`).then((response) => {
       if (!mounted) return;
       const items = Array.isArray(response.data?.data) ? response.data.data : [];
+      setAllowance(response.data?.allowance || null);
       setHistory(items);
       setJob(items.find(isActive) || (!embedded && items[0]) || null);
     }).catch((err) => {
@@ -146,6 +152,14 @@ export default function CreatorVirtualTryOn({ initialGarment = null, initialGarm
     });
     return () => { mounted = false; };
   }, [embedded]);
+
+  useEffect(()=>{
+    const sync=()=>{if(!document.hidden)refreshHistory().catch(()=>{});};
+    const until=Date.parse(allowance?.next_at)-Date.parse(allowance?.server_time);
+    const timer=Number.isFinite(until)?setTimeout(sync,Math.max(until+1000,2000)):null;
+    document.addEventListener("visibilitychange",sync);
+    return ()=>{clearTimeout(timer);document.removeEventListener("visibilitychange",sync);};
+  },[allowance,refreshHistory]);
 
   const activeJob = history.find(isActive) || (isActive(job) ? job : null);
   const activeJobId = activeJob?.id || null;
@@ -205,7 +219,7 @@ export default function CreatorVirtualTryOn({ initialGarment = null, initialGarm
       if (latest.status === "failed") setProgressError("Saving is still unavailable. Check again later.");
     } catch (err) {
       setProgressError(getMessage(err, "Could not retrieve the existing result."));
-    } finally { setRetryingSave(false); }
+    } finally { setRetryingSave(false); refreshHistory().catch(()=>{}); }
   }
 
   const submit = async (event) => {
@@ -224,7 +238,7 @@ export default function CreatorVirtualTryOn({ initialGarment = null, initialGarm
     form.append("request_key", requestKey.current);
     form.append("action", "try_on");
     try {
-      const response = await API.post(ENDPOINT, form);
+      const response = await API.post(ENDPOINT, form, {timeout:90000});
       const created = response.data?.data;
       if (!created?.id) throw new Error("Generation response was incomplete.");
       setSubmittedGarment({ id: created.id, file: garment, model: garmentModel });
@@ -235,6 +249,7 @@ export default function CreatorVirtualTryOn({ initialGarment = null, initialGarm
       try { await refreshHistory(); } catch { /* Poll from returned job. */ }
     } catch (err) {
       setError(getMessage(err, "Could not start Virtual Try-On."));
+      if(err.response?.data?.code==="DAILY_LIMIT_REACHED")refreshHistory().catch(()=>{});
       if (err?.response?.data?.code === "TRYON_SUBMISSION_FAILED") requestKey.current = null;
     } finally {
       setGenerating(false);
@@ -297,7 +312,7 @@ export default function CreatorVirtualTryOn({ initialGarment = null, initialGarm
 
   const prepareSelection = useGenerationSelection(acceptPrepared,setError);
   const updateFile = (kind,file,model = null) => {
-    if (kind === "garment") setGarmentModel(model);
+    if (kind === "garment") {setGarmentModel(model);setCategory("auto");setGarmentPhotoType(model?"flat-lay":"auto");}
     return prepareSelection(file,kind);
   };
   useToolHandoff((file, model) => updateFile("garment", file, model));
@@ -345,11 +360,15 @@ export default function CreatorVirtualTryOn({ initialGarment = null, initialGarm
                 </select>
               </div>
             </div>
-            <p className="mt-3 text-xs text-muted">Testing limit: 5 generations per rolling 24 hours, unless configured differently on the backend.</p>
+            {allowance && <p className="mt-3 text-sm font-semibold" role="status">
+              {allowance.remaining} of {allowance.limit} try-ons remaining
+              {allowance.next_at && <> · Next slot opens <time dateTime={allowance.next_at}>{new Date(allowance.next_at).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",second:"2-digit"})}</time></>}
+            </p>}
+            <p className="mt-3 text-xs text-muted">Up to 7 standalone try-ons per rolling 24 hours. Failed attempts do not count. Bookings and My Runway are separate.</p>
             {error && <p role="alert" className="mt-4 rounded-md bg-canvas p-3 text-sm text-action dark:bg-subtle">{error}</p>}
-            <button type="submit" disabled={busy || !person || !garment} className="mt-6 flex min-h-9 w-full items-center justify-center gap-2 rounded-md bg-subtle px-4 text-sm font-bold text-ink hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50">
+            <button type="submit" disabled={busy || !person || !garment || allowance?.remaining===0} className="mt-6 flex min-h-9 w-full items-center justify-center gap-2 rounded-md bg-subtle px-4 text-sm font-bold text-ink hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50">
               {busy ? <Loader2 size={18} className="animate-spin" /> : <WandSparkles size={18} />}
-              {generating ? "Submitting..." : activeJobId ? "Generation in progress" : campaign ? "Generate try-on (10 credits)" : "Generate Virtual Try-On"}
+              {generating ? "Submitting..." : activeJobId ? "Generation in progress" : allowance?.remaining===0 ? "Daily limit reached" : campaign ? "Generate try-on (10 credits)" : "Generate Virtual Try-On"}
             </button>
           </form>
 

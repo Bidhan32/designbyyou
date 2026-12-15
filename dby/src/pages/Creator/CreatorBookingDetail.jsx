@@ -1,3 +1,4 @@
+import TryOnPhotoHint from "./TryOnPhotoHint";
 import { useGenerationSelection } from "../../components/generationImage";
 import ToolBookingAction from "../../components/ToolBookingAction";
 import CreatorCreditBalance from "../../components/CreatorCreditBalance";
@@ -5,7 +6,7 @@ import BookingNextStep from "../../components/BookingNextStep";
 import AppointmentPicker from "../../components/AppointmentPicker";
 import { deadlineMessage as getDeadlineMessage, canResumePayment, canCancelBooking, paymentLabel } from "../../components/bookingProgress";
 import BookingDesignAttachment from "../../components/BookingDesignAttachment";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   AlertCircle,
@@ -490,6 +491,9 @@ export default function CreatorBookingDetail() {
   const [tryOnResultImage, setTryOnResultImage] = useState("");
 
   const [tryOnLoading, setTryOnLoading] = useState(false);
+  const [tryOnCategory,setTryOnCategory]=useState("auto");
+  const tryOnRequest=useRef(null);
+  const tryOnController=useRef(null);
 
   const [tryOnError, setTryOnError] = useState("");
 
@@ -898,6 +902,8 @@ export default function CreatorBookingDetail() {
 
   const resetTryOn = () => {
     setTryOnFile(null);
+    setTryOnCategory("auto");
+    tryOnRequest.current=null;
 
     setTryOnResultImage("");
 
@@ -905,9 +911,8 @@ export default function CreatorBookingDetail() {
   };
 
   const closeTryOn = () => {
-    if (tryOnLoading) {
-      return;
-    }
+    tryOnController.current?.abort();
+    setTryOnLoading(false);
 
     setTryOnOpen(false);
 
@@ -940,13 +945,14 @@ export default function CreatorBookingDetail() {
     setTryOnOpen(true);
   };
 
-  const chooseTryOn = useGenerationSelection(setTryOnFile,setTryOnError);
+  const chooseTryOn = useGenerationSelection(file=>{tryOnRequest.current=null;setTryOnFile(file);},setTryOnError);
   const handleTryOnFileChange = (event) => {
     const file = event.target.files?.[0] || null;
 
     setTryOnResultImage("");
 
     setTryOnError("");
+    setTryOnFile(null);
 
     if (!file) {
       chooseTryOn(null);
@@ -957,61 +963,63 @@ export default function CreatorBookingDetail() {
     chooseTryOn(file);
   };
 
-  const handleGenerateTryOn = async () => {
-    if (tryOnLoading) {
-      return;
-    }
-
-    if (!tryOnFile) {
-      setTryOnError("Please choose a photo before generating Virtual Try-On.");
-
-      return;
-    }
-
-    setTryOnLoading(true);
-
-    setTryOnError("");
-
-    setTryOnResultImage("");
-
-    try {
-      const formData = new FormData();
-
-      formData.append("person_image", tryOnFile);
-
-      formData.append("phase", tryOnPhase);
-      formData.append("request_key", crypto.randomUUID());
-
-      formData.append("category", "auto");
-
-      const response = await API.post(
-        `/virtual-tryon/bookings/${bookingId}`,
-        formData,
-      );
-
-      const image = response?.data?.data?.image;
-
-      if (typeof image !== "string" || !image.trim()) {
-        throw new Error(
-          "Virtual Try-On completed but no generated image was returned.",
-        );
+  const followTryOn=useCallback(async (job,signal)=>{
+    while(job && !signal.aborted){
+      if(job.status==="completed"){
+        if(!job.image_url)throw new Error("This preview is unavailable. Reopen the fitting to refresh it.");
+        setTryOnResultImage(job.image_url);
+        tryOnRequest.current=null;
+        return;
       }
+      if(job.status==="failed"){
+        tryOnRequest.current=null;
+        setTryOnError(job.error_message || "Fitting failed. Choose another photo or try again.");
+        return;
+      }
+      if(!job.id)throw new Error("Missing fitting ID.");
+      await new Promise(resolve=>setTimeout(resolve,2200));
+      if(signal.aborted)return;
+      const response=await API.get("/creators/ai/virtual-try-on/"+job.id,{signal});
+      job=response.data.data;
+    }
+  },[]);
 
-      setTryOnResultImage(image);
+  useEffect(()=>{
+    if(!tryOnOpen)return;
+    const controller=new AbortController();
+    tryOnController.current=controller;
+    const {signal}=controller;
+    setTryOnLoading(true);
+    API.get("/virtual-tryon/bookings/"+bookingId+"/latest",{params:{phase:tryOnPhase},signal})
+      .then(({data})=>followTryOn(data.data,signal))
+      .catch(()=>{if(!signal.aborted)setTryOnError("Could not check your last preview. Reopen this window to retry.");})
+      .finally(()=>{if(!signal.aborted)setTryOnLoading(false);});
+    return ()=>{controller.abort();tryOnController.current?.abort();};
+  },[bookingId,tryOnPhase,tryOnOpen,followTryOn]);
 
-      showToast(
-        response?.data?.message || "Virtual Try-On generated successfully.",
-        "success",
-      );
-    } catch (error) {
-      setTryOnError(
-        getApiErrorMessage(
-          error,
-          "The Virtual Try-On could not be generated. Please try again.",
-        ),
-      );
-    } finally {
-      setTryOnLoading(false);
+  const handleGenerateTryOn = async () => {
+    if(tryOnLoading || !tryOnFile || tryOnResultImage)return;
+    tryOnController.current?.abort();
+    const controller=new AbortController();
+    tryOnController.current=controller;
+    const {signal}=controller;
+    setTryOnLoading(true);
+    setTryOnError("");
+    try {
+      const formData=new FormData();
+      formData.append("person_image",tryOnFile);
+      formData.append("phase",tryOnPhase);
+      tryOnRequest.current??=crypto.randomUUID();
+      formData.append("request_key",tryOnRequest.current);
+      formData.append("category",tryOnCategory);
+      const response=await API.post("/virtual-tryon/bookings/"+bookingId,formData,{signal,timeout:90000});
+      await followTryOn(response.data.data,signal);
+    }catch(error){
+      if(signal.aborted)return;
+      if(error.response?.data?.code==="TRYON_SUBMISSION_FAILED")tryOnRequest.current=null;
+      setTryOnError(getApiErrorMessage(error,"Could not confirm the fitting. Reopen this window to check your saved preview."));
+    }finally{
+      if(!signal.aborted)setTryOnLoading(false);
     }
   };
 
@@ -2276,16 +2284,13 @@ export default function CreatorBookingDetail() {
                 </h2>
 
                 <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">
-                  Choose a clear photo of yourself. Your photo is used for this
-                  generation and is not written to the booking record by this
-                  feature.
+                  Use a clear, front-facing photo with one person and arms away from the garment. Generated previews are saved privately in Virtual Try-On history. Your original photo stays off the booking record.
                 </p>
               </div>
 
               <button
                 type="button"
                 onClick={closeTryOn}
-                disabled={tryOnLoading}
                 aria-label="Close Virtual Try-On"
                 className="flex h-9 w-10 shrink-0 items-center justify-center rounded-md border border-line bg-canvas text-muted transition hover:bg-subtle disabled:opacity-40 dark:bg-subtle"
               >
@@ -2332,6 +2337,7 @@ export default function CreatorBookingDetail() {
                     </div>
                   )}
 
+                  <TryOnPhotoHint src={tryOnPreviewUrl}/>
                   {tryOnError && (
                     <div className="mt-4 flex items-start gap-3 rounded-md border border-line bg-canvas p-4 text-sm leading-6 text-action dark:bg-subtle">
                       <AlertCircle size={17} className="mt-0.5 shrink-0" />
@@ -2340,11 +2346,20 @@ export default function CreatorBookingDetail() {
                     </div>
                   )}
 
+                  <label className="block text-sm text-ink mb-3">Garment category
+                    <select disabled={tryOnLoading || !!tryOnResultImage} value={tryOnCategory}
+                      onChange={event=>{setTryOnCategory(event.target.value);tryOnRequest.current=null;}}
+                      className="mt-2 w-full rounded-md border border-line bg-surface p-3">
+                      <option value="auto">Automatic</option>
+                      <option value="tops">Tops</option><option value="bottoms">Bottoms</option>
+                      <option value="one-pieces">Dresses / One-pieces</option>
+                    </select>
+                  </label>
                   <CreatorCreditBalance refreshKey={tryOnLoading} costLabel="10 credits per image" />
                   <button
                     type="button"
                     onClick={handleGenerateTryOn}
-                    disabled={tryOnLoading || !tryOnFile}
+                    disabled={tryOnLoading || !tryOnFile || !!tryOnResultImage}
                     className="mt-5 inline-flex h-9 w-full items-center justify-center gap-2 rounded-md bg-action px-5 text-xs font-semibold tracking-normal text-on-action transition hover:bg-action disabled:cursor-not-allowed disabled:opacity-50 hover:text-on-action"
                   >
                     {tryOnLoading ? (
@@ -2383,8 +2398,7 @@ export default function CreatorBookingDetail() {
                       <CheckCircle2 size={17} className="mt-0.5 shrink-0" />
 
                       <p>
-                        Virtual Try-On completed. This preview is temporary and
-                        does not approve the milestone or release any payment.
+                        Saved in your private try-on history. Previewing a garment does not approve a milestone or release payment.
                       </p>
                     </div>
 
@@ -2424,7 +2438,7 @@ export default function CreatorBookingDetail() {
 
                     <p className="mt-2 max-w-sm text-sm leading-6 text-muted">
                       {tryOnLoading
-                        ? "Generating your virtual try-on. Please keep this window open."
+                        ? "Checking your fitting. You can close this window and reopen it later."
                         : "Choose a clear, front-facing photo and generate the preview when you are ready."}
                     </p>
                   </div>

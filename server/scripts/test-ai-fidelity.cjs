@@ -57,7 +57,7 @@ test("costume prompts preserve source details across requested views", () => {
 });
 
 test("try-on image preparation preserves the aspect ratio and rejects tiny images", async () => {
-  const source = await sharp({ create: { width: 640, height: 800, channels: 3, background: "#264477" } }).png().toBuffer();
+  const source = await sharp({ create: { width: 640, height: 800, channels: 3, background: "#264477" } }).composite([{input:{create:{width:260,height:470,channels:3,background:"white"}}}]).png().toBuffer();
   const output = await tryOn.prepareImage({ buffer: source, mimetype: "image/png" }, "garment");
   assert.match(output, /^data:image\/jpeg;base64,/);
   const metadata = await sharp(Buffer.from(output.split(",")[1], "base64")).metadata();
@@ -65,4 +65,12 @@ test("try-on image preparation preserves the aspect ratio and rejects tiny image
   assert.equal(metadata.height, 800);
   const small = await sharp({ create: { width: 64, height: 64, channels: 3, background: "red" } }).png().toBuffer();
   await assert.rejects(tryOn.prepareImage({ buffer: small, mimetype: "image/png" }, "garment"));
+});
+
+test("blank, transparent and extremely cropped inputs are rejected before generation",async()=>{
+  for(const [width,height,background] of [[480,600,"white"],[500,800,"transparent"],[150,1400,"red"]]){
+    const buffer=await sharp({create:{width,height,channels:4,background}}).png().toBuffer();
+    await assert.rejects(tryOn.prepareImage({buffer,mimetype:"image/png"},"person"),{code:"INVALID_IMAGE"});
+    if(height===600)await assert.rejects(tryOn.savePrivateResult("data:image/png;base64,"+buffer.toString("base64"),"creator","job"),/contrast/);
+  }
 });

@@ -155,6 +155,9 @@ test("uploads and saved looks are free; each new fitting reserves 10 credits", a
     const cover="data:image/png;base64,"+image.toString("base64");
     const addProject=(user,url)=>db.query("INSERT INTO editor_projects(owner_id,title,project_data,preview_url) VALUES($1,'Saved shirt','{}',$2)",[user,url]);
     await addProject(owner,cover);
+    await db.query("UPDATE editor_projects SET project_data=$1 WHERE owner_id=$2",[JSON.stringify({objects:{shirt:{metadata:{clothingTemplateId:"tshirt"}}}}),owner]);
+    const clean=await sharp({create:{width:222,height:310,channels:3,background:"blue"}}).webp().toBuffer();
+    await db.query("INSERT INTO creator_runway_project_fronts(project_id,object_key,appearance,image,thumbnail) SELECT project_id,object_key,appearance,$1,$1 FROM runway_project_garments WHERE owner_id=$2",[clean,owner]);
     await addProject(owner,null);
     await addProject(other,cover);
     const addDesign=(user,title,published)=>db.query("INSERT INTO designs(owner_id,sku,slug,title,canvas_state,watermarked_preview_url,is_public,is_published) VALUES($1,$2,$2,$3,'{}',$4,$5,$5)",[user,randomUUID(),title,cover,published]);
@@ -163,6 +166,10 @@ test("uploads and saved looks are free; each new fitting reserves 10 credits", a
     await addDesign(other,"Other creator",true);
     const library=(await (await fetch(root+"/weekly")).json()).filter(item=>item.from_project);
     assert.deepEqual(library.map(item=>item.title).sort(),["Private upload","Published shirt","Saved shirt"]);
+    const project=library.find(item=>item.title==="Saved shirt");
+    assert.equal(project.garment_hint,"tshirt");
+    assert.equal(project.flat_lay,true);
+    assert.deepEqual(Buffer.from(await (await fetch(root+"/garments/"+project.id)).arrayBuffer()),clean);
     for(const look of library){
       const response=await fetch(root+"/garments/"+look.id);
       assert.equal(response.status,200);
@@ -176,6 +183,39 @@ test("uploads and saved looks are free; each new fitting reserves 10 credits", a
     assert.deepEqual(await libraryIds(),[library[0].id]);
     assert.equal((await fetch(root+"/hidden-images",{method:"DELETE"})).status,204);
     assert.deepEqual(await libraryIds(),library.map(l=>l.id));
+    // A saved result remains tied to the actual design version even when its URL stays the same.
+    await db.query("UPDATE free_ai_credit_months SET allocated=allowance-10 WHERE user_id=$1",[owner]);
+    const fitProject=()=>fetch(root+"/billing/"+project.id,{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({photo_id:id,revision:project.revision,confirm_ten_credits:true})});
+    const firstProject=await (await fitProject()).json();
+    assert.equal(firstProject.data.status,"processing");
+    assert.equal((await (await fetch(root+"/job/"+firstProject.data.id)).json()).data.status,"completed");
+    assert.equal((await (await fitProject()).json()).reused,true);
+    await db.query("UPDATE editor_projects SET project_data=jsonb_set(project_data,'{objects,shirt,metadata,clothingColours}', $2::jsonb) WHERE owner_id=$1 AND preview_url IS NOT NULL",[owner,JSON.stringify({body:"#123456"})]);
+    const rows=async()=> (await (await fetch(root+"/weekly")).json()).find(row=>row.id===project.id);
+    const changed=await rows();
+    assert.equal(changed.job_id,null);
+    assert.notEqual(changed.revision,project.revision);
+    assert.equal((await fitProject()).status,409);
+    const pending=async()=> (await fetch(root+"/pending-project-fronts")).json();
+    const [front]=await pending();
+    const data=await fetch(root+"/project-front-data?"+new URLSearchParams(front));
+    assert.equal((await data.json()).colours.body,"#123456");
+    const render=async entry=>{
+      const form=new FormData();
+      for(const name of ["project_id","appearance","object_key"])form.set(name,entry[name]);
+      form.set("image",new Blob([image],{type:"image/png"}),"front.png");
+      return fetch(root+"/project-fronts",{method:"POST",body:form});
+    };
+    assert.equal((await render({...front,appearance:"0".repeat(32)})).status,409);
+    assert.equal((await render(front)).status,204);
+    assert.equal((await pending()).length,0);
+    const refreshed=await rows();
+    assert.equal(refreshed.flat_lay,true);
+    assert.equal(refreshed.job_id,null);
+    assert.equal((await render(front)).status,204);
+    assert.equal((await rows()).revision,refreshed.revision);
+    assert.equal(await balance(),0);
   } finally {
     if(server){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
     await sandbox.dispose();

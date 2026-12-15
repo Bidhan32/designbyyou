@@ -84,6 +84,20 @@ async function fetchJson(path, options = {}, maxBytes = 30 * 1024 * 1024) {
   return { data, credits: Number(response.headers.get("x-fashn-credits-used")) || null };
 }
 
+// Inspect a small decoded copy. Do not confuse solid-colour clothes with blank
+// images: a visible outline or a contrasting edge is enough to pass.
+async function checkContent(image,kind) {
+  const pixels=await image.clone().resize({width:160,height:160,fit:"inside",withoutEnlargement:true})
+    .toColourspace("srgb").removeAlpha().raw().toBuffer();
+  const min=[255,255,255],max=[0,0,0];
+  for(let i=0;i<pixels.length;i++){
+    const c=i%3;
+    min[c]=Math.min(min[c],pixels[i]);max[c]=Math.max(max[c],pixels[i]);
+    if(max[c]-min[c]>=12)return;
+  }
+  throw new TryOnServiceError("The "+kind+" image appears blank or has too little contrast. Choose a clearer photo.",400,"INVALID_IMAGE");
+}
+
 async function prepareImage(file, kind, weekly = false) {
   if (!file || !Buffer.isBuffer(file.buffer) || file.buffer.length < 32 || file.buffer.length > MAX_SOURCE || !MIME.has(file.mimetype)) {
     throw new TryOnServiceError(`Upload a valid JPG, PNG or WebP ${kind} image (20 MB maximum).`, 400, "INVALID_IMAGE");
@@ -94,6 +108,9 @@ async function prepareImage(file, kind, weekly = false) {
     if (!FORMATS.has(meta.format) || !meta.width || !meta.height || meta.width < 128 || meta.height < 128 || meta.width > 9000 || meta.height > 9000) {
       throw new Error("Invalid image metadata");
     }
+    const ratio=Math.max(meta.width/meta.height,meta.height/meta.width);
+    if(ratio>5)throw new TryOnServiceError("Choose a less tightly cropped "+kind+" photo.",400,"INVALID_IMAGE");
+    await checkContent(image.clone().flatten({background:"#ffffff"}),kind);
     const normalized = image.rotate().flatten({ background: "#ffffff" })
       .resize({ width: 1280, height: 1600, fit: "inside", withoutEnlargement: true });
     let processed = await normalized.clone().jpeg({ quality: 95, chromaSubsampling: "4:4:4", mozjpeg: !weekly }).toBuffer();
@@ -104,7 +121,8 @@ async function prepareImage(file, kind, weekly = false) {
       throw new Error("Image too large after optimization");
     }
     return `data:image/jpeg;base64,${processed.toString("base64")}`;
-  } catch {
+  } catch (error) {
+    if(error instanceof TryOnServiceError)throw error;
     throw new TryOnServiceError(`Could not process the ${kind} image.`, 400, "INVALID_IMAGE");
   }
 }
@@ -158,8 +176,11 @@ function decodeOutput(output) {
 
 async function savePrivateResult(outputDataUri, creatorId, jobId, weekly = false) {
   const buffer = decodeOutput(outputDataUri);
-  const jpeg = await sharp(buffer, { limitInputPixels: 32_000_000 })
-    .rotate().jpeg({ quality: 95, chromaSubsampling: "4:4:4", mozjpeg: !weekly }).toBuffer();
+  const result=sharp(buffer,{limitInputPixels:32_000_000,failOn:"error"}).rotate().flatten({background:"#ffffff"});
+  const {width,height}=await result.metadata();
+  if(!width || !height || Math.min(width,height)<128)throw new TryOnServiceError("Invalid result dimensions.");
+  await checkContent(result,"generated fitting");
+  const jpeg = await result.jpeg({ quality: 95, chromaSubsampling: "4:4:4", mozjpeg: !weekly }).toBuffer();
   return new Promise((resolve, reject) => {
     const uploader = cloudinary.uploader.upload_stream({
       // The callback settles our promise. Disable the SDK's second rejection path.

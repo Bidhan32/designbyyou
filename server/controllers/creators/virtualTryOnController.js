@@ -1,90 +1,13 @@
 "use strict";
-
-const { generateTemporaryImage } = require("../../services/temporaryImageCredits");
-
-/*
-=========================================================
-DesignByYou
-FASHN AI Virtual Try-On Controller
-Version 1.1
-=========================================================
-
-PURPOSE
----------------------------------------------------------
-
-Allows the CREATOR who owns a booking to virtually try on
-a Designer-submitted prototype or final garment.
-
-INPUT
----------------------------------------------------------
-
-Multipart request:
-
-person_image
-  Creator's own photo.
-  Handled in memory by Multer.
-
-phase
-  "prototype"
-  OR
-  "final"
-
-category
-  Optional:
-  "auto"
-  "tops"
-  "bottoms"
-  "one-pieces"
-
-GARMENT SOURCE
----------------------------------------------------------
-
-prototype
-→ bookings.prototype_tryon_image_url
-
-final
-→ bookings.delivery_tryon_image_url
-
-PRIVACY
----------------------------------------------------------
-
-Creator photo:
-
-- is NOT written to PostgreSQL
-- is NOT written to local uploads
-- is optimized directly in memory
-- is converted directly from memory to a data URI
-- is sent to fal.ai
-- generated output is requested as base64
-
-=========================================================
-IMPORTANT
-=========================================================
-
-This controller DOES NOT modify:
-
-- Stripe
-- escrow
-- booking status
-- payouts
-- wallet balances
-- project revisions
-- designer earnings
-
-It is a read-only booking integration plus an external
-fal.ai generation request.
-=========================================================
-*/
-
+const { createHash } = require("node:crypto");
+const jobs = require("./creatorVirtualTryOnController");
 const db = require("../../config/db");
-
-const sharp = require("sharp");
 
 /*=========================================================
 FASHN Configuration
 =========================================================*/
 
-const { FAL_MODEL, startPrediction, getPredictionStatus } = require("../../services/ai/falTryOn");
+const { FAL_MODEL } = require("../../services/ai/falTryOn");
 
 /*
 Use quality mode by default; deployments may choose a different mode.
@@ -106,35 +29,7 @@ const FASHN_TRYON_MODE = ALLOWED_FASHN_MODES.has(configuredMode)
   ? configuredMode
   : "quality";
 
-
-
-/*=========================================================
-Polling Configuration
-=========================================================*/
-
-const POLL_INTERVAL_MS = 2000;
-
-const MAX_POLL_TIME_MS = 60000;
-
-
-
-/*=========================================================
-Creator Upload Configuration
-=========================================================*/
-
-/*
-The route will also enforce the Multer upload limit.
-
-This controller checks it again as defense in depth.
-
-12 MiB is sufficient for normal phone photos.
-
-The original upload may be this large, but it is optimized
-in memory before being converted to Base64 and sent to
-FASHN.
-*/
-
-const MAX_PERSON_IMAGE_BYTES = 12 * 1024 * 1024;
+const MAX_PERSON_IMAGE_BYTES = 20 * 1024 * 1024;
 
 const ALLOWED_PERSON_IMAGE_TYPES = new Set([
   "image/jpeg",
@@ -142,25 +37,7 @@ const ALLOWED_PERSON_IMAGE_TYPES = new Set([
   "image/webp",
 ]);
 
-/*=========================================================
-Creator Image Optimization
-=========================================================*/
-
-/*
-Large phone-camera images can become significantly larger
-when converted directly to Base64.
-
-Before sending the Creator photo to FASHN:
-
-- respect EXIF orientation
-- resize to fit within 1280 x 1600
-- never enlarge small images
-- convert to JPEG
-- compress at quality 82
-
-The image remains entirely in memory.
-*/
-
+// Keep the exported configuration aligned with the shared image preparation.
 const PERSON_IMAGE_MAX_WIDTH = 1280;
 
 const PERSON_IMAGE_MAX_HEIGHT = 1600;
@@ -215,91 +92,6 @@ function sendError(res, statusCode, message, code = null) {
 
     message,
   });
-}
-
-function wait(milliseconds) {
-  return new Promise((resolve) => {
-    setTimeout(resolve, milliseconds);
-  });
-}
-
-/*=========================================================
-Image Helpers
-=========================================================*/
-
-async function personImageToDataUri(file) {
-  if (!file || !Buffer.isBuffer(file.buffer)) {
-    return null;
-  }
-
-  const mimeType = normalizeValue(file.mimetype);
-
-  if (!ALLOWED_PERSON_IMAGE_TYPES.has(mimeType)) {
-    return null;
-  }
-
-  try {
-    /*
-      Optimize the Creator photo before converting it to
-      Base64.
-
-      The original file never touches disk.
-
-      rotate()
-      → respects EXIF orientation
-
-      resize()
-      → limits dimensions while maintaining aspect ratio
-
-      withoutEnlargement
-      → prevents smaller photos from being upscaled
-
-      jpeg()
-      → creates a significantly smaller request payload
-    */
-
-    const optimizedBuffer = await sharp(file.buffer)
-      .rotate()
-      .resize({
-        width: PERSON_IMAGE_MAX_WIDTH,
-
-        height: PERSON_IMAGE_MAX_HEIGHT,
-
-        fit: "inside",
-
-        withoutEnlargement: true,
-      })
-      .jpeg({
-        quality: PERSON_IMAGE_JPEG_QUALITY,
-
-        mozjpeg: true,
-      })
-      .toBuffer();
-
-    if (!Buffer.isBuffer(optimizedBuffer) || optimizedBuffer.length === 0) {
-      return null;
-    }
-
-    const encoded = optimizedBuffer.toString("base64");
-
-    if (!encoded) {
-      return null;
-    }
-
-    return `data:${PERSON_IMAGE_OUTPUT_MIME};base64,${encoded}`;
-  } catch (error) {
-    /*
-      Do not log the photo contents.
-
-      Only record the image-processing error message.
-    */
-
-    console.error("Virtual Try-On image optimization failed:", {
-      message: error?.message || "Unknown image optimization error.",
-    });
-
-    return null;
-  }
 }
 
 function parseGarmentUrl(value) {
@@ -372,28 +164,6 @@ function isPublicGarmentUrl(value) {
 
   return true;
 }
-
-async function waitForPrediction(predictionId) {
-  const startedAt = Date.now();
-  while (Date.now() - startedAt < MAX_POLL_TIME_MS) {
-    const prediction = await getPredictionStatus(predictionId);
-    if (prediction.status === "completed") {
-      if (!prediction.output?.[0]?.startsWith("data:image/jpeg;base64,")) {
-        throw new Error("Missing try-on image.");
-      }
-      return prediction;
-    }
-    if (prediction.status === "failed") {
-      throw Object.assign(new Error("Virtual Try-On generation failed."), { status: 422 });
-    }
-    await wait(POLL_INTERVAL_MS);
-  }
-  throw Object.assign(new Error("Virtual Try-On timed out."), { name: "TimeoutError" });
-}
-
-/*=========================================================
-Load Creator Booking
-=========================================================*/
 
 async function loadCreatorBooking(bookingId) {
   const result = await db.query(
@@ -534,7 +304,7 @@ exports.generateBookingTryOn = async (req, res) => {
   }
 
   if (fileSize > MAX_PERSON_IMAGE_BYTES) {
-    return sendError(res, 413, "The person image must be 12 MB or smaller.");
+    return sendError(res, 413, "The person image must be 20 MB or smaller.");
   }
 
   /*=====================================================
@@ -611,102 +381,41 @@ exports.generateBookingTryOn = async (req, res) => {
       Optimize Creator Photo Directly From Memory
       ===================================================*/
 
-    const personImage = await personImageToDataUri(req.file);
-
-    if (!personImage) {
-      return sendError(
-        res,
-        400,
-        "The uploaded person image could not be prepared for Virtual Try-On.",
-      );
-    }
-
-    /*===================================================
-      Start FASHN Generation
-      ===================================================*/
-
-    const { predictionId, prediction } = await generateTemporaryImage(
-      creatorId, "booking_tryon", req.body?.request_key, async () => {
-        const predictionId = await startPrediction({
-          personImage, garmentImage, mode: FASHN_TRYON_MODE, garmentPhotoType: "auto", category,
-        });
-        const prediction = await waitForPrediction(predictionId);
-        if (!prediction.output?.[0]) throw new Error("No try-on image was returned.");
-        return { predictionId, prediction };
-      });
-
-    const resultImage = prediction.output[0];
-
-    /*===================================================
-      Success
-
-      Nothing is written to the bookings table.
-
-      Result is returned directly to the Creator.
-      ===================================================*/
-
-    return res.status(200).json({
-      status: "success",
-
-      message: "Virtual Try-On generated successfully.",
-
-      data: {
-        booking_id: booking.id,
-
-        phase,
-
-        category,
-
-        provider: "fal",
-
-        model: FAL_MODEL,
-
-        mode: FASHN_TRYON_MODE,
-
-        prediction_id: predictionId,
-
-        image: resultImage,
-
-        output_format: "jpeg",
-
-        temporary: true,
-
-        provider_status: prediction.status,
-      },
-    });
-  } catch (error) {
-    if (["INSUFFICIENT_AI_CREDITS", "DUPLICATE_IMAGE_REQUEST", "INVALID_REQUEST_KEY"].includes(error.code)) {
-      return sendError(res, error.httpStatus, error.message, error.code);
-    }
-    const status = Number(error?.status);
-    console.error("Booking try-on failed", { status: status || null, code: error?.code });
-    if (status === 401 || status === 403) {
-      return sendError(res, 503, "Virtual Try-On is temporarily unavailable.", "TRYON_PROVIDER_UNAVAILABLE");
-    }
-    if (status === 429) {
-      return sendError(res, 429, "Virtual Try-On is busy. Please try again shortly.", "TRYON_RATE_LIMITED");
-    }
-    if (status === 422 || status === 400) {
-      return sendError(res, 422, "Virtual Try-On could not process these images.", "TRYON_GENERATION_FAILED");
-    }
-    if (error?.name === "TimeoutError" || error?.name === "AbortError") {
-      return sendError(res, 504, "Virtual Try-On timed out.", "TRYON_TIMEOUT");
-    }
-    return sendError(
-      res,
-      500,
-      "The Virtual Try-On could not be generated.",
-      "TRYON_FAILED",
-    );
+    const photoType=normalizeValue(req.body?.garment_photo_type || "auto");
+    req.bookingFitting={id:booking.id,phase,url:garmentImage,hash:sourceHash(garmentImage)};
+    req.files={person_image:[req.file]};
+    req.body={action:"try_on",category,mode:FASHN_TRYON_MODE,garment_photo_type:photoType,request_key:req.body?.request_key};
+    return await jobs.start(req,res);
+  } catch(error) {
+    console.error("Booking try-on failed",error.code || error.name);
+    return sendError(res,500,"The fitting could not be started. Check the latest preview before retrying.");
   }
 };
 
-/*=========================================================
-Optional Exported Constants
+function sourceHash(url){
+  return createHash("sha256").update(url).digest("hex");
+}
 
-Useful for route tests/debugging without exposing secrets.
-=========================================================*/
-
+// Recover only the current designer asset for this creator, booking and phase.
+exports.latest = async (req,res)=>{
+  const phase=normalizeValue(req.query.phase);
+  const id=req.params.bookingId;
+  if(!isUuid(id) || !ALLOWED_PHASES.has(phase))return sendError(res,400,"Invalid booking or phase.");
+  try{
+    const booking=await loadCreatorBooking(id);
+    if(!booking || booking.creator_id!==req.user.id || req.user.role!=="creator")return sendError(res,404,"Booking not found.");
+    const url=getGarmentImageForPhase(booking,phase);
+    const {rows}=await db.query(`SELECT id FROM public.creator_virtual_tryon_jobs
+      WHERE creator_id=$1 AND booking_id=$2 AND booking_phase=$3 AND booking_source_hash=$4
+      ORDER BY created_at DESC LIMIT 1`,[req.user.id,id,phase,sourceHash(url)]);
+    if(!rows.length)return res.json({status:"success",data:null});
+    req.params.jobId=rows[0].id;
+    return await jobs.status(req,res);
+  }catch(error){
+    console.error("Booking try-on recovery",error.code || error.name);
+    return sendError(res,503,"Could not load your last fitting.");
+  }
+};
 exports.VIRTUAL_TRYON_CONFIG = Object.freeze({
   provider: "fal",
 

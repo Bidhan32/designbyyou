@@ -1131,7 +1131,7 @@ export default function Garment3DViewer({
       {supported && <div className="flex flex-wrap items-center gap-1.5">
         {onUndo && <button type="button" aria-label="Undo" title="Undo" className={BTN} disabled={!canUndo || historyBusy} onClick={onUndo}><Undo2 size={16}/></button>}
         {onRedo && <button type="button" aria-label="Redo" title="Redo" className={BTN} disabled={!canRedo || historyBusy} onClick={onRedo}><Redo2 size={16}/></button>}
-        {canTryOn && supported && <TryOnButton className={BTN} renderSnapshot={(ready, failed) => (
+        {canTryOn && supported && <TryOnButton categoryHint={templateId} className={BTN} renderSnapshot={(ready, failed) => (
           <GarmentFrontSnapshot modelUrl={resolvedModelUrl} templateId={templateId} colours={resolvedColours} artwork={artwork} ready={ready} failed={failed} background="#fafafa" exportModel />
         )} />}
         {onOpenCreativeTool && <details className="relative"><summary className={BTN}>AI tools</summary><div className="absolute right-0 z-50 mt-1 w-44 rounded-md border border-line bg-surface p-1 shadow-lg">{[["virtual-try-on","Virtual Try-On"],["sketch-to-image","Sketch to Image"],["image-to-3d","Image to 3D"]].map(([key,label]) => <button key={key} type="button" disabled={!!toolDestination} className="block w-full px-3 py-2 text-left text-xs hover:bg-subtle disabled:opacity-50" onClick={() => { setToolCaptureError(""); toolDestinationRef.current = key; setToolDestination(key); }}>{label}</button>)}</div></details>}
