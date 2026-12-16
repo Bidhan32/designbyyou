@@ -1,3 +1,4 @@
+import { optimizeImage } from "../../../components/optimizeImage.js";
 /*
 =========================================================
 FashionVision Professional Editor
@@ -1627,6 +1628,7 @@ export async function loadPatternAsset(
     file,
     options = {}
 ) {
+    file = await optimizeImage(file, Math.min(options.maximumFileSize ?? DEFAULT_MAX_FILE_SIZE, 4 * 1024 * 1024));
     validatePatternFile(
         file,
         options

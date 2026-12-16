@@ -3055,7 +3055,6 @@ exports.getUnifiedPeerPipeline = async (req, res) => {
             SELECT
               b.*,
               CASE WHEN NOT b.needs_appointment THEN booking_follow_up(b) END AS follow_up_at,
-              (SELECT total_completed_bookings FROM designer_profiles WHERE user_id=b.designer_id) AS designer_completed,
               (SELECT net_amount FROM transactions WHERE reference_id=b.id AND transaction_type='escrow_release' LIMIT 1) AS credited,
               CASE WHEN b.membership_terms IS NOT NULL THEN greatest(0,
                 (b.membership_terms->>'alterations')::int -
@@ -3111,7 +3110,7 @@ exports.getUnifiedPeerPipeline = async (req, res) => {
 
       data: pipeline.rows.map(row => {
         if (row.designer_id === userId) return designerBooking(row);
-        const { designer_completed, credited, designer_share_percent, ...booking } = row;
+        const { credited, designer_share_percent, ...booking } = row;
         return booking;
       }),
     });
@@ -4454,7 +4453,7 @@ exports.chooseAppointment = async (req, res) => {
     await client.query("BEGIN");
     const row = await loadBookingForUpdate(client, id);
     if (!row || row.creator_id !== getAuthenticatedUserId(req) || row.request_sent_at ||
-        !(row.status === "funded" && row.escrow_locked && row.needs_appointment ||
+        !(req.body?.draft_only !== true && row.status === "funded" && row.escrow_locked && row.needs_appointment ||
           ["pending","awaiting_payment"].includes(row.status) && !row.escrow_locked)) {
       await client.query("ROLLBACK");
       return sendError(res, 409, "This booking cannot be rescheduled.");
@@ -4463,7 +4462,7 @@ exports.chooseAppointment = async (req, res) => {
     if (slot && (+slot + 1800000 > +new Date(row.deadline) ||
         !await availability.isOpen(client, row.designer_id, slot, ACTIVE_SCHEDULE_STATUSES))) {
       await client.query("ROLLBACK");
-      return sendError(res, 409, "Choose an available time before the deadline.");
+      return sendError(res, 409, "Choose an available time before the deadline.", "SLOT_UNAVAILABLE");
     }
     await client.query("UPDATE bookings SET scheduled_at=$1, stage_started_at=CASE WHEN needs_appointment THEN now() ELSE stage_started_at END, needs_appointment=false, updated_at=now() WHERE id=$2", [slot, id]);
     await client.query("COMMIT");

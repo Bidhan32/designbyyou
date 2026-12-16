@@ -178,8 +178,28 @@ async function fetchOutputBytes(rawUrl, provider) {
   return buffer;
 }
 
-async function saveSketchOutput(outputUrl, creatorId, jobId, provider) {
-  const buffer = await fetchOutputBytes(outputUrl, provider);
+// One slot per sketch, centered last row, no cropping or generated filler.
+async function composeSheet(items, read = async item => item) {
+  if (items.length === 1) return read(items[0]);
+  if (items.length < 2 || items.length > 5) throw new Error("Invalid sketch count");
+  const columns = items.length === 4 ? 2 : Math.min(items.length, 3);
+  const width = columns * 960;
+  const height = Math.ceil(items.length / columns) * 1200;
+  const tiles = [];
+  for (const [index, item] of items.entries()) {
+    const row = Math.floor(index / columns);
+    const count = Math.min(columns, items.length - row * columns);
+    const input = await sharp(await read(item), { limitInputPixels: 32000000 })
+      .rotate().flatten({background: "white"})
+      .resize(920, 1160, {fit:"contain", background:"white"}).png().toBuffer();
+    tiles.push({ input, left: (columns - count) * 480 + index % columns * 960 + 20, top: row * 1200 + 20 });
+  }
+  return sharp({create:{width, height, channels:3, background:"white"}})
+    .composite(tiles).jpeg({quality:95, chromaSubsampling:"4:4:4"}).toBuffer();
+}
+
+async function saveSketchOutput(urls, creatorId, jobId, provider) {
+  const buffer = await composeSheet(Array.isArray(urls) ? urls : [urls], url => fetchOutputBytes(url, provider));
   return uploadImage(buffer, {
     folder: "designbyyou_ai/sketch_to_image/outputs",
     public_id: `render_${creatorId}_${jobId}`,
@@ -193,5 +213,6 @@ module.exports = {
   saveSourceSketch,
   deleteCloudinaryImage,
   getSketchStatus,
+  composeSheet,
   saveSketchOutput,
 };

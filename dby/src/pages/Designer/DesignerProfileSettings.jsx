@@ -1,3 +1,4 @@
+import { optimizeImage } from "../../components/optimizeImage.js";
 import React, {
   useCallback,
   useEffect,
@@ -768,15 +769,6 @@ const ProfileSetting = () => {
       return;
     }
 
-    const maxBytes = 5 * 1024 * 1024;
-
-    if (file.size > maxBytes) {
-      setError("Profile image must be 5MB or smaller.");
-
-      event.target.value = "";
-
-      return;
-    }
 
     setSelectedProfileImage(file);
 
@@ -877,7 +869,7 @@ const ProfileSetting = () => {
       });
 
       if (selectedProfileImage) {
-        dataToSend.append("profileImage", selectedProfileImage);
+        dataToSend.append("profileImage", await optimizeImage(selectedProfileImage, 5 * 1024 * 1024));
       }
 
       try {
@@ -1493,7 +1485,7 @@ const ProfileSetting = () => {
                       </button>
 
                       <p className="mt-3 text-[11px] leading-5 text-muted">
-                        JPG, PNG or WEBP. Maximum 5MB.
+                        JPG, PNG or WEBP. Large photos are optimized automatically.
                       </p>
 
                       {selectedProfileImage && (
@@ -1997,38 +1989,9 @@ const ProfileSetting = () => {
                   Balance Summary
                   =========================================== */}
 
-              <div className="grid grid-cols-1 rounded-md border border-line bg-canvas dark:bg-surface p-4 sm:grid-cols-2">
-                <div className="flex items-center justify-between border-b border-line pb-4 sm:border-b-0 sm:border-r sm:pb-0 sm:pr-6">
-                  <div className="space-y-1">
-                    <p className="text-[10px] font-bold uppercase tracking-normal text-muted">
-                      Liquid Capital
-                    </p>
-
-                    <p className="text-[10px] font-bold uppercase text-muted">
-                      Ready for extraction
-                    </p>
-                  </div>
-
-                  <span className="font-sans text-2xl tabular-nums text-ink sm:text-3xl">
-                    {formatMoney(user?.available_balance)}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between pt-4 sm:pl-6 sm:pt-0">
-                  <div className="space-y-1">
-                    <p className="text-[10px] font-bold uppercase tracking-normal text-action">
-                      Pending earnings
-                    </p>
-
-                    <p className="text-[10px] font-bold uppercase text-muted">
-                      Held for active bookings
-                    </p>
-                  </div>
-
-                  <span className="font-sans text-2xl tabular-nums text-action sm:text-3xl">
-                    {formatMoney(user?.pending_escrow_balance)}
-                  </span>
-                </div>
+              <div className="flex items-center justify-between rounded-md border border-line bg-canvas p-4 dark:bg-surface">
+                <span>Available balance</span>
+                <strong>{formatMoney(user?.available_balance)}</strong>
               </div>
 
               {/* ===========================================
@@ -2113,16 +2076,9 @@ const ProfileSetting = () => {
                             </span>
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-4">
-                            <div className="flex items-center gap-1.5 rounded-md border border-line bg-canvas dark:bg-subtle px-3 py-1.5 text-[11px] font-semibold uppercase tracking-normal text-action">
-                              <Lock size={12} />
-                              Your earnings
-                            </div>
-
-                            <span className="font-sans text-2xl tabular-nums text-ink">
-                              {contract?.earnings ? formatMoney(contract.earnings.amount) : "—"}
-                            </span>
-                          </div>
+                          {contract?.status === "completed" && contract.earnings?.final && (
+                            <span className="text-sm font-semibold text-action">Credited {formatMoney(contract.earnings.amount)}</span>
+                          )}
                         </div>
 
                         <div className="space-y-2 py-4">

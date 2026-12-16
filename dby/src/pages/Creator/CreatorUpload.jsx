@@ -1,3 +1,4 @@
+import { optimizeImage } from "../../components/optimizeImage.js";
 import { useToolHandoff } from "../../components/toolHandoff";
 
 "use strict";
@@ -341,8 +342,9 @@ async function convertStudioImageToFile(source) {
   }
 
   if (source instanceof File) {
-    await validateSignature(source);
-    return source;
+    const prepared = await optimizeImage(source, MAX_IMAGE_BYTES);
+    await validateSignature(prepared);
+    return prepared;
   }
 
   if (source instanceof Blob) {
@@ -359,8 +361,9 @@ async function convertStudioImageToFile(source) {
       { type: source.type || "image/png" }
     );
 
-    await validateSignature(file);
-    return file;
+    const prepared = await optimizeImage(file, MAX_IMAGE_BYTES);
+    await validateSignature(prepared);
+    return prepared;
   }
 
   if (typeof source === "object") {
@@ -860,8 +863,9 @@ export default function CreatorUpload() {
           );
         }
 
-        for (const file of files) {
-          await validateSignature(file);
+        for (const [index, file] of files.entries()) {
+          files[index] = await optimizeImage(file, MAX_IMAGE_BYTES);
+          await validateSignature(files[index]);
         }
 
         if (!mountedRef.current) return;
@@ -1789,7 +1793,7 @@ export default function CreatorUpload() {
 
                 <span className="mt-5 inline-flex items-center gap-2 rounded-md border border-line bg-surface px-4 py-2 text-xs font-semibold tracking-wider text-muted dark:bg-subtle">
                   <FileImage size={12} />
-                  JPG/JPEG · PNG · WebP · AVIF · 5 MB each · Up to 6
+                  JPG/JPEG · PNG · WebP · AVIF · Auto-optimized · Up to 6
                 </span>
               </button>
             ) : (

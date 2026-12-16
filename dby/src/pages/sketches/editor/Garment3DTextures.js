@@ -8,6 +8,7 @@
  */
 
 import * as THREE from "three";
+import { clipOutline, validOutline, validPanelBox } from "./garmentMask.js";
 import { getPatternLayers, withPatternLayers } from "./GarmentPatternLayers";
 import { normalizeGarmentTextStyle, sanitizeGarmentText } from "./GarmentTextArtwork";
 import { normalizeGarmentPatternSettings, calculatePatternTile } from "./GarmentPatternStudio";
@@ -182,6 +183,9 @@ function paintPattern(ctx, image, entry, canvas, unitW, unitH) {
     : ySide === "center" ? (canvas.height - motifH) / 2 : 0;
 
   ctx.save();
+  // Clip in panel coordinates before transforming the repeat, so moving or
+  // rotating the print never moves the boundary or clips later logos.
+  if (entry.outline) clipOutline(ctx, entry.outline, canvas.width, canvas.height);
   ctx.globalAlpha = settings.opacity;
   ctx.translate(canvas.width / 2, canvas.height / 2);
   ctx.rotate(settings.rotation * Math.PI / 180);
@@ -201,7 +205,7 @@ function paintPattern(ctx, image, entry, canvas, unitW, unitH) {
  */
 export async function createRegionTexture(templateId, regionId, clothColour, entry) {
   if (!isGarmentRegion(regionId, templateId) || !entry?.source) return null;
-  const box = getClothingTemplateArtworkBox(templateId, regionId);
+  const box = entry.panelBox || getClothingTemplateArtworkBox(templateId, regionId);
   if (!box) return null;
   const image = await loadLocalImage(entry.source);
   const unitW = Math.max(1, box.width);
@@ -210,11 +214,11 @@ export async function createRegionTexture(templateId, regionId, clothColour, ent
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(128, Math.round(unitW * scale));
   canvas.height = Math.max(128, Math.round(unitH * scale));
-  const ctx = canvas.getContext("2d");
+  const ctx = canvas.getContext("2d", { alpha: false });
   if (!ctx) throw new Error("Cannot create a garment artwork texture.");
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
-  ctx.fillStyle = /^#[0-9a-f]{6}$/i.test(clothColour || "") ? clothColour : "#ffffff";
+  ctx.fillStyle = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(clothColour || "") ? clothColour : "#ffffff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   if (entry.type === "pattern") {
     paintPattern(ctx, image, entry, canvas, unitW, unitH);
@@ -243,8 +247,11 @@ export function normalizeRegionArtworkStack(value, legacyEntry = null) {
       if (!entry || typeof entry !== "object" ||
           typeof entry.source !== "string" ||
           !/^data:image\/(png|jpe?g|webp|gif|svg\+xml)(?:;[^,]*)?,/i.test(entry.source)) return null;
+      if (prefix === "pattern" && entry.outline != null && !validOutline(entry.outline)) return null;
       return {
         id: String(entry.id || `${prefix}-${Date.now()}`).slice(0, 100),
+        ...(prefix === "pattern" && entry.outline ? { outline: entry.outline } : {}),
+        ...(prefix === "pattern" && validPanelBox(entry.panelBox) ? { panelBox: entry.panelBox } : {}),
         type: prefix === "pattern" ? "pattern" : "image",
         source: entry.source,
         text: typeof entry.text === "string" ? sanitizeGarmentText(entry.text) : undefined,
@@ -287,12 +294,18 @@ export function normalizeRegionArtworkStack(value, legacyEntry = null) {
  */
 export async function flattenRegionArtworkStack(templateId, regionId, input) {
   if (!isGarmentRegion(regionId, templateId)) return null;
-  const box = getClothingTemplateArtworkBox(templateId, regionId);
-  if (!box) return null;
   const stack = normalizeRegionArtworkStack(input);
   const patterns = getPatternLayers(stack);
+  const panelBox = patterns.find(item => item.panelBox)?.panelBox;
+  const box = panelBox || getClothingTemplateArtworkBox(templateId, regionId);
+  if (!box) return null;
   const entries = [...patterns, ...stack.logos, ...stack.texts];
   if (!entries.length) return null;
+  // Keep a simple repeat as one portable tile instead of embedding a large
+  // rasterized copy for every panel in a whole-garment edit.
+  const single = patterns[0];
+  if (panelBox && entries.length === 1 && !single.outline && single.layout === "grid" &&
+      !single.spacingX && !single.spacingY && single.alignment === "top-left") return single;
   const unitW = Math.max(1, box.width);
   const unitH = Math.max(1, box.height);
   const scale = Math.min(MAX_CANVAS_EDGE / unitW, MAX_CANVAS_EDGE / unitH);
@@ -312,6 +325,7 @@ export async function flattenRegionArtworkStack(templateId, regionId, input) {
   }
   return {
     type: "image", source: canvas.toDataURL("image/png"),
+    ...(panelBox ? { panelBox } : {}),
     scale: 1, rotation: 0, offsetX: 0, offsetY: 0,
     opacity: 1, fit: "fill",
   };

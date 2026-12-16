@@ -219,7 +219,7 @@ test("signed booking disputes hold payouts and tolerate duplicate and delayed ev
   await controller.getUnifiedPeerPipeline({user:{id:designer}},pipeline);
   assert.equal(pipeline.code,200);
   assert.equal(pipeline.body.data[0].dispute_hold,true);
-  assert.equal(Number(pipeline.body.data[0].earnings.amount),30);
+  assert.equal(Object.hasOwn(pipeline.body.data[0], "earnings"), false);
   await event("one","created","needs_response",100,true);
   await event("two","closed","won",102,false);
   await event("three","updated","under_review",101,false);

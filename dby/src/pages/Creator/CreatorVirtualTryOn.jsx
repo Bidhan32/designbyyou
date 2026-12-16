@@ -1,3 +1,4 @@
+import SavedToolResults from "./SavedToolResults";
 import TryOnPhotoHint from "./TryOnPhotoHint";
 import { tryOnCategory } from "./tryOnCategory";
 import { useConfirmation } from "../../components/ConfirmationProvider";
@@ -51,15 +52,15 @@ function UploadField({ id, label, help, file, preview, disabled, onChange, input
       </label>
       <label
         htmlFor={id}
-        className={`flex min-h-52 cursor-pointer flex-col items-center justify-center overflow-hidden rounded-md border border-dashed border-line bg-subtle text-center transition hover:bg-subtle ${disabled ? "pointer-events-none opacity-60" : ""}`}
+        className={`flex ${preview ? "min-h-28" : "min-h-40"} cursor-pointer flex-col items-center justify-center overflow-hidden rounded-md border border-dashed border-line bg-subtle text-center transition hover:bg-subtle ${disabled ? "pointer-events-none opacity-60" : ""}`}
       >
         {preview ? (
-          <img src={preview} alt={label} className="max-h-72 w-full object-contain" />
+          <img src={preview} alt={label} className="h-28 w-full object-contain" />
         ) : (
           <div className="px-5 py-9 text-muted">
             <ImagePlus className="mx-auto mb-3 text-action" size={32} />
             <p className="text-sm font-semibold">Choose an image</p>
-            <p className="mt-2 text-xs">Image · max 20 MB</p>
+            <p className="mt-2 text-xs">Large images are optimized automatically</p>
           </div>
         )}
       </label>
@@ -144,7 +145,7 @@ export default function CreatorVirtualTryOn({ categoryHint, flatLay=false, initi
       const items = Array.isArray(response.data?.data) ? response.data.data : [];
       setAllowance(response.data?.allowance || null);
       setHistory(items);
-      setJob(items.find(isActive) || (!embedded && items[0]) || null);
+      setJob(items.find(isActive) || null);
     }).catch((err) => {
       if (mounted) setHistoryError(getMessage(err, "Could not load history."));
     }).finally(() => {
@@ -198,7 +199,7 @@ export default function CreatorVirtualTryOn({ categoryHint, flatLay=false, initi
   const acceptPrepared = (selected, kind) => {
     if (!selected) return;
     if (!["image/jpeg", "image/png", "image/webp"].includes(selected.type) || selected.size < 1 || selected.size > 20 * 1024 * 1024) {
-      setError("Choose a JPG, PNG or WebP image no larger than 20 MB.");
+      setError("Choose a JPG, PNG or WebP image.");
       return;
     }
     kind === "person" ? setPerson(selected) : setGarment(selected);
@@ -224,7 +225,7 @@ export default function CreatorVirtualTryOn({ categoryHint, flatLay=false, initi
 
   const submit = async (event) => {
     event.preventDefault();
-    if (busy) return;
+    if (busy || isPreparingImage()) return;
     if (!person || !garment) return setError("Upload both a person photo and a garment photo.");
     setGenerating(true);
     setError(""); setProgressError("");
@@ -310,7 +311,7 @@ export default function CreatorVirtualTryOn({ categoryHint, flatLay=false, initi
     }
   };
 
-  const prepareSelection = useGenerationSelection(acceptPrepared,setError);
+  const [prepareSelection, preparingImage, isPreparingImage] = useGenerationSelection(acceptPrepared,setError);
   const updateFile = (kind,file,model = null) => {
     if (kind === "garment") {setGarmentModel(model);setCategory("auto");setGarmentPhotoType(model?"flat-lay":"auto");}
     return prepareSelection(file,kind);
@@ -335,6 +336,30 @@ export default function CreatorVirtualTryOn({ categoryHint, flatLay=false, initi
             </p>
           </div>
         </header>
+        {!campaign && <SavedToolResults>{close => (
+        <section className="mt-3" aria-label="Virtual Try-On history">
+          <div className="flex items-center justify-between gap-3">
+            <h2 ref={historyHeading} tabIndex={-1} className="font-sans text-2xl">Recent Try-Ons</h2>
+            <button type="button" onClick={async () => { setHistoryLoading(true); try { await refreshHistory(); } catch (err) { setHistoryError(getMessage(err, "Could not refresh history.")); } finally { setHistoryLoading(false); } }} disabled={historyLoading} className="inline-flex items-center gap-2 rounded-md border border-line px-3 py-2 text-xs font-semibold disabled:opacity-50"><RefreshCw size={15} className={historyLoading ? "animate-spin" : ""} /> Refresh</button>
+          </div>
+          {historyError && <p role="alert" className="mt-3 text-sm text-action">{historyError}</p>}
+          {historyLoading && history.length === 0 ? <p className="mt-4 text-sm text-muted">Loading...</p> : history.length === 0 ? <p className="mt-4 text-sm text-muted">No saved Virtual Try-On generations yet.</p> :
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {history.map((entry) => (
+                <article key={entry.id} className={`overflow-hidden rounded-md border bg-surface ${job?.id === entry.id ? "border-line" : "border-line"}`}>
+                  <button type="button" className="block w-full text-left" onClick={() => { close(); selectJob(entry); }}>
+                    {entry.image_url ? <img src={entry.image_url} loading="lazy" alt="Saved Virtual Try-On" className="aspect-[3/4] w-full object-cover" /> : <div className="flex aspect-[3/4] items-center justify-center bg-subtle text-xs text-muted">{isActive(entry) ? "Generating..." : entry.status}</div>}
+                    <div className="p-3"><p className="text-xs font-semibold capitalize">{entry.category} · {entry.mode}</p><p className="mt-1 text-xs text-muted">{dateLabel(entry.created_at)}</p></div>
+                  </button>
+                  {!isActive(entry) && <button type="button" aria-haspopup="dialog" onClick={async () => {
+                    if (await confirmAction({ title:"Delete this try-on?", label:"Delete result", image:entry.image_url, detail:dateLabel(entry.created_at),
+                      description:"This removes the result from your history immediately. The stored image is deleted in the background." }, () => deleteJob(entry))) historyHeading.current?.focus();
+                  }} className="flex min-h-11 w-full items-center justify-center gap-2 border-t border-line text-xs font-semibold text-muted hover:bg-subtle hover:text-ink"><Trash2 size={14} />Delete result</button>}
+                </article>
+              ))}
+            </div>}
+        </section>
+        )}</SavedToolResults>}
 
         <div className="mt-8 grid items-start gap-6 lg:grid-cols-2">
           <form onSubmit={submit} className="rounded-md border border-line bg-surface p-4">
@@ -366,7 +391,8 @@ export default function CreatorVirtualTryOn({ categoryHint, flatLay=false, initi
             </p>}
             <p className="mt-3 text-xs text-muted">Up to 7 standalone try-ons per rolling 24 hours. Failed attempts do not count. Bookings and My Runway are separate.</p>
             {error && <p role="alert" className="mt-4 rounded-md bg-canvas p-3 text-sm text-action dark:bg-subtle">{error}</p>}
-            <button type="submit" disabled={busy || !person || !garment || allowance?.remaining===0} className="mt-6 flex min-h-9 w-full items-center justify-center gap-2 rounded-md bg-subtle px-4 text-sm font-bold text-ink hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50">
+            {preparingImage && <p role="status" className="mt-3 text-sm text-muted">Preparing images...</p>}
+            <button type="submit" disabled={preparingImage || busy || !person || !garment || allowance?.remaining===0} className="mt-6 flex min-h-9 w-full items-center justify-center gap-2 rounded-md bg-subtle px-4 text-sm font-bold text-ink hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50">
               {busy ? <Loader2 size={18} className="animate-spin" /> : <WandSparkles size={18} />}
               {generating ? "Submitting..." : activeJobId ? "Generation in progress" : allowance?.remaining===0 ? "Daily limit reached" : campaign ? "Generate try-on (10 credits)" : "Generate Virtual Try-On"}
             </button>
@@ -415,28 +441,7 @@ export default function CreatorVirtualTryOn({ categoryHint, flatLay=false, initi
           </section>
         </div>
 
-        {!campaign && <section className="mt-9" aria-label="Virtual Try-On history">
-          <div className="flex items-center justify-between gap-3">
-            <h2 ref={historyHeading} tabIndex={-1} className="font-sans text-2xl">Recent Try-Ons</h2>
-            <button type="button" onClick={async () => { setHistoryLoading(true); try { await refreshHistory(); } catch (err) { setHistoryError(getMessage(err, "Could not refresh history.")); } finally { setHistoryLoading(false); } }} disabled={historyLoading} className="inline-flex items-center gap-2 rounded-md border border-line px-3 py-2 text-xs font-semibold disabled:opacity-50"><RefreshCw size={15} className={historyLoading ? "animate-spin" : ""} /> Refresh</button>
-          </div>
-          {historyError && <p role="alert" className="mt-3 text-sm text-action">{historyError}</p>}
-          {historyLoading && history.length === 0 ? <p className="mt-4 text-sm text-muted">Loading...</p> : history.length === 0 ? <p className="mt-4 text-sm text-muted">No saved Virtual Try-On generations yet.</p> :
-            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {history.map((entry) => (
-                <article key={entry.id} className={`overflow-hidden rounded-md border bg-surface ${job?.id === entry.id ? "border-line" : "border-line"}`}>
-                  <button type="button" className="block w-full text-left" onClick={() => selectJob(entry)}>
-                    {entry.image_url ? <img src={entry.image_url} loading="lazy" alt="Saved Virtual Try-On" className="aspect-[3/4] w-full object-cover" /> : <div className="flex aspect-[3/4] items-center justify-center bg-subtle text-xs text-muted">{isActive(entry) ? "Generating..." : entry.status}</div>}
-                    <div className="p-3"><p className="text-xs font-semibold capitalize">{entry.category} · {entry.mode}</p><p className="mt-1 text-xs text-muted">{dateLabel(entry.created_at)}</p></div>
-                  </button>
-                  {!isActive(entry) && <button type="button" aria-haspopup="dialog" onClick={async () => {
-                    if (await confirmAction({ title:"Delete this try-on?", label:"Delete result", image:entry.image_url, detail:dateLabel(entry.created_at),
-                      description:"This removes the result from your history immediately. The stored image is deleted in the background." }, () => deleteJob(entry))) historyHeading.current?.focus();
-                  }} className="flex min-h-11 w-full items-center justify-center gap-2 border-t border-line text-xs font-semibold text-muted hover:bg-subtle hover:text-ink"><Trash2 size={14} />Delete result</button>}
-                </article>
-              ))}
-            </div>}
-        </section>}
+
       </div>
     </div>
   );

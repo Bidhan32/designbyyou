@@ -801,7 +801,7 @@ export default function CreatorCostumeExtractor() {
     }
 
     if (candidate.size < 1 || candidate.size > MAX_FILE_BYTES) {
-      setError("Image must be 20 MB or smaller.");
+      setError("Choose a valid image.");
 
       return;
     }
@@ -812,7 +812,7 @@ export default function CreatorCostumeExtractor() {
 
     setNotice("");
   };
-  const handleFile = useGenerationSelection(acceptPrepared,setError);
+  const [handleFile, preparingImage, isPreparingImage] = useGenerationSelection(acceptPrepared,setError);
 
 
   /* -------------------------------------------------------
@@ -844,7 +844,7 @@ export default function CreatorCostumeExtractor() {
      ------------------------------------------------------- */
 
   const generate = async () => {
-    if (!file || busy || restoring || unresolvedJobId || workingRef.current) {
+    if (isPreparingImage() || !file || busy || restoring || unresolvedJobId || workingRef.current) {
       return;
     }
 
@@ -1257,7 +1257,7 @@ export default function CreatorCostumeExtractor() {
             }`}
           >
             {sourcePreview ? (
-              <div className="flex aspect-[4/5] items-center justify-center bg-canvas">
+              <div className="flex h-32 items-center justify-center bg-canvas">
                 <img
                   src={sourcePreview}
                   alt="Uploaded source costume"
@@ -1277,7 +1277,7 @@ export default function CreatorCostumeExtractor() {
                 </p>
 
                 <p className="text-xs text-muted">
-                  Image · Up to 20 MB
+                  Large images are optimized automatically
                 </p>
               </div>
             )}
@@ -1425,7 +1425,7 @@ export default function CreatorCostumeExtractor() {
 
           <button
             type="button"
-            disabled={!mayStart}
+            disabled={preparingImage || !mayStart}
             onClick={generate}
             className="mt-5 flex min-h-9 w-full items-center justify-center gap-2 rounded-md bg-subtle px-4 text-sm font-bold text-ink transition hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-40"
           >

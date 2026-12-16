@@ -1,5 +1,4 @@
 "use strict";
-const { pendingEarningsSql } = require("../services/bookingEarnings");
 /**
  * =========================================================
  * DesignByYou Authentication Controller
@@ -813,7 +812,6 @@ exports.login = async (req, res) => {
               dp.avg_rating,
               dp.total_completed_bookings,
               w.available_balance,
-              ${pendingEarningsSql("w.user_id")} AS pending_escrow_balance,
               w.pending_payout_balance
             FROM users u
             LEFT JOIN designer_profiles dp
@@ -980,7 +978,6 @@ exports.getMe = async (req, res) => {
               dp.avg_rating,
               dp.total_completed_bookings,
               w.available_balance,
-              ${pendingEarningsSql("w.user_id")} AS pending_escrow_balance,
               w.pending_payout_balance
             FROM users u
             LEFT JOIN designer_profiles dp

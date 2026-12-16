@@ -1,3 +1,4 @@
+import useDraftAppointment from "../../components/useDraftAppointment";
 import TryOnPhotoHint from "./TryOnPhotoHint";
 import { useGenerationSelection } from "../../components/generationImage";
 import ToolBookingAction from "../../components/ToolBookingAction";
@@ -468,6 +469,7 @@ export default function CreatorBookingDetail() {
 
   const [pageError, setPageError] = useState("");
 
+  const appointment = useDraftAppointment(booking, setBooking);
   const [newSlot, setNewSlot] = useState("");
   const [actionName, setActionName] = useState("");
 
@@ -945,7 +947,7 @@ export default function CreatorBookingDetail() {
     setTryOnOpen(true);
   };
 
-  const chooseTryOn = useGenerationSelection(file=>{tryOnRequest.current=null;setTryOnFile(file);},setTryOnError);
+  const [chooseTryOn, preparingImage, isPreparingImage] = useGenerationSelection(file=>{tryOnRequest.current=null;setTryOnFile(file);},setTryOnError);
   const handleTryOnFileChange = (event) => {
     const file = event.target.files?.[0] || null;
 
@@ -998,7 +1000,7 @@ export default function CreatorBookingDetail() {
   },[bookingId,tryOnPhase,tryOnOpen,followTryOn]);
 
   const handleGenerateTryOn = async () => {
-    if(tryOnLoading || !tryOnFile || tryOnResultImage)return;
+    if(isPreparingImage() || tryOnLoading || !tryOnFile || tryOnResultImage)return;
     tryOnController.current?.abort();
     const controller=new AbortController();
     tryOnController.current=controller;
@@ -1210,20 +1212,24 @@ export default function CreatorBookingDetail() {
       </header>
 
       <div className="relative z-10 mx-auto max-w-[1280px] px-4 pt-3 sm:pt-8 sm:px-8 lg:px-10">
-        {(needsSlot || (paymentCheckAvailable && booking.scheduled_at)) && (
-          <details key={booking.id} open={Boolean(needsSlot)} className="mb-4 rounded-md border border-line bg-surface p-4">
-            <summary className="cursor-pointer font-semibold">{needsSlot ? "Choose another time · already paid" : "Change preferred appointment"}</summary>
+        {paymentCheckAvailable && <div className="mb-4 rounded-md bg-surface p-4">
+          <AppointmentPicker key={booking.id} {...appointment.picker} disabled={Boolean(actionName)} />
+          <p className="mt-2 text-xs text-muted">Changes save to this private draft. Payment reserves the appointment.</p>
+        </div>}
+        {needsSlot && (
+          <details key={booking.id} open className="mb-4 rounded-md border border-line bg-surface p-4">
+            <summary className="cursor-pointer font-semibold">Choose another time for your paid booking</summary>
             <div className="mt-3">
               <AppointmentPicker designerId={booking.designer_id} value={newSlot} onChange={setNewSlot}
-                deadline={String(booking.deadline).slice(0,10)} disabled={Boolean(actionName)} />
+                deadline={booking.deadline} disabled={Boolean(actionName)} />
               <button type="button" disabled={!newSlot || Boolean(actionName)}
                 className="mt-3 rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-action disabled:opacity-50"
                 onClick={() => runAction({
                   name: "appointment",
                   request: () => API.post(`/p2p-bookings/${bookingId}/appointment`, { scheduled_at: newSlot === "none" ? null : newSlot }),
-                  successMessage: needsSlot ? "Booking request sent." : "Draft updated. Pay to reserve the appointment.",
+                  successMessage: "Booking request sent.",
                   afterSuccess: () => setNewSlot(""),
-                })}>{needsSlot ? "Save and send request" : "Update draft"}</button>
+                })}>Save and send request</button>
             </div>
           </details>
         )}
@@ -1259,7 +1265,7 @@ export default function CreatorBookingDetail() {
             {reviewState && (
               <a href="#booking-review" className="inline-flex min-h-9 items-center justify-center rounded-md bg-action px-4 text-sm font-semibold text-on-action dark:bg-surface dark:text-ink">{prototypeReview ? "Review prototype" : "Review final files"}</a>
             )}
-            {paymentCheckAvailable && (
+            {paymentCheckAvailable && !appointment.blocked && (
               <Link
                 to={`/creator/bookings/new?booking_id=${encodeURIComponent(bookingId)}`}
                 className="mt-4 inline-flex min-h-9 items-center rounded-md bg-action px-5 text-sm font-semibold text-on-action"
@@ -2323,7 +2329,7 @@ export default function CreatorBookingDetail() {
                     </p>
 
                     <p className="mt-1 text-xs leading-5 text-muted">
-                      Image · maximum 20 MB
+                      Large images are optimized automatically
                     </p>
                   </label>
 
@@ -2359,7 +2365,7 @@ export default function CreatorBookingDetail() {
                   <button
                     type="button"
                     onClick={handleGenerateTryOn}
-                    disabled={tryOnLoading || !tryOnFile || !!tryOnResultImage}
+                    disabled={preparingImage || tryOnLoading || !tryOnFile || !!tryOnResultImage}
                     className="mt-5 inline-flex h-9 w-full items-center justify-center gap-2 rounded-md bg-action px-5 text-xs font-semibold tracking-normal text-on-action transition hover:bg-action disabled:cursor-not-allowed disabled:opacity-50 hover:text-on-action"
                   >
                     {tryOnLoading ? (

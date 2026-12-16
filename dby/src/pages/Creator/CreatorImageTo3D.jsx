@@ -101,10 +101,10 @@ export default function CreatorImageTo3D() {
   const key = useRef(null);
   const sending = useRef(false);
 
-  const choose = useGenerationSelection(acceptPrepared,setError);
+  const [choose, preparingImage, isPreparingImage] = useGenerationSelection(acceptPrepared,setError);
   function acceptPrepared(candidate) {
     if (!candidate) return;
-    if (candidate.size > 20 * 1024 * 1024) { setError("Choose an image up to 20 MB."); return; }
+    if (candidate.size > 20 * 1024 * 1024) { setError("Could not prepare this image. Try exporting it as JPG or PNG."); return; }
     key.current = null; setEditorModel(null); setFile(candidate); setError("");
   }
   useToolHandoff(candidate => {
@@ -128,7 +128,7 @@ export default function CreatorImageTo3D() {
   useEffect(() => {
     let live = true;
     API.get(endpoint).then(({ data }) => {
-      if (live) { setJobs(data); setReady(true); setError(""); }
+      if (live) { setJobs(data); setSelectedId(id => data.find(active)?.id ?? id); setReady(true); setError(""); }
     }).catch(() => { if (live) setError("Could not load your models."); });
     return () => { live = false; };
   }, [reload]);
@@ -152,7 +152,7 @@ export default function CreatorImageTo3D() {
   }, [running]);
   async function submit(e) {
     e.preventDefault();
-    if (!file || !ready || sending.current || running) return;
+    if (isPreparingImage() || !file || !ready || sending.current || running) return;
     sending.current = true; setBusy(true); setError("");
     key.current ||= crypto.randomUUID();
     const body = new FormData();
@@ -167,7 +167,7 @@ export default function CreatorImageTo3D() {
       if (err.response?.status === 502) key.current = null;
     } finally { sending.current = false; setBusy(false); }
   }
-  const selected = editorModel ? null : jobs.find(job => job.id === selectedId) || jobs[0];
+  const selected = editorModel ? null : jobs.find(job => job.id === selectedId);
   return <main className="upload-studio model-studio">
     <Link to="/creator/tools" className="studio-back"><ArrowLeft size={16}/> Creator tools</Link>
     <header className="studio-heading"><h1>Image to <em>3D</em></h1>
@@ -175,18 +175,19 @@ export default function CreatorImageTo3D() {
     <div className="model-workspace">
       <form onSubmit={submit} className="studio-panel studio-form">
         <div className="studio-panel-head"><h2>Source image</h2><ImagePlus size={19}/></div>
-        <label className="studio-picker">{preview ? <img className="source-preview" src={preview} alt="Selected source"/> : <ImagePlus size={28}/>}
-          <strong>{preview?"Change image":"Choose an image"}</strong><small>Image · up to 20 MB</small>
+        <label className="studio-picker">{preview ? <img className="source-preview h-28" src={preview} alt="Selected source"/> : <ImagePlus size={28}/>}
+          <strong>{preview?"Change image":"Choose an image"}</strong><small>Large images are optimized automatically</small>
           <input type="file" aria-label="Source image" disabled={busy} accept="image/*,.heic,.heif,.tif,.tiff,.avif,.bmp" onChange={e => choose(e.target.files?.[0])}/></label>
         {file && <p className="studio-note">{file.name}</p>}
         <p className="studio-note">Use a clear, unobstructed view. The model estimates surfaces hidden in the photo.</p>
         <CreatorCreditBalance refreshKey={jobs[0]?.status} costLabel="30 credits per model · 4 submissions per 24 hours"/>
-        <button disabled={!ready || !file || busy || Boolean(running)} className="studio-submit"><Box size={17}/>{busy?"Submitting…":"Generate 3D model"}</button>
+        <button disabled={preparingImage || !ready || !file || busy || Boolean(running)} className="studio-submit"><Box size={17}/>{preparingImage?"Preparing image...":busy?"Submitting…":"Generate 3D model"}</button>
         {error && <p role="alert">{error} <button type="button" className="underline" onClick={()=>setReload(n=>n+1)}>Refresh model history</button></p>}
       </form>
       <section className="studio-panel model-display">
         <div className="studio-panel-head"><h2>{editorModel || selected?"Model preview":"Example model"}</h2>
-          {!editorModel && jobs.length>0 && <select aria-label="Your models" value={selected.id} onChange={e=>setSelectedId(e.target.value)}>
+          {!editorModel && jobs.length>0 && <select aria-label="Your models" value={selected?.id ?? ""} onChange={e=>setSelectedId(e.target.value)}>
+            <option value="">Saved models</option>
             {jobs.map(job=><option key={job.id} value={job.id}>{new Date(job.created_at).toLocaleString()} · {job.status}</option>)}</select>}</div>
         {editorModelUrl && <><p className="studio-note">Your Fashion Editor garment is ready. No AI credits were used.</p><ModelResult key={editorModelUrl} job={{model_url: editorModelUrl, download_url: editorModelUrl}} /><button type="button" className="underline" onClick={() => setEditorModel(null)}>View saved models</button></>}
         {!editorModel && selected?.status==="completed" && <ModelResult key={selected.id} job={selected}/>}

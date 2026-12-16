@@ -14,7 +14,6 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   ArrowRight,
-  BadgeDollarSign,
   Ban,
   CalendarDays,
   CheckCircle2,
@@ -788,7 +787,7 @@ function DesignerBookings() {
                           </div>
                         </div>
 
-                        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                           <div className="rounded-md border border-line bg-canvas p-3.5 dark:bg-subtle">
                             <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-muted">
                               <UserRound size={13} />
@@ -818,16 +817,6 @@ function DesignerBookings() {
                             </div>
                           </div>
 
-                          <div className="rounded-md border border-line bg-canvas p-3.5 dark:bg-subtle">
-                            <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-muted">
-                              <BadgeDollarSign size={13} />
-                              {booking.earnings?.final ? "Credited" : booking.earnings?.locked ? "Your earnings" : booking.earnings ? "Estimated earnings" : "Earnings"}
-                            </div>
-                            <p className="mt-2 font-mono text-lg font-semibold text-action">
-                              {booking.earnings ? formatCurrency(booking.earnings.amount) : "—"}
-                              {booking.dispute_hold && <span className="block text-sm">Payment on hold</span>}
-                            </p>
-                          </div>
 
                           <div className="rounded-md border border-line bg-canvas p-3.5 dark:bg-subtle">
                             <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-muted">
@@ -855,6 +844,8 @@ function DesignerBookings() {
                               }`}
                             >
                               {paymentLabel(booking)}
+                              {booking.dispute_hold && <span className="block text-sm">Payment on hold</span>}
+                              {booking.status === "completed" && booking.earnings?.final && <span className="block text-sm">Credited {formatCurrency(booking.earnings.amount)}</span>}
                             </p>
                           </div>
                         </div>

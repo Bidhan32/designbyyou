@@ -37,6 +37,12 @@ const {deliverNext} = require("../services/bookingEmailWorker");
     assert.equal(slots[0].start.toISOString(),"2099-01-01T03:15:00.000Z");
     const insert = id=>query("INSERT INTO bookings(id,designer_id,creator_id,status,deadline,creator_timezone) VALUES ($1,$2,$3,'pending',$4,'UTC')",[id,designer,creator,slots[0].start]);
     await insert(first);
+    for (const slot of [slots[0].start, slots[1].start, null]) {
+      await query("UPDATE bookings SET scheduled_at=$1, needs_appointment=false WHERE id=$2",[slot, first]);
+      assert.equal((await query("SELECT request_sent_at FROM bookings WHERE id=$1",[first])).rows[0].request_sent_at,null);
+      assert.equal((await query("SELECT * FROM booking_emails")).rowCount,0);
+      assert((await schedule()).every(s=>s.available));
+    }
     assert((await schedule()).every(s=>s.available),"Deadline-only bookings leave appointment times open");
     await query("UPDATE bookings SET scheduled_at=$1 WHERE id=$2",[new Date(+slots[0].start+15*60000),first]);
     assert((await schedule()).every(s=>s.available));

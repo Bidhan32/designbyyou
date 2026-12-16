@@ -1,3 +1,4 @@
+import { optimizeImage } from "../../components/optimizeImage.js";
 import React, {
   useEffect,
   useMemo,
@@ -322,14 +323,6 @@ function validateImageFile(
     );
   }
 
-  if (
-    file.size >
-    MAX_IMAGE_BYTES
-  ) {
-    throw new Error(
-      "The showcase image must not exceed 15 MB.",
-    );
-  }
 }
 
 function parseCustomTags(
@@ -1212,18 +1205,19 @@ export default function DesignerUploadDesign() {
         new FormData();
       multipartData.append("visibility", visibility);
 
+      const prepared = await optimizeImage(displayImage, MAX_IMAGE_BYTES);
       const fallbackExtension =
         getExtensionFromMimeType(
-          displayImage.type,
+          prepared.type,
         );
 
       const uploadFilename =
-        displayImage.name ||
+        prepared.name ||
         `showcase-${Date.now()}.${fallbackExtension}`;
 
       multipartData.append(
         "preview",
-        displayImage,
+        prepared,
         uploadFilename,
       );
 
@@ -1738,7 +1732,7 @@ export default function DesignerUploadDesign() {
                     </p>
 
                     <p className="mt-2 text-[10px] font-bold uppercase tracking-[0.15em] text-muted">
-                      JPG, PNG or WEBP • Maximum 15 MB
+                      JPG, PNG or WEBP • Auto-optimized
                     </p>
                   </button>
                 )}

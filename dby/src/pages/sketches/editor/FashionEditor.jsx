@@ -33,6 +33,7 @@ import { useAuth } from "../../../context/AuthContext.helpers.js";
 import GarmentTemplateBrowser from "./GarmentTemplateBrowser";
 import GarmentTextControls, { GarmentTextStyleFields } from "./GarmentTextControls";
 import GarmentPatternControls from "./GarmentPatternControls";
+import GarmentMaskDialog from "./GarmentMaskDialog";
 import { cleanGarmentRegionStack, summarizeGarmentArtwork } from "./GarmentArtworkCleanup";
 import { DEFAULT_GARMENT_TEXT_STYLE, restyleGarmentTextLayer } from "./GarmentTextArtwork";
 
@@ -2262,6 +2263,7 @@ function FashionEditor() {
   // Phase 4.3: the clothing catalog is a modal, not a narrow sidebar list.
   // This is UI state only; saved garment selection and artwork stay unchanged.
   const [garmentLibraryOpen, setGarmentLibraryOpen] = useState(false);
+  const [maskGarmentId, setMaskGarmentId] = useState(null);
 
   const [clothingImporting, setClothingImporting] = useState(false);
 
@@ -5329,7 +5331,7 @@ function FashionEditor() {
 
       return true;
     },
-    [selectedImageObject, selectedImageLocked, selectedClothingTemplate, selectedClothingEditable, selectedClothingColourRegions, selectedClothingArtwork, updateSelectedImage, selectedClothingViews, selectedClothingColours, showToast],
+    [selectedImageObject, selectedImageLocked, selectedClothingTemplate, selectedClothingEditable, selectedClothingColourRegions, updateSelectedImage, selectedClothingViews, selectedClothingColours, showToast],
   );
 
   const handleSelectedClothingColourChange = useCallback(
@@ -5895,6 +5897,8 @@ function FashionEditor() {
           source = createTextArtwork(textContent,
             { ...(payload?.textStyle || {}), color: payload?.color || payload?.textStyle?.color || "#111111" });
           if (!source) throw new Error("Unable to generate the garment text image.");
+        } else if (kind === "pattern" && payload?.panels && payload.tile) {
+          source = payload.tile;
         } else {
           if (!payload) return false;
           const asset = await loadImageAsset(payload);
@@ -5943,6 +5947,7 @@ function FashionEditor() {
             scale: kind === "pattern" ? 1 : 0.45,
             rotation: 0, offsetX: 0, offsetY: 0, opacity: 1,
             fit: kind === "pattern" ? "cover" : "contain",
+            ...payload?.panels?.[regionId],
           };
           const next = kind === "pattern"
             ? withPatternLayers(stack, [...getPatternLayers(stack), newEntry])
@@ -7430,6 +7435,25 @@ function FashionEditor() {
   // Both desktop and mobile toolbar buttons use this handler. Clicking
   // Clothing opens the full modal even when Clothing is already active.
   const handleEditorToolSelection = useCallback((toolId) => {
+    if (toolId === EDITOR_TOOLS.PATTERN_MASK) {
+      let garment = selectedClothingArtworkEditable ? selectedImageObject : null;
+      if (!selectedObjects.length) {
+        const candidates = Object.values(objects).filter(obj => obj?.type === OBJECT_TYPES.IMAGE &&
+          resolveClothingTemplate(obj)?.editableArtwork && !obj.locked && obj.visible !== false &&
+          layers.some(layer => layer.id === obj.layerId && !layer.locked && layer.visible !== false));
+        if (candidates.length === 1) {
+          garment = candidates[0];
+          useFashionEditorStore.getState().selectObjects([garment.id]);
+        } else if (candidates.length > 1) showToast("Select a garment first to draw a fabric mask.");
+      }
+      if (garment) {
+        if (selectedImageLocked) return showToast("Unlock the garment to edit its fabric.");
+        setPanelDrawerOpen(false);
+        setMobileMenuOpen(false);
+        setMaskGarmentId(garment.id);
+        return;
+      }
+    }
     setActiveTool(toolId);
     if (toolId === EDITOR_TOOLS.CLOTHING) {
       setPanelDrawerOpen(false);
@@ -7438,7 +7462,8 @@ function FashionEditor() {
     } else {
       setGarmentLibraryOpen(false);
     }
-  }, [setActiveTool]);
+  }, [setActiveTool, selectedClothingArtworkEditable, selectedImageObject, selectedImageLocked,
+    selectedObjects, objects, layers, showToast]);
 
   const handleToolShortcut = useCallback((key) => {
     const tool = TOOL_DEFINITIONS.find(item => item.enabled && item.shortcut.toLowerCase() === key);
@@ -9490,6 +9515,11 @@ function FashionEditor() {
                               </div>
                             )}
 
+                            {selectedClothingArtworkEditable && <button type="button" disabled={selectedImageLocked}
+                              className="mb-3 flex w-full items-center justify-center gap-2 rounded-md border border-line px-3 py-2 text-sm font-semibold hover:bg-subtle"
+                              onClick={() => handleEditorToolSelection(EDITOR_TOOLS.PATTERN_MASK)}>
+                              <Scan size={16}/> Pattern Mask
+                            </button>}
                             <ClothingMultiRegionColourPanel
                               key={selectedImageObject?.id || selectedClothingTemplate.id}
                               templateId={selectedClothingTemplate.id}
@@ -13685,6 +13715,10 @@ function FashionEditor() {
 
       {/* Full garment picker: always mounted so it also works with Layers tab
           selected and on mobile. No duplicate garment grid in Properties. */}
+      {maskGarmentId && maskGarmentId === selectedImageObject?.id && selectedClothingArtworkEditable &&
+        <GarmentMaskDialog template={selectedClothingTemplate} regions={selectedClothingArtworkRegions}
+          colours={selectedClothingColours} artwork={selectedClothingArtwork}
+          onApply={handleMultiRegionArtworkApply} onClose={() => setMaskGarmentId(null)} />}
       <GarmentTemplateBrowser
         open={garmentLibraryOpen}
         onClose={closeGarmentLibrary}

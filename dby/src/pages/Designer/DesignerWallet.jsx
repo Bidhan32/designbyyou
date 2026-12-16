@@ -69,7 +69,6 @@ const PAYOUT_REQUEST_KEY = "designer-wallet-payout-request-id";
 
 const EMPTY_WALLET = {
   available_balance: "0.00",
-  pending_escrow_balance: "0.00",
   pending_payout_balance: "0.00",
   total_wallet_balance: "0.00",
   lifetime_earnings: "0.00",
@@ -546,7 +545,6 @@ export default function DesignerWallet() {
     () => ({
       available: safeNumber(walletData.available_balance),
 
-      pendingEscrow: safeNumber(walletData.pending_escrow_balance),
 
       pendingPayout: safeNumber(walletData.pending_payout_balance),
 
@@ -999,13 +997,6 @@ export default function DesignerWallet() {
       description: "Available for verified bank payout reservation",
     },
 
-    {
-      title: "Pending Earnings",
-
-      value: metrics.pendingEscrow,
-
-      description: "Your share of funded bookings awaiting release",
-    },
 
     {
       title: "Pending Payouts",
@@ -1149,9 +1140,9 @@ export default function DesignerWallet() {
         =================================================*/}
 
         {loading ? (
-          <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
             {Array.from({
-              length: 4,
+              length: metricCards.length,
             }).map((_, index) => (
               <div
                 key={index}

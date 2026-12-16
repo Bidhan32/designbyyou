@@ -1,3 +1,4 @@
+import SavedToolResults from "./SavedToolResults";
 import { useConfirmation } from "../../components/ConfirmationProvider";
 import { useGenerationSelection } from "../../components/generationImage";
 import { useToolHandoff } from "../../components/toolHandoff";
@@ -42,14 +43,14 @@ function UploadBox({ id, label, help, file, preview, disabled, inputRef, onChang
       <label htmlFor={id} className="mb-2 block text-xs font-bold uppercase tracking-wider">
         {label}{optional ? <span className="ml-1 font-normal normal-case text-muted">(optional)</span> : null}
       </label>
-      <label htmlFor={id} className={`flex min-h-48 cursor-pointer flex-col items-center justify-center overflow-hidden rounded-md border border-dashed border-line bg-subtle transition hover:bg-subtle ${disabled ? "pointer-events-none opacity-60" : ""}`}>
+      <label htmlFor={id} className={`flex ${preview ? "min-h-28" : "min-h-40"} cursor-pointer flex-col items-center justify-center overflow-hidden rounded-md border border-dashed border-line bg-subtle transition hover:bg-subtle ${disabled ? "pointer-events-none opacity-60" : ""}`}>
         {preview ? (
-          <img src={preview} alt={`${label} preview`} className="max-h-60 w-full object-contain" />
+          <img src={preview} alt={`${label} preview`} className="h-28 w-full object-contain" />
         ) : (
           <div className="px-5 py-8 text-center text-muted">
             <ImagePlus size={30} className="mx-auto mb-3 text-action" />
             <p className="text-sm font-semibold">Choose an image</p>
-            <p className="mt-2 text-xs">Image · up to 20 MB</p>
+            <p className="mt-2 text-xs">Large images are optimized automatically</p>
           </div>
         )}
       </label>
@@ -136,7 +137,7 @@ export default function CreatorMultiViewGenerator() {
       if (!mounted) return;
       const items = Array.isArray(response.data?.data) ? response.data.data : [];
       setHistory(items);
-      setJob(items.find(isActive) || items[0] || null);
+      setJob(items.find(isActive) || null);
     }).catch(err => {
       if (mounted) setHistoryError(errorMessage(err, "Could not load history."));
     }).finally(() => { if (mounted) setHistoryLoading(false); });
@@ -182,7 +183,7 @@ export default function CreatorMultiViewGenerator() {
     if (!selected) return;
     if (!["image/jpeg", "image/png", "image/webp"].includes(selected.type) ||
         selected.size < 32 || selected.size > 20 * 1024 * 1024) {
-      setError("Choose a JPG, PNG or WebP image no larger than 20 MB.");
+      setError("Choose a JPG, PNG or WebP image.");
       return;
     }
     if (kind === "source") setSource(selected);
@@ -193,7 +194,7 @@ export default function CreatorMultiViewGenerator() {
 
   const submit = async event => {
     event.preventDefault();
-    if (busy) return;
+    if (busy || isPreparingImage()) return;
     if (!source) return setError("Upload a front-view garment or model image first.");
     if (!consent) return setError("Confirm that you own or have permission to use the uploaded images.");
     setGenerating(true);
@@ -292,7 +293,7 @@ export default function CreatorMultiViewGenerator() {
     });
   };
 
-  const prepareSelection = useGenerationSelection(acceptPrepared,setError);
+  const [prepareSelection, preparingImage, isPreparingImage] = useGenerationSelection(acceptPrepared,setError);
   const updateFile = (kind,file) => prepareSelection(file,kind);
   useToolHandoff(file => updateFile("source", file));
 
@@ -311,6 +312,28 @@ export default function CreatorMultiViewGenerator() {
             <p className="mt-2 max-w-3xl text-sm leading-6 text-muted">Create matching product-only front, right-side and back garment views, or keep the person for on-model views. Garment-only mode first extracts a standalone front product view before rotating it.</p>
           </div>
         </header>
+        <SavedToolResults>{close => (
+        <section aria-label="Recent multi-view sets" className="mt-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-sans text-2xl">Recent View Sets</h2>
+            <button type="button" disabled={historyLoading} onClick={async () => { setHistoryLoading(true); try { await refreshHistory(); } catch (err) { setHistoryError(errorMessage(err, "Could not refresh history.")); } finally { setHistoryLoading(false); } }} className="inline-flex min-h-9 items-center gap-2 rounded-md border border-line px-3 text-xs font-semibold disabled:opacity-50"><RefreshCw size={15} className={historyLoading ? "animate-spin" : ""} /> Refresh</button>
+          </div>
+          {historyError && <p role="alert" className="mt-3 text-sm text-action">{historyError}</p>}
+          {historyLoading && history.length === 0 ? <p className="mt-4 text-sm text-muted">Loading history...</p> : history.length === 0 ? <p className="mt-4 text-sm text-muted">No multi-view sets yet.</p> : (
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {history.map(entry => (
+                <article key={entry.id} className={`overflow-hidden rounded-md border bg-surface ${job?.id === entry.id ? "border-line" : "border-line"}`}>
+                  <button type="button" onClick={() => { close(); selectJob(entry); }} className="block w-full text-left">
+                    {(entry.front?.image_url || entry.source?.image_url) ? <img src={entry.front?.image_url || entry.source?.image_url} alt="Garment view set preview" loading="lazy" className="aspect-[3/4] w-full object-contain bg-subtle dark:bg-surface" /> : <div className="flex aspect-[3/4] items-center justify-center bg-subtle text-xs text-muted dark:bg-surface">View set</div>}
+                    <div className="p-3"><p className="text-xs font-semibold capitalize">{statusLabel(entry.status)} · {entry.subject_type}</p><p className="mt-1 text-xs text-muted">{dateLabel(entry.created_at)}</p></div>
+                  </button>
+                  {!isActive(entry) && <button type="button" disabled={deletingId === entry.id} onClick={() => remove(entry)} className="flex min-h-9 w-full items-center justify-center gap-2 border-t border-line p-2 text-xs text-action disabled:opacity-50"><Trash2 size={14}/>{deletingId === entry.id ? "Deleting..." : "Delete view set"}</button>}
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+        )}</SavedToolResults>
 
         <div className="mt-8 grid items-start gap-6 lg:grid-cols-[minmax(310px,0.9fr)_minmax(0,1.55fr)]">
           <form onSubmit={submit} className="rounded-md border border-line bg-surface p-4">
@@ -350,7 +373,8 @@ export default function CreatorMultiViewGenerator() {
             </label>
             <p className="mt-4 text-xs leading-5 text-muted">{subject === "garment" ? "Garment-only creates three AI views (front extraction, side and back)." : "On-model uses the original front plus two AI views."}</p>
             {error && <p role="alert" className="mt-4 rounded-md border border-line bg-canvas p-3 text-sm text-action dark:bg-subtle">{error}</p>}
-            <button type="submit" disabled={busy || !source || !consent} className="mt-6 flex min-h-9 w-full items-center justify-center gap-2 rounded-md bg-subtle px-5 text-sm font-bold text-ink transition hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50">
+            {preparingImage && <p role="status" className="mt-3 text-sm text-muted">Preparing images...</p>}
+            <button type="submit" disabled={preparingImage || busy || !source || !consent} className="mt-6 flex min-h-9 w-full items-center justify-center gap-2 rounded-md bg-subtle px-5 text-sm font-bold text-ink transition hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50">
               {busy ? <Loader2 size={18} className="animate-spin" /> : <Sparkles size={18} />}
               {generating ? "Submitting views..." : activeJobId ? "Generation in progress" : subject === "garment" ? "Generate 3 Garment Views" : "Generate Side & Back Views"}
             </button>
@@ -392,26 +416,7 @@ export default function CreatorMultiViewGenerator() {
           </section>
         </div>
 
-        <section aria-label="Recent multi-view sets" className="mt-9">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="font-sans text-2xl">Recent View Sets</h2>
-            <button type="button" disabled={historyLoading} onClick={async () => { setHistoryLoading(true); try { await refreshHistory(); } catch (err) { setHistoryError(errorMessage(err, "Could not refresh history.")); } finally { setHistoryLoading(false); } }} className="inline-flex min-h-9 items-center gap-2 rounded-md border border-line px-3 text-xs font-semibold disabled:opacity-50"><RefreshCw size={15} className={historyLoading ? "animate-spin" : ""} /> Refresh</button>
-          </div>
-          {historyError && <p role="alert" className="mt-3 text-sm text-action">{historyError}</p>}
-          {historyLoading && history.length === 0 ? <p className="mt-4 text-sm text-muted">Loading history...</p> : history.length === 0 ? <p className="mt-4 text-sm text-muted">No multi-view sets yet.</p> : (
-            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {history.map(entry => (
-                <article key={entry.id} className={`overflow-hidden rounded-md border bg-surface ${job?.id === entry.id ? "border-line" : "border-line"}`}>
-                  <button type="button" onClick={() => selectJob(entry)} className="block w-full text-left">
-                    {(entry.front?.image_url || entry.source?.image_url) ? <img src={entry.front?.image_url || entry.source?.image_url} alt="Garment view set preview" loading="lazy" className="aspect-[3/4] w-full object-contain bg-subtle dark:bg-surface" /> : <div className="flex aspect-[3/4] items-center justify-center bg-subtle text-xs text-muted dark:bg-surface">View set</div>}
-                    <div className="p-3"><p className="text-xs font-semibold capitalize">{statusLabel(entry.status)} · {entry.subject_type}</p><p className="mt-1 text-xs text-muted">{dateLabel(entry.created_at)}</p></div>
-                  </button>
-                  {!isActive(entry) && <button type="button" disabled={deletingId === entry.id} onClick={() => remove(entry)} className="flex min-h-9 w-full items-center justify-center gap-2 border-t border-line p-2 text-xs text-action disabled:opacity-50"><Trash2 size={14}/>{deletingId === entry.id ? "Deleting..." : "Delete view set"}</button>}
-                </article>
-              ))}
-            </div>
-          )}
-        </section>
+
       </div>
     </main>
   );

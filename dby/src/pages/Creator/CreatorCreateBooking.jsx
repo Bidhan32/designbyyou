@@ -1,3 +1,5 @@
+import BookingPriceLines from "../../components/BookingPriceLines";
+import useDraftAppointment from "../../components/useDraftAppointment";
 import AppointmentPicker from "../../components/AppointmentPicker";
 "use strict";
 
@@ -87,7 +89,7 @@ import {
 
 import { loadStripe } from "@stripe/stripe-js";
 
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import { bookingRewardEstimate } from "./bookingRewards";
 import DesignerAccess from "./DesignerAccess";
@@ -431,6 +433,8 @@ function CheckoutForm({
   paymentNeedsVerification,
   onPaymentAccepted,
   processing,
+  appointmentBlocked,
+  onSlotConflict,
   setProcessing,
 }) {
   const stripe = useStripe();
@@ -446,7 +450,7 @@ function CheckoutForm({
   const handleSubmit = async (event) => {
     event.preventDefault();
 
-    if (submitLock.current || processing || verifying) return;
+    if (submitLock.current || processing || verifying || appointmentBlocked) return;
     if (paymentNeedsVerification) { await onPaymentSuccess(); return; }
     if (!stripe || !elements) {
       return;
@@ -508,6 +512,7 @@ function CheckoutForm({
 
       await onPaymentSuccess(result.paymentIntent);
     } catch (error) {
+      if (error.response?.data?.code === "SLOT_UNAVAILABLE") onSlotConflict();
       setCardError(
         apiError(error, "The Stripe payment connection was interrupted."),
       );
@@ -579,16 +584,11 @@ function CheckoutForm({
         </div>
 
         <div className="px-5 py-5 text-sm">
-          <p className="mb-3 text-xs text-muted">Designer price {formatMoney(payment?.baseAmount, paymentCurrency)} · Membership discount {formatMoney(payment?.discount || 0, paymentCurrency)} · Booking fee {formatMoney(payment?.connectionFee, paymentCurrency)}</p>
-          {payment?.accessFee > 0 && <p className="mb-3 text-sm font-semibold">One-time {payment.designerLevel} unlock {formatMoney(payment.accessFee, paymentCurrency)}. Permanent after booking completion.</p>}
+          <BookingPriceLines payment={payment} format={amount => formatMoney(amount, paymentCurrency)} />
           <div className="flex items-end justify-between gap-4">
             <div>
               <p className="text-xs font-bold tracking-normal text-muted">
                 Total to pay
-              </p>
-              <p className="mt-2 text-xs leading-5 text-muted">
-                Total amount payable for this booking, including applicable
-                charges.
               </p>
             </div>
             <strong className="shrink-0 font-mono text-2xl text-action">
@@ -602,7 +602,7 @@ function CheckoutForm({
 
       <button
         type="submit"
-        disabled={(!paymentNeedsVerification && (!stripe || !elements)) || processing || verifying}
+        disabled={appointmentBlocked || (!paymentNeedsVerification && (!stripe || !elements)) || processing || verifying}
         className="flex h-[54px] w-full items-center justify-center gap-2 rounded-md bg-action px-5 text-xs font-semibold tracking-normal text-on-action transition hover:bg-action disabled:cursor-not-allowed disabled:bg-subtle disabled:text-muted hover:text-on-action"
       >
         {processing || verifying ? (
@@ -661,7 +661,7 @@ export default function CreatorCreateBooking() {
 
   const budgetFromUrl = parseMoney(cleanParam(searchParams, "budget"));
 
-  const directMode = Boolean(designerIdFromUrl);
+  const directMode = Boolean(designerIdFromUrl || resumeBookingId);
 
   /*=======================================================
   Designer State
@@ -697,10 +697,30 @@ export default function CreatorCreateBooking() {
     budgetFromUrl ? String(budgetFromUrl) : "",
   );
 
-  const [deadline, setDeadline] = useState("");
+  // Restore only this browser history entry, never another account or a new booking.
+  const location = useLocation();
+  const scheduleKey = "booking-schedule:" + user?.id;
+  const entry = location.key + location.pathname + location.search;
+  const [restored] = useState(() => {
+    if (!user?.id || resumeBookingId) return null;
+    try {
+      const previous = JSON.parse(sessionStorage.getItem(scheduleKey));
+      return previous?.entry === entry && previous.designer &&
+        (!designerIdFromUrl || previous.designer === designerIdFromUrl) ? previous : null;
+    } catch { return null; }
+  });
+  const [deadline, setDeadline] = useState(restored?.deadline || "");
 
   const [availabilityRevision, refreshAvailability] = useState(0);
-  const [scheduledAt, setScheduledAt] = useState("");
+  const [scheduledAt, setScheduledAt] = useState(restored?.scheduledAt || "");
+
+  useEffect(() => {
+    const designer = designerId(selectedDesigner);
+    if (!designer || !user?.id || resumeBookingId) return;
+    try {
+      sessionStorage.setItem(scheduleKey, JSON.stringify({ entry, designer, deadline, scheduledAt }));
+    } catch { /* Checkout drafts still persist on the server. */ }
+  }, [scheduleKey, entry, selectedDesigner, deadline, scheduledAt, user?.id, resumeBookingId]);
 
   const [brief, setBrief] = useState("");
   const [referenceFile, setReferenceFile] = useState(null);
@@ -748,7 +768,8 @@ export default function CreatorCreateBooking() {
   const [cancelError, setCancelError] = useState("");
   const cancelLock = useRef(false);
   const cancelTrigger = useRef(null);
-  const checkoutBusy = verifying || paymentProcessing || cancelling;
+  const appointment = useDraftAppointment(createdBooking, setCreatedBooking);
+  const checkoutBusy = appointment.saving || verifying || paymentProcessing || cancelling;
   const canCancelCheckout = !paymentNeedsVerification &&
     !createdBooking?.escrow_locked && ["pending", "awaiting_payment"].includes(createdBooking?.status);
   function dismissCheckout() {
@@ -889,6 +910,7 @@ export default function CreatorCreateBooking() {
   useEffect(() => {
     const controller = new AbortController();
 
+    if (resumeBookingId) { setLoadingDesigners(false); return; }
     const loadDesigners = async () => {
       setLoadingDesigners(true);
 
@@ -932,6 +954,10 @@ export default function CreatorCreateBooking() {
           );
 
         setDesigners(available);
+        if (!designerIdFromUrl && restored?.designer) {
+          const previous = available.find(candidate => designerId(candidate) === restored.designer);
+          if (previous) setSelectedDesigner(current => current || previous);
+        }
 
         if (designerIdFromUrl) {
           const match = available.find(
@@ -976,7 +1002,7 @@ export default function CreatorCreateBooking() {
     return () => {
       controller.abort();
     };
-  }, [designerIdFromUrl, designerRefreshKey, user?.id]);
+  }, [designerIdFromUrl, designerRefreshKey, user?.id, resumeBookingId, restored]);
 
   /*=======================================================
   Filter Designers
@@ -1078,6 +1104,7 @@ export default function CreatorCreateBooking() {
       */
 
     if (createdBooking) {
+      if (appointment.saving) return;
       setCheckoutOpen(true);
 
       return;
@@ -1142,6 +1169,7 @@ export default function CreatorCreateBooking() {
       }
 
       setCreatedBooking(booking);
+      try { sessionStorage.removeItem(scheduleKey); } catch { /* Storage unavailable */ }
       if (toolReference) sessionStorage.removeItem("booking-tool:" + user.id);
       setPaymentNeedsVerification(["succeeded", "processing"].includes(response.data.paymentIntentStatus));
       setSearchParams(previous => { const next = new URLSearchParams(previous); next.set("booking_id", booking.id); next.delete("tool_draft"); return next; }, { replace: true });
@@ -1398,8 +1426,8 @@ export default function CreatorCreateBooking() {
           =============================================*/}
 
           <header className="mb-4 rounded-md border border-line bg-surface p-4">
-            <button type="button" onClick={() => directMode && window.history.state?.idx > 0 ? navigate(-1) : navigate(designIdFromUrl ? "/creator/showcase" : directMode ? "/creator/directory" : "/creator/bookings")} className="mb-2 inline-flex h-8 items-center gap-2 text-sm text-muted hover:text-ink">
-              <ArrowLeft size={16} /> {directMode ? "Back to discovery" : "Back to bookings"}
+            <button type="button" onClick={() => resumeBookingId ? navigate("/creator/bookings") : directMode && window.history.state?.idx > 0 ? navigate(-1) : navigate(designIdFromUrl ? "/creator/showcase" : directMode ? "/creator/directory" : "/creator/bookings")} className="mb-2 inline-flex h-8 items-center gap-2 text-sm text-muted hover:text-ink">
+              <ArrowLeft size={16} /> {directMode && !resumeBookingId ? "Back to discovery" : "Back to bookings"}
             </button>
             <h1 className="break-words text-2xl font-semibold">{designIdFromUrl ? designLabel : "Book a designer"}</h1>
             {designIdFromUrl && <p className="mt-1 text-sm text-muted" aria-live="polite">
@@ -1574,7 +1602,7 @@ export default function CreatorCreateBooking() {
                           type="button"
                           disabled={Boolean(createdBooking)}
                           onClick={() => {
-                            setScheduledAt("");
+                            if (!selected && scheduledAt !== "none") setScheduledAt("");
                             setSelectedDesigner(candidate);
 
                             setFormError("");
@@ -1787,7 +1815,7 @@ export default function CreatorCreateBooking() {
                     </div>
 
                     <button
-                      type="button"
+                      type="button" disabled={appointment.saving}
                       onClick={() => setCheckoutOpen(true)}
                       className="inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-md bg-action px-4 text-xs font-semibold tracking-normal text-on-action"
                     >
@@ -1900,7 +1928,7 @@ export default function CreatorCreateBooking() {
                     <p className="mt-4 text-sm leading-6 text-muted">Contact options appear in your booking after the designer accepts, when they have enabled contact sharing.</p>
                   )}
 
-                  {selectedDesigner && <DesignerAccess id={designerId(selectedDesigner)} />}
+                  {selectedDesigner && !createdBooking && <DesignerAccess id={designerId(selectedDesigner)} />}
 
                   <div
                     className="grid gap-5 md:grid-cols-2"
@@ -1981,8 +2009,10 @@ export default function CreatorCreateBooking() {
                     </label>
                   </div>
 
-                  <AppointmentPicker designerId={designerId(selectedDesigner)} value={scheduledAt} onChange={setScheduledAt}
-                    deadline={deadline} disabled={Boolean(createdBooking)} revision={availabilityRevision} />
+                  {!createdBooking ? <AppointmentPicker key={designerId(selectedDesigner)} designerId={designerId(selectedDesigner)}
+                    value={scheduledAt} onChange={setScheduledAt} deadline={deadline}
+                    disabled={submitting || !selectedDesigner} revision={availabilityRevision} />
+                    : !checkoutOpen && !paymentNeedsVerification && <AppointmentPicker {...appointment.picker} disabled={checkoutBusy} />}
 
                   {/* Brief */}
 
@@ -2078,11 +2108,7 @@ export default function CreatorCreateBooking() {
                           Review your total
                         </h3>
 
-                        <p
-                          className="mt-2 max-w-lg text-xs leading-5 text-muted"
-                        >
-                          Each new booking costs $5 in addition to the discounted design price and any one-time level unlock.
-                        </p>
+
                       </div>
 
                       <WalletCards
@@ -2092,15 +2118,12 @@ export default function CreatorCreateBooking() {
                     </div>
 
                     <div className="relative mt-5 space-y-3 text-sm">
+                      {payment && <BookingPriceLines payment={payment} format={amount => formatMoney(amount, payment.currency)} />}
                       {baseAmount > 0 && <p className="text-sm text-muted">{rewardEstimate}</p>}
                       <div className="flex items-end justify-between gap-4">
                         <div>
                           <p className="text-xs font-bold tracking-normal text-muted">
                             Total to pay
-                          </p>
-                          <p className="mt-2 text-xs leading-5 text-muted">
-                            The total amount payable, including applicable
-                            charges.
                           </p>
                         </div>
 
@@ -2145,7 +2168,7 @@ export default function CreatorCreateBooking() {
 
                   <button
                     type="submit"
-                    disabled={submitting || !selectedDesigner || Boolean(resumeBookingId && !createdBooking)}
+                    disabled={submitting || appointment.saving || !selectedDesigner || Boolean(resumeBookingId && !createdBooking)}
                     className="inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-md bg-action px-6 text-xs font-semibold tracking-normal text-on-action transition hover:bg-action disabled:cursor-not-allowed disabled:bg-subtle disabled:text-muted hover:text-on-action"
                   >
                     {submitting ? (
@@ -2240,7 +2263,7 @@ export default function CreatorCreateBooking() {
 
                   <button
                     type="button"
-                    disabled={verifying || paymentProcessing}
+                    disabled={checkoutBusy}
                     onClick={() => setCheckoutOpen(false)}
                     aria-label="Close checkout"
                     className="grid h-9 w-10 shrink-0 place-items-center rounded-md border border-line text-muted transition hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-40 dark:hover:text-muted"
@@ -2250,6 +2273,10 @@ export default function CreatorCreateBooking() {
                 </div>
 
                 <div className="mt-6">
+                  {!paymentNeedsVerification && <div className="mb-5">
+                    <AppointmentPicker {...appointment.picker} disabled={checkoutBusy} />
+                    <p className="mt-2 text-xs text-muted">Your preference saves to this draft. Payment reserves the time.</p>
+                  </div>}
                   {stripePromise ? (
                     <Elements key={clientSecret} stripe={stripePromise}>
                       <CheckoutForm
@@ -2262,6 +2289,8 @@ export default function CreatorCreateBooking() {
                         verificationError={verificationError}
                         onPaymentSuccess={verifyEscrow}
                         processing={paymentProcessing || confirmCancel}
+                        appointmentBlocked={!paymentNeedsVerification && appointment.blocked}
+                        onSlotConflict={() => appointment.picker.onChange("")}
                         setProcessing={setPaymentProcessing}
                         paymentNeedsVerification={paymentNeedsVerification}
                         onPaymentAccepted={() => setPaymentNeedsVerification(true)}
@@ -2277,7 +2306,7 @@ export default function CreatorCreateBooking() {
                   {canCancelCheckout && (
                     <div className="mt-3 grid grid-cols-2 gap-2">
                       <p className="col-span-2 text-center text-xs leading-5 text-muted">Pay Later saves a private draft in My Bookings. It does not reserve an appointment.</p>
-                      <button type="button" disabled={checkoutBusy} onClick={dismissCheckout}
+                      <button type="button" disabled={checkoutBusy || appointment.blocked} onClick={dismissCheckout}
                         className="rounded-md border border-line py-3 text-sm font-semibold text-ink hover:bg-subtle disabled:opacity-50">
                         Pay Later
                       </button>

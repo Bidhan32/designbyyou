@@ -48,20 +48,8 @@ function designerBooking(row) {
   const result = Object.fromEntries(visibleFields.filter(k => Object.hasOwn(row,k)).map(k => [k,row[k]]));
   if (row.status === "completed") {
     result.earnings = row.credited == null ? null : { amount: row.credited, final: true };
-  } else if (row.status !== "cancelled" && (row.membership_terms?.payout || row.designer_completed != null)) {
-    const { cents } = payoutFor(row, Number(row.designer_completed) + 1);
-    result.earnings = { amount: (cents / 100).toFixed(2), final: false, locked: !!row.membership_terms?.payout };
   }
   return result;
 }
 
-// Only interpolate fixed SQL identifiers. The internal wallet holds the full service escrow.
-const legacyPercent = tiers.map(t => `WHEN coalesce(profile.total_completed_bookings,0)+1 >= ${t.minimum} THEN ${t.percent}`).join(" ");
-function pendingEarningsSql(owner) {
-  return `(SELECT coalesce(sum(coalesce((job.membership_terms #>> '{payout,cents}')::numeric,
-            round(job.agreed_price * (CASE ${legacyPercent} END)))),0) / 100
-          FROM bookings job LEFT JOIN designer_profiles profile ON profile.user_id=job.designer_id
-          WHERE job.designer_id=${owner} AND job.escrow_locked AND job.status NOT IN ('completed','cancelled'))`;
-}
-
-module.exports = { tierForCount, lockEarnings, payoutFor, designerBooking, pendingEarningsSql };
+module.exports = { tierForCount, lockEarnings, payoutFor, designerBooking };

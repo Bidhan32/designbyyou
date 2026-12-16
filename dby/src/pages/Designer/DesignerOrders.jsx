@@ -126,7 +126,7 @@ const DesignerOrders = () => {
                                 </div>
 
                                 <div className="pt-2 flex items-center gap-4 text-xs text-muted border-t border-line">
-                                    <span className="flex items-center gap-1"><Coins size={14} className="text-action" /> Payout: <strong>{order.earnings ? "$" + Number(order.earnings.amount).toFixed(2) : "—"}</strong></span>
+                                    {order.status === "completed" && order.earnings?.final && <span className="flex items-center gap-1"><Coins size={14} className="text-action" /> Credited <strong>{"$" + Number(order.earnings.amount).toFixed(2)}</strong></span>}
                                     {order.deadline && <span>Deadline: <strong>{new Date(order.deadline).toLocaleDateString()}</strong></span>}
                                 </div>
                             </div>

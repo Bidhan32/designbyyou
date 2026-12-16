@@ -1490,9 +1490,9 @@ function DesignerBookingDetail() {
                 {statusDetails.description}
               </p>
 
-              {booking.earnings && (
+              {booking.status === "completed" && booking.earnings?.final && (
                 <div className="mt-4 flex items-center justify-between gap-3 rounded-md border border-line p-3 text-sm">
-                  <span>{booking.earnings.final ? "Credited to your wallet" : booking.earnings.locked ? "Your earnings" : "Estimated earnings"}</span>
+                  <span>Credited to your wallet</span>
                   <strong className="font-mono text-lg text-action">{formatCurrency(booking.earnings.amount)}</strong>
                 </div>
               )}

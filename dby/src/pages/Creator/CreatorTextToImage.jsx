@@ -1,3 +1,4 @@
+import SavedToolResults from "./SavedToolResults";
 "use strict";
 
 import { useToolHandoff } from "../../components/toolHandoff";
@@ -255,8 +256,8 @@ export default function CreatorTextToImage() {
         setHistory(list);
         setCredits(response.data.credits);
 
-        // Resume unfinished work, or show the newest job.
-        setJob(list.find(isActive) || list[0] || null);
+        // Resume unfinished work only.
+        setJob(list.find(isActive) || null);
       })
       .catch((err) => {
         if (!mounted) return;
@@ -630,6 +631,149 @@ export default function CreatorTextToImage() {
             </p>
           </div>
         </header>
+        <SavedToolResults>{close => (
+        <section className="mt-3" aria-label="Previous AI generations">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <History
+                size={19}
+                className="text-action"
+                aria-hidden="true"
+              />
+
+              <h2 className="font-sans text-2xl">Recent Generations</h2>
+            </div>
+
+            {/* Refresh History */}
+
+            <button
+              type="button"
+              onClick={async () => {
+                setHistoryLoading(true);
+
+                try {
+                  await refreshHistory();
+                } catch (err) {
+                  setHistoryError(
+                    getErrorMessage(err, "Could not refresh history."),
+                  );
+                } finally {
+                  setHistoryLoading(false);
+                }
+              }}
+              disabled={historyLoading}
+              className="inline-flex items-center gap-2 rounded-md border border-line px-3 py-2 text-xs font-semibold hover:border-line disabled:opacity-50"
+            >
+              <RefreshCw
+                size={15}
+                className={historyLoading ? "animate-spin" : ""}
+                aria-hidden="true"
+              />
+              Refresh
+            </button>
+          </div>
+
+          {/* History Error */}
+
+          {historyError && (
+            <p role="alert" className="mt-3 text-sm text-action">
+              {historyError}
+            </p>
+          )}
+
+          {/* History Content */}
+
+          {historyLoading && history.length === 0 ? (
+            <p className="mt-4 text-sm text-muted">
+              Loading your history...
+            </p>
+          ) : history.length === 0 ? (
+            <div className="mt-4 rounded-md border border-dashed border-line bg-surface px-6 py-10 text-center text-sm text-muted">
+              No generations yet. Create your first fashion image above.
+            </div>
+          ) : (
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {history.map((item) => {
+                const imageUrl = getResultUrl(item);
+
+                const selected = item.id === job?.id;
+
+                return (
+                  <article
+                    key={item.id}
+                    className={`overflow-hidden rounded-md border bg-surface transition ${
+                      selected
+                        ? "border-line ring-1 ring-action"
+                        : "border-line"
+                    }`}
+                  >
+                    {/* Select Historical Result */}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        close(); setJob(item);
+                        setDownloadError("");
+                      }}
+                      aria-pressed={selected}
+                      className="block w-full text-left"
+                    >
+                      {imageUrl ? (
+                        <img
+                          src={imageUrl}
+                          alt={item.prompt || "Generated fashion image"}
+                          loading="lazy"
+                          className="aspect-[3/4] w-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex aspect-[3/4] items-center justify-center bg-subtle text-xs text-muted dark:bg-surface">
+                          {isActive(item) ? (
+                            <Loader2 size={22} className="animate-spin" />
+                          ) : (
+                            getStatusLabel(item.status)
+                          )}
+                        </div>
+                      )}
+
+                      <div className="p-3">
+                        <p className="line-clamp-2 min-h-9 text-xs leading-5">
+                          {item.prompt}
+                        </p>
+
+                        <p className="mt-2 text-[11px] capitalize text-muted">
+                          {item.status}
+                          {" · "}
+                          {formatDate(item.created_at)}
+                        </p>
+                      </div>
+                    </button>
+
+                    {/* Download Historical Image */}
+
+                    {imageUrl && (
+                      <div className="border-t border-line p-3">
+                        <button
+                          type="button"
+                          onClick={() => downloadImage(item)}
+                          disabled={downloadingId === item.id}
+                          className="inline-flex min-h-9 w-full items-center justify-center gap-2 rounded-md bg-subtle text-xs font-bold text-action transition hover:bg-subtle disabled:opacity-60"
+                        >
+                          {downloadingId === item.id ? (
+                            <Loader2 size={14} className="animate-spin" />
+                          ) : (
+                            <Download size={14} />
+                          )}
+                          Download
+                        </button>
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+        )}</SavedToolResults>
 
         {/* Generator and Result */}
 
@@ -976,151 +1120,7 @@ export default function CreatorTextToImage() {
           </section>
         </div>
 
-        {/* ==================================================
-            Generation History
-            ================================================== */}
 
-        <section className="mt-9" aria-label="Previous AI generations">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <History
-                size={19}
-                className="text-action"
-                aria-hidden="true"
-              />
-
-              <h2 className="font-sans text-2xl">Recent Generations</h2>
-            </div>
-
-            {/* Refresh History */}
-
-            <button
-              type="button"
-              onClick={async () => {
-                setHistoryLoading(true);
-
-                try {
-                  await refreshHistory();
-                } catch (err) {
-                  setHistoryError(
-                    getErrorMessage(err, "Could not refresh history."),
-                  );
-                } finally {
-                  setHistoryLoading(false);
-                }
-              }}
-              disabled={historyLoading}
-              className="inline-flex items-center gap-2 rounded-md border border-line px-3 py-2 text-xs font-semibold hover:border-line disabled:opacity-50"
-            >
-              <RefreshCw
-                size={15}
-                className={historyLoading ? "animate-spin" : ""}
-                aria-hidden="true"
-              />
-              Refresh
-            </button>
-          </div>
-
-          {/* History Error */}
-
-          {historyError && (
-            <p role="alert" className="mt-3 text-sm text-action">
-              {historyError}
-            </p>
-          )}
-
-          {/* History Content */}
-
-          {historyLoading && history.length === 0 ? (
-            <p className="mt-4 text-sm text-muted">
-              Loading your history...
-            </p>
-          ) : history.length === 0 ? (
-            <div className="mt-4 rounded-md border border-dashed border-line bg-surface px-6 py-10 text-center text-sm text-muted">
-              No generations yet. Create your first fashion image above.
-            </div>
-          ) : (
-            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {history.map((item) => {
-                const imageUrl = getResultUrl(item);
-
-                const selected = item.id === job?.id;
-
-                return (
-                  <article
-                    key={item.id}
-                    className={`overflow-hidden rounded-md border bg-surface transition ${
-                      selected
-                        ? "border-line ring-1 ring-action"
-                        : "border-line"
-                    }`}
-                  >
-                    {/* Select Historical Result */}
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setJob(item);
-                        setDownloadError("");
-                      }}
-                      aria-pressed={selected}
-                      className="block w-full text-left"
-                    >
-                      {imageUrl ? (
-                        <img
-                          src={imageUrl}
-                          alt={item.prompt || "Generated fashion image"}
-                          loading="lazy"
-                          className="aspect-[3/4] w-full object-cover"
-                        />
-                      ) : (
-                        <div className="flex aspect-[3/4] items-center justify-center bg-subtle text-xs text-muted dark:bg-surface">
-                          {isActive(item) ? (
-                            <Loader2 size={22} className="animate-spin" />
-                          ) : (
-                            getStatusLabel(item.status)
-                          )}
-                        </div>
-                      )}
-
-                      <div className="p-3">
-                        <p className="line-clamp-2 min-h-9 text-xs leading-5">
-                          {item.prompt}
-                        </p>
-
-                        <p className="mt-2 text-[11px] capitalize text-muted">
-                          {item.status}
-                          {" · "}
-                          {formatDate(item.created_at)}
-                        </p>
-                      </div>
-                    </button>
-
-                    {/* Download Historical Image */}
-
-                    {imageUrl && (
-                      <div className="border-t border-line p-3">
-                        <button
-                          type="button"
-                          onClick={() => downloadImage(item)}
-                          disabled={downloadingId === item.id}
-                          className="inline-flex min-h-9 w-full items-center justify-center gap-2 rounded-md bg-subtle text-xs font-bold text-action transition hover:bg-subtle disabled:opacity-60"
-                        >
-                          {downloadingId === item.id ? (
-                            <Loader2 size={14} className="animate-spin" />
-                          ) : (
-                            <Download size={14} />
-                          )}
-                          Download
-                        </button>
-                      </div>
-                    )}
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </section>
       </div>
     </main>
   );

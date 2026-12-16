@@ -1,0 +1,108 @@
+const assert = require("node:assert/strict");
+const { JSDOM } = require("jsdom");
+const React = require("react");
+const { createRoot } = require("react-dom/client");
+const { MemoryRouter } = require("react-router-dom");
+const esbuild = require("esbuild");
+const path = require("node:path");
+
+async function run() {
+  global.window = new JSDOM("<div id='root'></div>", {url:"http://localhost"}).window;
+  global.document = window.document;
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  window.HTMLElement.prototype.scrollIntoView = () => {};
+  const root = createRoot(document.querySelector("#root"));
+  for (const page of ["SketchToImage","TextToImage","VirtualTryOn","MultiViewGenerator"]) {
+    const bundle = await esbuild.build({
+      entryPoints: [path.resolve(__dirname, "../src/pages/Creator/Creator"+page+".jsx")],
+      jsx:"automatic", platform:"node", packages:"external", format:"cjs", write:false, bundle:true,
+      plugins:[{name:"fixtures",setup(build){
+        build.onResolve({filter:/components\/|api\/axios/}, args=>args.path.endsWith("generationImage") ? undefined : ({path:args.path,namespace:"mock"}));
+        build.onLoad({filter:/.*/,namespace:"mock"}, args=>({contents:args.path.includes("axios")
+          ? "export default {get:(...args)=>global.mockApi.get(...args),post:(...args)=>global.mockApi.post(...args)}"
+          : "export default function Stub(){return null}; export function useToolHandoff(){};export function useConfirmation(){};"}));
+      }}]
+    });
+    const mod = {};
+    new Function("module","require",bundle.outputFiles[0].text)(mod,require);
+    const job = {id:"old", status:"completed",created_at:"2026-01-01",prompt:"saved design"};
+    global.mockApi = {get:async()=>({data:{data:[job]}})};
+    async function mount(key) {
+      await React.act(async()=>root.render(React.createElement(MemoryRouter,{key}, React.createElement(mod.exports.default))));
+    }
+    await mount(page);
+    const toggle = Array.from(document.querySelectorAll("button")).find(b=>b.textContent.includes("Saved results"));
+    assert.equal(toggle.getAttribute("aria-expanded"),"false");
+    const panel = document.getElementById(toggle.getAttribute("aria-controls"));
+    assert.equal(panel.childElementCount,0);
+    await React.act(async()=>toggle.click());
+    assert.equal(panel.querySelectorAll("article").length,1);
+    await React.act(async()=>panel.querySelector("article button").click());
+    assert.equal(panel.childElementCount,0);
+    assert.equal(document.activeElement,toggle);
+    async function choose(id, files) {
+      const input = document.getElementById(id);
+      Object.defineProperty(input,"files",{configurable:true,value:files});
+      await React.act(async()=>input.dispatchEvent(new window.Event("change",{bubbles:true})));
+    }
+    const file = (name,type="image/png")=>new File([new Uint8Array(128)],name,{type});
+    const submit = () => React.act(async()=>document.querySelector("form").dispatchEvent(
+      new window.Event("submit",{bubbles:true,cancelable:true})));
+    if (page==="VirtualTryOn") {
+      let finish, submitted;
+      global.mockApi.post = async (url,form) => {
+        if (url.endsWith("/generation-image-preview")) return new Promise(resolve=>{finish=resolve;});
+        submitted=form.get("garment_image");
+        return {data:{data:job}};
+      };
+      await choose("tryon-person",[file("person.png")]);
+      await choose("tryon-garment",[file("old.png")]);
+      await choose("tryon-garment",[file("new.heic","image/heic")]);
+      assert.equal(document.querySelector("button[type=submit]").disabled,true);
+      await submit();
+      assert.equal(submitted,undefined);
+      await React.act(async()=>finish({data:file("converted.png")}));
+      await submit();
+      assert.equal(submitted.name,"image.png");
+      console.log("PASS blocked old garment during slow image preparation");
+    }
+    if (page==="SketchToImage") {
+      const originals = Array.from({length:5},(_,i)=>file(i+".png"));
+      let key, posts=0;
+      global.mockApi.post = async (_,form,options) => {
+        posts++;
+        assert.equal(options.timeout,150000);
+        assert.equal(form.getAll("sketch").length,5);
+        if (posts===1) {
+          key=form.get("request_key");
+          global.mockApi.get=async()=>({data:{data:[{...job,status:"failed",request_key:key,
+            retry:{count:5,attempt:1,missing:[3]}}]}});
+          throw new Error("lost response");
+        }
+        assert.equal(form.get("request_key"),key);
+        assert.equal(form.get("retry_attempt"),"1");
+        global.mockApi.get=async()=>({data:{data:[job]}});
+        return {data:{data:job}};
+      };
+      await choose("sketch-upload", originals);
+      await submit();
+      assert.match(document.body.textContent,/Retry failed sketches/);
+      await submit();
+      assert.equal(posts,2);
+      assert.doesNotMatch(document.body.textContent,/Retry failed sketches/);
+      console.log("PASS lost response recovered by request key, same five sketches retried");
+    }
+    let polls = 0;
+    global.mockApi.get = async url => {
+      if (url.endsWith("/history")) return {data:{data:[{...job,status:"processing"}]}};
+      polls++;
+      return {data:{data:job}};
+    };
+    await mount(page+"-active");
+    await React.act(async()=>{await new Promise(resolve=>setTimeout(resolve,3800));});
+    assert.ok(polls > 0, page+" should resume polling");
+    console.log("PASS",page);
+  }
+  await React.act(async()=>root.unmount());
+}
+run().catch(error=>{console.error(error);process.exitCode=1});

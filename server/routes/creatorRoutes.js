@@ -170,18 +170,16 @@ const galleryReady =
 
 /**
  * Expected multipart request from CreatorSketchToImage.jsx:
- *   sketch          = 1 image (JPG/PNG/WebP; <= 20 MB)
+ *   sketch          = 1 to 5 images in selection order
  *   instruction     = text
  *   fabric          = text
  *   generation_mode = text
  *   request_key     = text
  *
- * That is 1 file + 4 fields. Set parts to 6 to leave a small
- * buffer for multipart boundary/limit implementation behavior;
- * the strict file and field limits remain unchanged.
+ * Up to 5 files + 4 fields, plus one boundary allowance.
  * The controller must still validate actual image bytes.
  */
-const sketchUpload = generationUpload({files:1, fields:4, fieldSize:2000, parts:6}, "single", "sketch");
+const sketchUpload = generationUpload({files:5, fields:4, fieldSize:2000, parts:10}, "array", "sketch", 5);
 
 function safeSketchUpload(req, res, next) {
   sketchUpload(req, res, (error) => {
@@ -196,7 +194,7 @@ function safeSketchUpload(req, res, next) {
 
     let statusCode = 400;
     let message =
-      "Invalid sketch upload. Supply one JPG, PNG, or WebP image and four or fewer settings.";
+      "Invalid sketch upload. Supply one to five sketches and four or fewer settings.";
 
     switch (error.code) {
       case "LIMIT_FILE_SIZE":
@@ -208,7 +206,7 @@ function safeSketchUpload(req, res, next) {
         break;
       case "LIMIT_UNEXPECTED_FILE":
       case "LIMIT_FILE_COUNT":
-        message = 'Upload exactly one image in the field named "sketch".';
+        message = 'Upload one to five images in the field named "sketch".';
         break;
       case "LIMIT_FIELD_COUNT":
         message = "Too many form fields. Up to four settings are accepted.";

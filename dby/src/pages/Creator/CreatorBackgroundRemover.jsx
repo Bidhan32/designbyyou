@@ -92,7 +92,7 @@ function friendlyError(error) {
   const message = error?.response?.data?.message;
   if (status === 401) return "Your session has expired. Please sign in again.";
   if (status === 403) return "This tool requires a verified Creator account.";
-  if (status === 413) return "Your image exceeds the 20 MB upload limit.";
+  if (status === 413) return "The upload failed. Try exporting the image as JPG or PNG.";
   if (status === 429)
     return message || "Too many requests. Please wait before retrying.";
   if (status === 504)
@@ -155,7 +155,7 @@ export default function CreatorBackgroundRemover() {
         return;
       }
       if (nextFile.size === 0 || nextFile.size > MAX_FILE_BYTES) {
-        setError("Choose a non-empty image of 20 MB or less.");
+        setError("Choose a valid image.");
         return;
       }
       if (originalUrlRef.current) URL.revokeObjectURL(originalUrlRef.current);
@@ -170,7 +170,7 @@ export default function CreatorBackgroundRemover() {
   );
 
 
-  const chooseFile = useGenerationSelection(acceptPrepared,setError);
+  const [chooseFile, preparingImage, isPreparingImage] = useGenerationSelection(acceptPrepared,setError);
   const resetAll = useCallback(() => {
     if (processingRef.current) return;
     if (originalUrlRef.current) URL.revokeObjectURL(originalUrlRef.current);
@@ -190,7 +190,7 @@ export default function CreatorBackgroundRemover() {
   };
 
   const generate = async () => {
-    if (!file || processingRef.current) return;
+    if (isPreparingImage() || !file || processingRef.current) return;
     processingRef.current = true;
     setProcessing(true);
     setError("");
@@ -361,7 +361,7 @@ export default function CreatorBackgroundRemover() {
               Browse images
             </button>
             <p className="mt-4 text-[11px] text-muted">
-              Image · Up to 20 MB
+              Large images are optimized automatically
             </p>
           </div>
 
@@ -393,7 +393,7 @@ export default function CreatorBackgroundRemover() {
           <button
             type="button"
             onClick={generate}
-            disabled={!file || processing}
+            disabled={preparingImage || !file || processing}
             className="mt-5 inline-flex min-h-9 w-full items-center justify-center gap-2 rounded-md bg-subtle px-4 text-sm font-bold text-ink transition hover:bg-subtle disabled:cursor-not-allowed disabled:bg-subtle disabled:text-muted"
           >
             {processing ? (
@@ -468,7 +468,7 @@ export default function CreatorBackgroundRemover() {
 
           <div className="p-4">
             <div
-              className="relative flex min-h-[320px] items-center justify-center overflow-hidden rounded-md border border-line bg-canvas sm:min-h-[430px]"
+              className={`relative flex items-center justify-center overflow-hidden rounded-md border border-line bg-canvas ${hasResult ? "min-h-[320px] sm:min-h-[430px]" : "min-h-40"}`}
               style={
                 !file || (hasResult && view === "result")
                   ? CHECKERBOARD
@@ -493,7 +493,7 @@ export default function CreatorBackgroundRemover() {
 
               {file && originalUrl && (
                 <div
-                  className="relative flex h-[340px] w-full items-center justify-center sm:h-[465px]"
+                  className={`relative flex w-full items-center justify-center ${hasResult ? "h-[340px] sm:h-[465px]" : "h-36"}`}
                   style={
                     hasResult && view === "compare" ? CHECKERBOARD : undefined
                   }

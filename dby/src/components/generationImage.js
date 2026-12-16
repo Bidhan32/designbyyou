@@ -1,10 +1,12 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import API from "../api/axios";
+import { optimizeImage } from "./optimizeImage.js";
 
 export const maxGenerationBytes = 20 * 1024 * 1024;
 
 export async function previewableImage(file, signal, normalize = false) {
-  if (!file.size || file.size > maxGenerationBytes) throw new Error("Choose an image up to 20 MB.");
+  file = await optimizeImage(file, maxGenerationBytes, { signal });
+  if (!file.size || file.size > maxGenerationBytes) throw new Error("Unsupported image.");
   if (!normalize && ["image/jpeg","image/png","image/webp"].includes(file.type)) return file;
   const form = new FormData();
   form.append("image",file);
@@ -31,18 +33,33 @@ export async function previewableImage(file, signal, normalize = false) {
 
 export function useGenerationSelection(onReady,onError,normalize = false) {
   const requests = useRef(new Map());
-  useEffect(()=>()=>{for(const c of requests.current.values()) c.abort();},[]);
-  return async (file,slot) => {
+  const [preparing, setPreparing] = useState(false);
+  useEffect(()=>()=>{
+    for(const c of requests.current.values()) c.abort();
+    requests.current.clear();
+  },[]);
+  const select = async (file,slot) => {
     requests.current.get(slot)?.abort();
-    if (!file) { onReady(file,slot); return; }
+    if (!file) {
+      requests.current.delete(slot);
+      setPreparing(requests.current.size > 0);
+      onReady(file,slot);
+      return;
+    }
     const controller = new AbortController();
     requests.current.set(slot,controller);
+    setPreparing(true);
     try {
       const image = await previewableImage(file,controller.signal,normalize);
       if (!controller.signal.aborted) onReady(image,slot);
     } catch {
-      if (!controller.signal.aborted) onError(file.size > maxGenerationBytes
-        ? "Choose an image up to 20 MB." : "Could not prepare this image. Try again or export it as JPG or PNG.");
+      if (!controller.signal.aborted) onError("Could not prepare this image. Try again or export it as JPG or PNG.");
+    } finally {
+      if (requests.current.get(slot) === controller) {
+        requests.current.delete(slot);
+        setPreparing(requests.current.size > 0);
+      }
     }
   };
+  return [select, preparing, () => requests.current.size > 0];
 }

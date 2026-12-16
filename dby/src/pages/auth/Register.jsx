@@ -1,3 +1,4 @@
+import { optimizeImage } from "../../components/optimizeImage.js";
 "use strict";
 /*
 =========================================================
@@ -113,11 +114,6 @@ const Register = () => {
       setError("Profile image must be a JPG, JPEG, or PNG file.");
       return;
     }
-    if (file.size > MAX_PROFILE_IMAGE_SIZE) {
-      event.target.value = "";
-      setError("Profile image must be 5 MB or smaller.");
-      return;
-    }
     /*
         Revoke the previous browser preview URL before
         creating another one.
@@ -218,7 +214,7 @@ const Register = () => {
       try { const url = new URL(formData.portfolio_url.trim()); if (!["http:", "https:"].includes(url.protocol)) throw new Error(); }
       catch { setError("Enter a valid portfolio link beginning with http:// or https://."); return; }
     }
-    if ([formData.identityDocument, formData.certificate].some(file => file && (file.size > 5 * 1024 * 1024 || !["image/jpeg", "image/png", "application/pdf"].includes(file.type)))) { setError("Choose JPG, PNG or PDF documents up to 5 MB."); return; }
+    if ([formData.identityDocument, formData.certificate].some(file => file && ((file.type === "application/pdf" && file.size > 5 * 1024 * 1024) || !["image/jpeg", "image/png", "application/pdf"].includes(file.type)))) { setError("Choose JPG, PNG or PDF documents. PDFs must be 5 MB or smaller."); return; }
     setLoading(true);
     try {
       /*-------------------------------------------------
@@ -230,6 +226,7 @@ const Register = () => {
             The browser/Axios must generate the multipart
             boundary automatically.
             -------------------------------------------------*/
+      const prepare = file => optimizeImage(file, MAX_PROFILE_IMAGE_SIZE, { allowWebP: false });
       const payload = new FormData();
       payload.append("full_name", fullName);
       payload.append("email", email);
@@ -241,10 +238,10 @@ const Register = () => {
       payload.append("phone", formData.phone.trim());
       payload.append("city", formData.city.trim());
       payload.append("country", formData.country.trim());
-      payload.append("identityDocument", formData.identityDocument);
-      if (role === "designer" && formData.certificate) payload.append("certificate", formData.certificate);
+      payload.append("identityDocument", await prepare(formData.identityDocument));
+      if (role === "designer" && formData.certificate) payload.append("certificate", await prepare(formData.certificate));
       if (formData.profileImage) {
-        payload.append("profileImage", formData.profileImage);
+        payload.append("profileImage", await prepare(formData.profileImage));
       }
       /*=================================================
             CREATOR
@@ -366,14 +363,14 @@ const Register = () => {
       <AuthField id="register-phone" label="Phone number" name="phone" type="tel" value={formData.phone} onChange={handleChange} autoComplete="tel" placeholder="+9779812345678" required disabled={loading} />
       <AuthField id="register-city" label="City" name="city" value={formData.city} onChange={handleChange} autoComplete="address-level2" required disabled={loading} />
       <AuthField id="register-country" label="Country" name="country" value={formData.country} onChange={handleChange} autoComplete="country-name" required disabled={loading} />
-      <AuthField id="register-id" label="Identity document" type="file" name="identityDocument" accept="image/jpeg,image/png,application/pdf" onChange={event => updateField("identityDocument", event.target.files?.[0] || null)} required disabled={loading} hint="JPG, PNG or PDF, up to 5 MB. Reviewed privately by the admin." />
+      <AuthField id="register-id" label="Identity document" type="file" name="identityDocument" accept="image/jpeg,image/png,application/pdf" onChange={event => updateField("identityDocument", event.target.files?.[0] || null)} required disabled={loading} hint="JPG, PNG or PDF. PDFs up to 5 MB. Reviewed privately by the admin." />
       {formData.role === "designer" && <>
         <AuthField id="register-portfolio" label="Portfolio link" name="portfolio_url" type="url" value={formData.portfolio_url} onChange={handleChange} autoComplete="url" placeholder="https://" required disabled={loading} />
-        <AuthField id="register-certificate" label="Certificate of completion (optional)" type="file" name="certificate" accept="image/jpeg,image/png,application/pdf" onChange={event => updateField("certificate", event.target.files?.[0] || null)} disabled={loading} hint="JPG, PNG or PDF, up to 5 MB." />
+        <AuthField id="register-certificate" label="Certificate of completion (optional)" type="file" name="certificate" accept="image/jpeg,image/png,application/pdf" onChange={event => updateField("certificate", event.target.files?.[0] || null)} disabled={loading} hint="JPG, PNG or PDF. PDFs up to 5 MB." />
       </>}
       <details className="auth-details" open={Boolean(initialStyle)}><summary>Profile details (optional)</summary><div className="auth-stack">
         <p className="auth-help">You can add these now or complete your profile later.</p>
-        <AuthField id="register-photo" label="Profile photo" type="file" name="profileImage" accept=".jpg,.jpeg,.png,image/jpeg,image/png" onChange={handleProfileImage} disabled={loading} hint="JPG or PNG, up to 5 MB." />
+        <AuthField id="register-photo" label="Profile photo" type="file" name="profileImage" accept=".jpg,.jpeg,.png,image/jpeg,image/png" onChange={handleProfileImage} disabled={loading} hint="JPG or PNG. Large photos are optimized automatically." />
         {imagePreview && <img src={imagePreview} className="auth-preview" alt="Selected profile photo" />}
         {formData.role === "creator" ? <>
           <AuthField id="register-company" label="Company or brand" name="company_name" value={formData.company_name} onChange={handleChange} autoComplete="organization" disabled={loading} />

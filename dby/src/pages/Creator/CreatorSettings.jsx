@@ -1,3 +1,4 @@
+import { optimizeImage } from "../../components/optimizeImage.js";
 "use strict";
 
 /*
@@ -1005,13 +1006,6 @@ export default function CreatorSettings() {
       return;
     }
 
-    if (file.size > MAX_PROFILE_IMAGE_BYTES) {
-      setProfileError("Profile image must be 5MB or smaller.");
-
-      event.target.value = "";
-
-      return;
-    }
 
     setProfileError("");
 
@@ -1148,7 +1142,7 @@ export default function CreatorSettings() {
         formData.append("whatsapp_contact_enabled", String(whatsappEnabled));
 
         if (profileImageFile) {
-          formData.append("profile_image", profileImageFile);
+          formData.append("profile_image", await optimizeImage(profileImageFile, MAX_PROFILE_IMAGE_BYTES));
         }
 
         const response = await API.put(PROFILE_UPDATE_ENDPOINT, formData);
@@ -1794,7 +1788,7 @@ export default function CreatorSettings() {
                   mt-3 text-[11px] leading-5 text-muted
                 "
               >
-                JPG, PNG or WEBP. Maximum 5 MB.
+                JPG, PNG or WEBP. Large photos are optimized automatically.
                 {SHOW_FASHION_PERSONA
                   ? " This is separate from your Fashion Persona."
                   : " This is your standard Creator profile image."}

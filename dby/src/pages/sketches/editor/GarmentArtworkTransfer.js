@@ -75,6 +75,8 @@ export function applyGarmentArtworkTransfer({
   const targetH = Math.max(1, Number(targetBox.height) || 1);
   const project = (item) => item ? {
     ...item,
+    ...(item.panelBox ? { panelBox: { ...targetBox } } : {}),
+    ...(item.outline && mirrorX ? { outline: item.outline.map(([x,y]) => [1-x,y]) } : {}),
     id: makeId(),
     offsetX: clamp((Number(item.offsetX) || 0) * targetW / sourceW * (mirrorX ? -1 : 1), -2000, 2000),
     offsetY: clamp((Number(item.offsetY) || 0) * targetH / sourceH, -2000, 2000),

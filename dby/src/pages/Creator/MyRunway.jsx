@@ -103,8 +103,8 @@ export default function MyRunway() {
     event.target.value="";
     if(!files.length)return;
     setRackError("");
-    if(files.length>10-uploadCount || files.some(file=>file.size>20*1024*1024)){
-      setRackError(`Your wardrobe has ${10-uploadCount} available slots. Choose images up to 20 MB each.`);
+    if(files.length>10-uploadCount){
+      setRackError(`Your wardrobe has ${10-uploadCount} available slots.`);
       return;
     }
     const form=new FormData();

@@ -152,6 +152,7 @@ function Model({ fittedSize, onSnapshot, exportModel = false, modelUrl, template
     const activeTextures = new Map();
     const appliedConfig = new Map();
     const initialEmissive = new Map();
+    const originalShading = new Map();
 
     const visit = (node, inheritedRegion = null) => {
       const regionId = isGarmentRegion(node.name, templateId) ? node.name : inheritedRegion;
@@ -165,6 +166,10 @@ function Model({ fittedSize, onSnapshot, exportModel = false, modelUrl, template
         const ownMaterials = originalMaterials.map((original) => {
           const material = original.clone();
           material.side = THREE.DoubleSide;
+          if (regionId) originalShading.set(material, {
+            vertexColors: material.vertexColors, aoMap: material.aoMap,
+            normalMap: material.normalMap, bumpMap: material.bumpMap, lightMap: material.lightMap,
+          });
           if ("roughness" in material) material.roughness = 0.86;
           if ("metalness" in material) material.metalness = 0;
           if (material.emissive) initialEmissive.set(material, {
@@ -201,7 +206,7 @@ function Model({ fittedSize, onSnapshot, exportModel = false, modelUrl, template
     const scale = 2.65 / Math.max(size.x, size.y, size.z, 0.001);
     instance.position.sub(center);
     return { instance, size, scale, meshesByRegion, materialsByRegion, ownedGeometries,
-      ownedMaterials, initialEmissive, activeTextures, appliedConfig };
+      ownedMaterials, initialEmissive, originalShading, activeTextures, appliedConfig };
   }, [scene, templateId]);
 
   // Alert the editor if a newly registered model is missing expected region meshes.
@@ -226,6 +231,7 @@ function Model({ fittedSize, onSnapshot, exportModel = false, modelUrl, template
         scale: entry?.scale, rotation: entry?.rotation,
         offsetX: entry?.offsetX, offsetY: entry?.offsetY,
         opacity: entry?.opacity, fit: entry?.fit,
+        panelBox: entry?.panelBox,
       };
       const previous = prepared.appliedConfig.get(id);
       if (previous && Object.keys(config).every((key) => Object.is(previous[key], config[key]))) return;
@@ -238,12 +244,18 @@ function Model({ fittedSize, onSnapshot, exportModel = false, modelUrl, template
       const previousMap = prepared.activeTextures.get(id);
       for (const material of materials) {
         material.map = nextMap;
+        // Baked shading belongs to the model's original UVs. Do not multiply
+        // a new planar print by unrelated dark texels. Restore it on removal.
+        Object.assign(material, nextMap ? {
+          vertexColors: false, aoMap: null, normalMap: null, bumpMap: null, lightMap: null,
+        } : prepared.originalShading.get(material));
         material.color?.set(nextMap ? "#ffffff" : colour);
         material.needsUpdate = true;
       }
       if (nextMap) prepared.activeTextures.set(id, nextMap);
       else prepared.activeTextures.delete(id);
-      prepared.appliedConfig.set(id, config);
+      if (entry?.source && !nextMap) prepared.appliedConfig.delete(id);
+      else prepared.appliedConfig.set(id, config);
       if (previousMap && previousMap !== nextMap) previousMap.dispose();
       invalidate();
     });

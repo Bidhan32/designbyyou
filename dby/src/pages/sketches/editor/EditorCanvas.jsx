@@ -2007,6 +2007,7 @@ function EditorCanvas(
 
   useEffect(() => {
     const handleKeyDown = (event) => {
+      if (event.target?.closest?.('[role="dialog"][aria-modal="true"]')) return;
       if (isEditableElement(event.target)) {
         return;
       }

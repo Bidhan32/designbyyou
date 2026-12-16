@@ -1,4 +1,5 @@
 import { enrichGarmentTemplate } from "./GarmentTemplateRegistry.js";
+import { validPanelBox } from "../editor/garmentMask.js";
 
 /*
 =========================================================
@@ -694,6 +695,7 @@ function normaliseArtworkEntry(value) {
     source,
 
     scale: clampNumber(value.scale, 0.05, 12, 1),
+    ...(validPanelBox(value.panelBox) ? { panelBox: value.panelBox } : {}),
 
     rotation: clampNumber(value.rotation, -3600, 3600, 0),
 
@@ -753,7 +755,7 @@ function regionOutlinePath(d, strokeWidth = 3.5) {
   `.trim();
 }
 
-function renderRegionArtwork(templateId, regionId, regionPathData, artworkMap) {
+function renderRegionArtwork(templateId, regionId, regionPathData, artworkMap, rule) {
   const entry = normaliseArtworkEntry(
     artworkMap && typeof artworkMap === "object" && !Array.isArray(artworkMap)
       ? artworkMap[regionId]
@@ -768,7 +770,7 @@ function renderRegionArtwork(templateId, regionId, regionPathData, artworkMap) {
 
   const safeRegionId = createSafeSvgId(regionId);
 
-  const box = getArtworkBox(templateId, regionId);
+  const box = entry.panelBox || getArtworkBox(templateId, regionId);
 
   /*
   =====================================================
@@ -816,7 +818,8 @@ function renderRegionArtwork(templateId, regionId, regionPathData, artworkMap) {
       <path
         data-clothing-artwork-region="${safeRegionId}"
         d="${regionPathData}"
-        fill="url(#${patternId})"
+        fill="url(#${patternId}) transparent"
+        fill-rule="${rule}"
         stroke="none"
         opacity="${entry.opacity}"
       />
@@ -850,6 +853,7 @@ function renderRegionArtwork(templateId, regionId, regionPathData, artworkMap) {
         clipPathUnits="userSpaceOnUse"
       >
         <path
+          clip-rule="${rule}"
           d="${regionPathData}"
         />
       </clipPath>
@@ -896,9 +900,12 @@ function editableRegionPath(
     ? Number(safeOptions.strokeWidth)
     : 3.5;
 
-  const baseRegion = regionPath(regionId, fill, d, safeOptions);
+  const baseRegion = regionPath(regionId, fill, d, { ...safeOptions,
+    extraAttributes: `${safeOptions.extraAttributes || ""} data-mask-panel="true"`,
+  });
 
-  const artwork = renderRegionArtwork(templateId, regionId, d, artworkMap);
+  const rule = safeOptions.extraAttributes?.includes('fill-rule="evenodd"') ? "evenodd" : "nonzero";
+  const artwork = renderRegionArtwork(templateId, regionId, d, artworkMap, rule);
 
   if (!artwork) {
     return baseRegion;

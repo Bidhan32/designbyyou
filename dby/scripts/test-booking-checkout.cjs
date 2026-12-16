@@ -13,18 +13,32 @@ const { act } = React;
 const { createRoot } = require('react-dom/client');
 const { MemoryRouter } = require('react-router-dom');
 const id = '00000000-0000-4000-8000-000000000001';
+const now = new Date();
+const slot = new Date(now.getFullYear(),now.getMonth()+1,12,10,0);
+const deadline = new Date(+slot + 30*60000).toISOString();
+let scheduled = null;
+let rejectSlot = false;
 let cancellations = 0, finishCancel;
 let root, finishPayment, confirms = 0, verifies = 0, failVerify = true, status = 'requires_payment_method';
 const user = { id: 'creator', full_name: 'Creator', email: 'creator@example.test' };
 globalThis.__checkout = {
   user,
   api: {
-    get: async url => ({ data: url.endsWith('/payment') ? {
-      booking: { id, designer_id: 'designer', agreed_price: 100, brief_text: 'Test brief', status: 'pending' },
+    get: async url => ({ data: url.endsWith('/appointments') ? { slots: [
+      {start:slot.toISOString(),available:true},
+      {start:new Date(+slot+1800000).toISOString(),available:true}
+    ] } : url.endsWith('/payment') ? {
+      booking: { id, deadline, scheduled_at:scheduled, designer_id: 'designer', agreed_price: 100, brief_text: 'Test brief', status: 'pending' },
       designerName: 'Designer', clientSecret: 'pi_test_secret', paymentIntentStatus: status,
       payment: { baseAmount: 100, connectionFee: 5, totalCharged: 105, currency: 'usd' },
     } : { data: url.endsWith('/designers') ? [{ id: 'designer', full_name: 'Linen Studio' }] : [] } }),
-    post: async url => {
+    post: async (url, body) => {
+      if (url === '/p2p-bookings/'+id+'/appointment') {
+        assert.equal(body.draft_only, true);
+        if (rejectSlot) throw {response:{data:{message:'Slot just taken'}}};
+        scheduled = body.scheduled_at;
+        return {data:{status:'success'}};
+      }
       if (url === `/p2p-bookings/${id}/cancel-checkout`) {
         cancellations++;
         return new Promise(resolve => { finishCancel = resolve; });
@@ -76,8 +90,42 @@ globalThis.__checkout = {
   assert.equal(document.querySelector('aside input'), null);
   const button = label => [...document.querySelectorAll('button')].find(b => b.textContent.trim() === label);
   const click = label => act(async () => button(label).click());
+  await act(async()=>document.querySelector('input[aria-label="Project Only"]').click());
+  await mount(`/creator/bookings/new?designer_id=designer&design_id=${id}&design_title=Linen%20shirt`);
+  assert.ok(document.querySelector('input[aria-label="Project Only"]').checked);
   await mount();
+  const choice = label => document.querySelector('input[aria-label="'+label+'"]');
+  const pick = label => act(async()=>choice(label).click());
+  assert.ok(choice('Project Only').checked);
+  await pick('Designer Appointment');
+  assert.ok(button('Pay Later').disabled);
+  await submit();
+  assert.equal(confirms,0);
+  await act(async()=>document.querySelector('button[aria-label="Next month"]').click());
+  await click('12');
+  const times = () => document.querySelectorAll('fieldset button[aria-pressed]:not([aria-label])');
+  assert.equal(times().length,2);
+  assert.equal(times()[1].disabled,true, '30 minutes must fit by the exact deadline');
+  rejectSlot=true;
+  await act(async()=>times()[0].click());
+  assert.match(document.body.textContent,/Slot just taken/);
+  assert.equal(scheduled,null);
+  assert.ok(button('Pay Later').disabled);
+  rejectSlot=false;
+  await act(async()=>times()[0].click());
+  assert.equal(scheduled,slot.toISOString());
   await click('Pay Later');
+  assert.ok(choice('Designer Appointment').checked);
+  assert.equal(times()[0].getAttribute('aria-pressed'),'true');
+  await mount();
+  assert.ok(choice('Designer Appointment').checked);
+  assert.equal(times()[0].getAttribute('aria-pressed'),'true');
+  await pick('Project Only');
+  assert.equal(scheduled,null);
+  await click('Pay Later');
+  assert.ok(choice('Project Only').checked);
+  assert.ok(choice('Designer Appointment'));
+  console.log('PASS: draft appointment change, exact deadline, conflict, Pay Later, refresh and Project Only without payment.');
   assert.equal(document.querySelector('[role="dialog"]'), null);
   await click('Continue Payment');
   await click('Cancel Booking');
@@ -99,6 +147,9 @@ globalThis.__checkout = {
   assert.equal(confirms, 0);
   await mount();
   assert.match(document.querySelector('[role="dialog"]').textContent, /Total to pay[\s\S]*\$105\.00/);
+  const prices = document.querySelector('[role="dialog"] dl');
+  assert.deepEqual([...prices.querySelectorAll("dt")].map(n=>n.textContent), ["Agreed price","Booking fee"]);
+  assert.equal(prices.querySelectorAll("dd")[1].textContent, "$5.00");
   await submit();
   assert.equal(confirms, 1);
   assert.equal(document.querySelector('[aria-label="Close checkout"]').disabled, true);

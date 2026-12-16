@@ -30,7 +30,7 @@ export default function ReferencePrompt({ file, onClear }) {
   return <main className="mx-auto max-w-3xl space-y-4 p-6 text-ink">
     <h1 className="text-3xl">Text to Image</h1>
     <form className="space-y-3" onSubmit={submit}>
-      <img src={src || undefined} alt="Reference for your prompt" className="max-h-64 rounded-md" />
+      <img src={src || undefined} alt="Reference for your prompt" className="h-28 max-w-full rounded-md object-contain" />
       <button type="button" disabled={busy} onClick={onClear} className="underline">Remove reference and use text only</button>
       <label className="block">Describe your changes<textarea className="block w-full rounded-md border border-line bg-surface p-3" required maxLength={1000} value={prompt} onChange={e => setPrompt(e.target.value)} /></label>
       <CreatorCreditBalance refreshKey={output} costLabel="10 credits per new image" />

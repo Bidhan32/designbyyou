@@ -122,6 +122,7 @@ export default function CreatorPatternExtractor() {
   const currentJobRef = useRef(null);
 
   const [file, setFile] = useState(null);
+  const [expandedCrop, setExpandedCrop] = useState(false);
   const [preview, setPreview] = useState("");
   const [draggingFile, setDraggingFile] = useState(false);
   const [crop, setCrop] = useState(null);
@@ -268,12 +269,12 @@ export default function CreatorPatternExtractor() {
   }, [job?.id, job?.status, image, cleared, loadingImage, loadResult]);
 
 
-  const acceptFile = useGenerationSelection(acceptPrepared,setError,true);
+  const [acceptFile, preparingImage, isPreparingImage] = useGenerationSelection(acceptPrepared,setError,true);
   function acceptPrepared(candidate) {
     if (!candidate || busy || restoring || (job && job.status !== "pending")) return;
     if (!TYPES.has(candidate.type)) {setError("Choose JPG, PNG or WebP."); return;}
-    if (!candidate.size || candidate.size > MAX_BYTES) {setError("Image must be at most 20 MB."); return;}
-    setFile(candidate); setCrop(null); setDraftCrop(null); setError(""); setNotice("");
+    if (!candidate.size || candidate.size > MAX_BYTES) {setError("Choose a valid image."); return;}
+    setExpandedCrop(false); setFile(candidate); setCrop(null); setDraftCrop(null); setError(""); setNotice("");
   }
 
   function pointerDown(event) {
@@ -297,7 +298,7 @@ export default function CreatorPatternExtractor() {
   }
 
   async function generate() {
-    if (workRef.current || restoring || !file || (job && job.status !== "pending")) return;
+    if (isPreparingImage() || workRef.current || restoring || !file || (job && job.status !== "pending")) return;
     if (!crop || !cropPreview || cropError) {
       setError(cropError || "Select and preview a printed fabric patch before generating. Full garment photos are not accepted.");
       return;
@@ -456,7 +457,7 @@ export default function CreatorPatternExtractor() {
               <div className="flex justify-center p-2">
                 <div ref={imageSurfaceRef} className={`relative inline-block max-w-full overflow-hidden ${!job || job.status === "pending" ? "cursor-crosshair touch-none" : ""}`}
                   onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={() => {dragStartRef.current = null; setDraftCrop(null);}}>
-                  <img src={preview} alt="Uploaded fabric or garment" draggable={false} className="block max-h-[360px] max-w-full select-none object-contain"/>
+                  <img src={preview} alt="Uploaded fabric or garment" draggable={false} className={`block max-w-full select-none object-contain ${expandedCrop ? "max-h-[60vh]" : "max-h-40"}`}/>
                   {selection && <div className="pointer-events-none absolute border-2 border-white"
                     style={{left: `${selection.x * 100}%`, top: `${selection.y * 100}%`, width: `${selection.width * 100}%`, height: `${selection.height * 100}%`, backgroundColor: "rgba(0,0,0,0.12)", boxShadow: "0 0 0 1px rgba(0,0,0,0.6), 0 0 0 9999px rgba(0,0,0,0.38)"}}/>}
                 </div>
@@ -465,10 +466,14 @@ export default function CreatorPatternExtractor() {
               <div className="flex min-h-[230px] flex-col items-center justify-center gap-2 px-5 text-center">
                 <UploadCloud size={32} className="text-action"/>
                 <p className="text-sm font-semibold">Drop your fabric image here</p>
-                <p className="text-xs text-muted">Image · Maximum 20 MB</p>
+                <p className="text-xs text-muted">Large images are optimized automatically</p>
               </div>
             )}
           </div>
+          {preview && <button type="button" aria-pressed={expandedCrop} onClick={() => setExpandedCrop(value => !value)}
+            className="mt-2 text-xs font-semibold text-action underline">
+            {expandedCrop ? "Shrink preview" : "Enlarge for precise cropping"}
+          </button>}
           <button type="button" onClick={() => inputRef.current?.click()} disabled={busy || restoring || Boolean(job && job.status !== "pending")}
             className="mt-3 flex min-h-9 w-full items-center justify-center gap-2 rounded-md border border-line text-xs font-semibold hover:border-line disabled:opacity-40">
             <UploadCloud size={15}/> {file ? "Change Image" : "Choose Image"}
@@ -484,7 +489,7 @@ export default function CreatorPatternExtractor() {
             </p>}
             {file && crop && <div className="mt-3 rounded-md border border-line bg-subtle p-3">
               <p className="text-xs font-semibold">Selected fabric patch — this is the only image sent to AI</p>
-              {cropPreview ? <img src={cropPreview} alt="Preview of the exact fabric crop sent to AI" className="mx-auto mt-3 max-h-48 w-full rounded-md object-contain" />
+              {cropPreview ? <img src={cropPreview} alt="Preview of the exact fabric crop sent to AI" className="mx-auto mt-3 max-h-28 w-full rounded-md object-contain" />
                 : <p className={`mt-2 text-xs ${cropError ? "text-action" : "text-muted"}`}>{cropError || "Preparing crop preview..."}</p>}
               <p className="mt-2 text-[11px] leading-5 text-muted">
                 Check this crop carefully: if it contains a dress outline, seams or accessories, select a different patch. Small original details cannot be recovered by upscaling.
@@ -514,7 +519,7 @@ export default function CreatorPatternExtractor() {
             <p className="mt-2 text-xs text-muted">fal.ai processes the selected fabric crop. You can start up to four extractions per hour.</p>
           </div>
 
-          <button type="button" disabled={!canGenerate} onClick={() => void generate()}
+          <button type="button" disabled={preparingImage || !canGenerate} onClick={() => void generate()}
             className="mt-5 flex min-h-9 w-full items-center justify-center gap-2 rounded-md bg-subtle px-4 text-sm font-bold text-ink transition hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-40">
             {busy ? <Loader2 size={18} className="animate-spin"/> : <Sparkles size={18}/>}
               {busy ? "Submitting..." : job?.status === "pending" ? "Start Saved Extraction" : "AI Reconstruct Flat Pattern"}

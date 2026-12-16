@@ -1,5 +1,4 @@
 "use strict";
-const { pendingEarningsSql } = require("../services/bookingEarnings");
 
 const crypto = require("crypto");
 const db = require("../config/db");
@@ -571,7 +570,6 @@ exports.getDashboard = async (req, res) => {
       `
             SELECT
               w.available_balance,
-              ${pendingEarningsSql("w.user_id")} AS pending_escrow_balance,
 
               (
                 SELECT COUNT(*)

@@ -72,7 +72,7 @@ async function click(text) { const node = [...host.querySelectorAll("button")].f
   await input("booking-designer", "designer-1"); await input("booking-brief", "Please make a prototype from my private design."); await input("booking-price", "100");
   await input("booking-deadline", new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10));
   await submit(); assert.equal(saves, 0); assert.match(host.textContent,/Choose an appointment/);
-  await act(async ()=>host.querySelector("fieldset input[type=checkbox]").click());
+  await act(async ()=>host.querySelector("fieldset input[aria-label='Project Only']").click());
   await submit(); assert.equal(saves, 1); assert.equal(posts.length, 1);
   await submit(); assert.equal(saves, 1); assert.deepEqual(posts[0], posts[1]); assert.equal(posts[0].body.editor_project_version, 7);
   console.log("PASS Validation, current design save with preview, and identical booking retry");
@@ -95,7 +95,7 @@ async function click(text) { const node = [...host.querySelectorAll("button")].f
   await input("booking-brief", "Please create a second prototype for this project.");
   await input("booking-price", "100");
   await input("booking-deadline", new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10));
-  await act(async () => host.querySelector("fieldset input[type=checkbox]").click());
+  await act(async () => host.querySelector("fieldset input[aria-label='Project Only']").click());
   await submit();
   assert.match(host.textContent, /Pay Later/);
   window.confirm = () => true;

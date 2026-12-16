@@ -13,7 +13,7 @@ export default function BookingReferenceInput({ file, onChange, disabled }) {
 
   return <fieldset disabled={disabled} className="mt-4 space-y-2 text-sm">
     <legend className="font-semibold">Reference image (optional)</legend>
-    <p className="text-muted">Share a photo with your designer. JPG, PNG or WebP, up to 20 MB.</p>
+    <p className="text-muted">Share a photo with your designer. JPG, PNG or WebP.</p>
     <label className={`inline-flex min-h-11 items-center gap-2 rounded-md bg-action px-5 py-2.5 font-semibold text-white transition focus-within:ring-4 focus-within:ring-action ${disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer hover:opacity-90"}`}>
       <Upload size={17} aria-hidden="true" />
       {file ? "Change image" : "Upload reference image"}
@@ -22,8 +22,8 @@ export default function BookingReferenceInput({ file, onChange, disabled }) {
           const selected = event.target.files[0];
           event.target.value = "";
           if (!selected) return;
-          if (selected.size > 20 * 1024 * 1024 || !["image/jpeg", "image/png", "image/webp"].includes(selected.type)) {
-            setError("Choose a JPG, PNG or WebP image up to 20 MB.");
+          if (!selected.size || !["image/jpeg", "image/png", "image/webp"].includes(selected.type)) {
+            setError("Choose a JPG, PNG or WebP image.");
             return;
           }
           setError("");

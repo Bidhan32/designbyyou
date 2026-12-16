@@ -19,7 +19,7 @@ export default function DesignerAccess({id}) {
       {t.unlock_pending ? <p>Finish or cancel your outstanding unlock booking before paying another access fee.</p>
         : t.access_cents > 0 && <p>Pay {dollars(t.access_cents)} once with this booking, or spend {dollars(t.remaining_cents)} more on completed bookings to unlock for free. Completing this booking permanently opens this level and all lower levels. A full refund includes the unlock fee.</p>}
       <p>{t.bronze_pending ? `Spend ${dollars(t.remaining_cents)} more on completed bookings to activate your Bronze discount.`
-        : t.tier === "enterprise" ? "Enterprise pricing applies at checkout." : `${t.discount_percent}% off the designer’s price.`}
+        : t.tier === "enterprise" ? "Enterprise pricing applies at checkout." : t.discount_percent > 0 ? `${t.discount_percent}% off the agreed price.` : null}
         {t.fee_cents > 0 && ` Booking fee ${dollars(t.fee_cents)}.`}</p>
     </>}
   </aside>;

@@ -17,13 +17,13 @@ test("Diamond unlock is separate from the flat booking fee and the Pro discount"
   }
 });
 
-test("payouts use the original price without unlocks or discounts and preserve historical estimates", () => {
+test("payouts use the original price without unlocks or discounts and keep projections private", () => {
   for (const [level, amount] of [["Bronze",100],["Silver",150],["Gold",200],["Platinum",250],["Diamond",300]]) {
     const terms = lockEarnings({designer_level:level, discount_cents:10000, access_cents:30000, fee_cents:500},100000);
     assert.equal(payoutFor({membership_terms:terms,agreed_price:"1000.00"},51).cents,amount * 100);
   }
   const row = { agreed_price:"1000.00", designer_completed:4, status:"progress", secret:"hidden" };
-  assert.deepEqual(designerBooking(row),{status:"progress",earnings:{amount:"150.00",locked:false,final:false}});
+  assert.deepEqual(designerBooking(row),{status:"progress"});
   assert.deepEqual(designerBooking({...row,status:"cancelled"}),{status:"cancelled"});
 });
 
@@ -83,9 +83,11 @@ test("checkout, escrow, designer views and settlement agree across a tier upgrad
   const pipeline=async user=>(await call(controller.getUnifiedPeerPipeline,user)).data[0];
   const open=await pipeline(designer);
   checkPrivate(open);
-  assert.deepEqual(open.earnings,{amount:"200.00",locked:true,final:false});
+  assert.equal(Object.hasOwn(open, "earnings"), false);
   assert.equal((await pipeline(creator)).agreed_price,"1000.00");
-  assert.equal((await call(wallet.getWalletBalance,designer)).data.pending_escrow_balance,"200.00");
+  const activeBalance = (await call(wallet.getWalletBalance,designer)).data;
+  assert.equal(Object.hasOwn(activeBalance, "pending_escrow_balance"), false);
+  assert.equal(activeBalance.total_wallet_balance, "0.00");
   await db.query("UPDATE bookings SET status='review_final' WHERE id=$1",[id]);
   assert.equal((await call(controller.releaseP2PPayout,creator,{id})).payout.netAmount,200);
   assert.equal((await call(controller.releaseP2PPayout,creator,{id})).idempotent,true);
@@ -93,7 +95,7 @@ test("checkout, escrow, designer views and settlement agree across a tier upgrad
   checkPrivate(completed);
   assert.deepEqual(completed.earnings,{amount:"200.00",final:true});
   const balance=(await call(wallet.getWalletBalance,designer)).data;
-  assert.equal(balance.pending_escrow_balance,"0.00");
+  assert.equal(balance.total_wallet_balance,"200.00");
   assert.equal(balance.available_balance,"200.00");
   const ledger=(await call(wallet.getEarningsLedger,designer)).data;
   assert.equal(ledger.length,1);
