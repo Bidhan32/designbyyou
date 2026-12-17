@@ -1224,13 +1224,17 @@ function EditorCanvas(
       return undefined;
     }
 
-    autoFitSignatureRef.current = signature;
-
     if (resizeFitTimerRef.current) {
       window.clearTimeout(resizeFitTimerRef.current);
     }
 
     resizeFitTimerRef.current = window.setTimeout(() => {
+      // On return from 3D, ResizeObserver may still report the hidden canvas size.
+      // Wait for its next measurement instead of overwriting the previous zoom.
+      const bounds = containerRef.current?.getBoundingClientRect();
+      if (!bounds || Math.round(bounds.width) !== containerSize.width ||
+          Math.round(bounds.height) !== containerSize.height) return;
+      autoFitSignatureRef.current = signature;
       const padding = Number.isFinite(Number(fitPadding))
         ? Math.max(
             0,
@@ -2417,7 +2421,14 @@ function EditorCanvas(
         onTap={handleStageClick}
         onWheel={handleWheel}
         onDblClick={handleDoubleClick}
-        onDblTap={handleDoubleClick}
+        onDblTap={(event) => {
+          const empty = event.target === event.target.getStage();
+          if (activeTool === EDITOR_TOOLS.PAN || (activeTool === EDITOR_TOOLS.SELECT && empty)) {
+            fitCurrentView();
+          } else {
+            handleDoubleClick(event);
+          }
+        }}
         onContextMenu={handleContextMenu}
       >
         {/* Document background */}

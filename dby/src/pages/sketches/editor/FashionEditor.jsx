@@ -20,7 +20,7 @@ import React, {
   useState,
 } from "react";
 
-import { MousePointer2, PenTool as PenIcon, Pencil, Eraser, Hand, Paintbrush, Minus, Shapes, Shirt, PaintBucket, Type, Image as ImageIcon, Grid2X2, Scan, Undo2, Redo2, ArrowLeftRight, SlidersHorizontal, X } from "lucide-react";
+import { MousePointer2, PenTool as PenIcon, Pencil, Eraser, Hand, Paintbrush, Minus, Shapes, Shirt, PaintBucket, Type, Image as ImageIcon, Grid2X2, Maximize2, Minimize2, Scan, Undo2, Redo2, ArrowLeftRight, SlidersHorizontal, X } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 
 import API from "/src/api/axios";
@@ -543,6 +543,8 @@ const TOOL_DEFINITIONS = Object.freeze([
     enabled: true,
   },
 ]);
+
+const EDITOR_AI_TOOLS = [["virtual-try-on", "Virtual Try-On"], ["sketch-to-image", "Sketch to Image"], ["image-to-3d", "Image to 3D"]];
 
 const MOBILE_PRIMARY_TOOLS = [
   { id: EDITOR_TOOLS.SELECT, label: "Select" },
@@ -1299,6 +1301,7 @@ function HeaderButton({
   active = false,
   title = "",
   className = "",
+  display = "inline-flex",
 }) {
   return (
     <button
@@ -1308,7 +1311,9 @@ function HeaderButton({
       title={title}
       aria-label={typeof children !== "string" && title ? title : undefined}
       className={[
-        "inline-flex h-9 shrink-0 items-center justify-center rounded-md border px-3 text-xs font-semibold transition",
+        display,
+        "h-9 shrink-0 items-center justify-center rounded-md border text-xs font-semibold transition",
+        "px-2",
         active
           ? "border-line bg-action text-on-action"
           : "border-line bg-subtle text-ink hover:border-line hover:bg-subtle",
@@ -1534,7 +1539,7 @@ function DocumentNameField({ documentData, setDocumentName }) {
           event.currentTarget.blur();
         }
       }}
-      className="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2 py-1 text-xs font-semibold text-ink outline-none transition hover:border-line focus:border-line focus:bg-surface sm:text-sm"
+      className="h-7 w-full min-w-0 truncate rounded-md border border-transparent bg-transparent px-1 text-base font-semibold text-ink outline-none hover:border-line focus:border-line focus:bg-surface md:text-sm"
       aria-label="Document name"
     />
   );
@@ -2237,6 +2242,10 @@ function FashionEditor() {
 
   const [panelDrawerOpen, setPanelDrawerOpen] = useState(false);
 
+  const [focusMode, setFocusMode] = useState(false);
+  const shortScreen = useMediaQuery("(min-width: 480px) and (max-height: 480px)");
+  const [showOptions, setShowOptions] = useState(false);
+  const cameraMemory = useRef(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [pointerInformation, setPointerInformation] = useState(null);
@@ -2954,7 +2963,7 @@ function FashionEditor() {
   }, [isDesktopPanel]);
 
   useEffect(() => {
-    if (!panelDrawerOpen && !mobileMenuOpen) {
+    if (!panelDrawerOpen && !mobileMenuOpen && !focusMode) {
       return undefined;
     }
 
@@ -2963,6 +2972,10 @@ function FashionEditor() {
         return;
       }
 
+      if (!panelDrawerOpen && !mobileMenuOpen) {
+        if (!document.querySelector('[role="dialog"], dialog[open]') && !event.target.closest?.("input, textarea, select")) setFocusMode(false);
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
 
@@ -2976,7 +2989,7 @@ function FashionEditor() {
     return () => {
       window.removeEventListener("keydown", handleEscape, true);
     };
-  }, [panelDrawerOpen, mobileMenuOpen]);
+  }, [panelDrawerOpen, mobileMenuOpen, focusMode]);
 
   /*=====================================================
     Toast
@@ -3057,7 +3070,7 @@ function FashionEditor() {
       return;
     }
 
-    fitDocumentToViewport(stage.width(), stage.height(), 48);
+    fitDocumentToViewport(stage.width(), stage.height(), Math.min(stage.width(), stage.height()) < 480 ? 18 : 48);
   }, [fitDocumentToViewport]);
 
   const handleNewDocument = useCallback(() => {
@@ -7445,7 +7458,12 @@ function FashionEditor() {
         if (candidates.length === 1) {
           garment = candidates[0];
           useFashionEditorStore.getState().selectObjects([garment.id]);
-        } else if (candidates.length > 1) showToast("Select a garment first to draw a fabric mask.");
+        } else if (candidates.length > 1) return showToast("Select one garment first, then tap Pattern Mask.");
+        else if (!Object.keys(objects).length) {
+          setGarmentLibraryOpen(true);
+          showToast("Place a garment on the canvas, then tap Pattern Mask.");
+          return;
+        }
       }
       if (garment) {
         if (selectedImageLocked) return showToast("Unlock the garment to edit its fabric.");
@@ -11618,66 +11636,32 @@ function FashionEditor() {
 
       {/* Header */}
 
-      <header className="relative z-[70] flex h-14 shrink-0 items-center justify-between gap-2 border-b border-line bg-surface px-2 sm:px-4">
-        <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
-          <div className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-md bg-action text-xs sm:flex sm:items-center sm:justify-center font-semibold text-on-action">
-            FV
-          </div>
-
-          <div className="hidden shrink-0 lg:block">
-            <p className="text-xs font-bold tracking-wide text-ink">
-              FashionVision
-            </p>
-
-            <p className="text-[11px] uppercase tracking-normal text-muted">
-              2D Studio
-            </p>
-          </div>
-
-          {/* Creator Showcase — permanently visible beside FashionVision */}
-          <button
-            type="button"
-            onClick={handleOpenCreatorShowcase}
-            title="Open Creator Showcase"
-            className="inline-flex h-8 shrink-0 items-center justify-center rounded-md border border-line bg-subtle px-2.5 text-[10px] font-bold text-action transition hover:border-line hover:bg-subtle hover:text-ink sm:px-3"
-          >
-            <span className="hidden sm:inline">Creator Showcase</span>
-            <span className="sm:hidden">Showcase</span>
-          </button>
-
-          <button type="button" onClick={handleOpenProjects} disabled={projectLoading || projectSaving} className="hidden shrink-0 rounded-md border border-line px-2 py-1.5 text-xs text-ink disabled:opacity-50 sm:block">My projects</button>
-          <div className="hidden h-6 w-px bg-subtle lg:block" />
-
-          <div className="flex min-w-0 flex-1 flex-col items-stretch sm:flex-row sm:items-center sm:gap-2">
-            <DocumentNameField
-              documentData={documentData}
-              setDocumentName={setDocumentName}
-            />
-
-            <div className="flex min-w-0 items-center gap-1 px-2 text-[11px] text-muted">
-              <span role="status">{cloudSaveLabel}</span>
-              {saveConflict && online ? (
-                <button type="button" className="underline" onClick={handleDownloadProject}>Download copy</button>
-              ) : persistence.error && online && !projectSaving && !projectLoading && (
-                <button type="button" className="underline" onClick={() => handleSaveProject()}>Retry</button>
-              )}
-            </div>
+      {!focusMode && <header className="relative z-[70] flex h-14 shrink-0 items-center gap-1 border-b border-line bg-surface px-1 sm:gap-2 sm:px-3 [&_button]:min-h-11">
+        <button type="button" onClick={handleOpenCreatorShowcase} title="Open Creator Showcase" className="hidden shrink-0 rounded-md px-2 text-xs font-semibold hover:bg-subtle md:block">Showcase</button>
+        <button type="button" onClick={handleOpenProjects} disabled={projectLoading || projectSaving} className="hidden shrink-0 rounded-md px-2 text-xs hover:bg-subtle lg:block">My projects</button>
+        <div className="min-w-0 flex-1">
+          <DocumentNameField documentData={documentData} setDocumentName={setDocumentName} />
+          <div className="flex items-center gap-1 px-1 text-[11px] text-muted">
+            <span role="status" className="truncate" title={cloudSaveLabel}>{cloudSaveLabel}</span>
+            {saveConflict && online ? <button type="button" className="!min-h-0 shrink-0 underline" onClick={handleDownloadProject}>Get copy</button>
+              : persistence.error && online && !projectSaving && !projectLoading && <button type="button" className="!min-h-0 shrink-0 underline" onClick={() => handleSaveProject()}>Retry</button>}
           </div>
         </div>
-
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        <div className="flex shrink-0 items-center gap-1 md:gap-2">
+          {shortScreen && editorViewMode === "2d" && <HeaderButton title="Toggle tool options" active={showOptions} onClick={() => setShowOptions(value => !value)}>Options</HeaderButton>}
           <HeaderButton
             onClick={() => handleSaveProject()}
             disabled={projectLoading || projectSaving || !online}
             title="Save this design to My Projects"
-            className="hidden sm:inline-flex"
+            className="min-w-11"
           >
-            {projectSaving ? "Saving..." : "Save to My Projects"}
+            <span className="lg:hidden">{projectSaving ? "..." : "Save"}</span>
+            <span className="hidden lg:inline">{projectSaving ? "Saving..." : "Save to My Projects"}</span>
           </HeaderButton>
-          {signedInUser?.role === "creator" && <details className="relative">
-            <summary className="flex h-9 cursor-pointer list-none items-center rounded-md border border-line bg-subtle px-3 text-xs font-semibold text-ink">AI tools</summary>
+          {signedInUser?.role === "creator" && <details className="relative hidden sm:block">
+            <summary className="flex h-11 cursor-pointer list-none items-center rounded-md border border-line bg-subtle px-3 text-xs font-semibold text-ink">AI tools</summary>
             <div className="absolute right-0 top-full z-[90] mt-2 w-48 rounded-md border border-line bg-surface p-1 shadow-lg">
-              {[["virtual-try-on", "Virtual Try-On"], ["sketch-to-image", "Sketch to Image"], ["image-to-3d", "Image to 3D"]].map(([key, label]) =>
+              {EDITOR_AI_TOOLS.map(([key, label]) =>
                 <button key={key} type="button" disabled={projectLoading || projectSaving} onClick={() => handleOpenCreativeTool(key)} className="block min-h-10 w-full rounded-md px-3 text-left text-sm text-ink hover:bg-subtle disabled:opacity-40">{label}</button>)}
             </div>
           </details>}
@@ -11718,7 +11702,7 @@ function FashionEditor() {
             onClick={undo}
             disabled={!canUndo}
             title="Undo"
-            className="w-9 px-0"
+            className="w-11 px-0"
           >
             <Undo2 size={16} aria-hidden="true" />
           </HeaderButton>
@@ -11727,7 +11711,7 @@ function FashionEditor() {
             onClick={redo}
             disabled={!canRedo}
             title="Redo"
-            className="w-9 px-0"
+            className="w-11 px-0"
           >
             <Redo2 size={16} aria-hidden="true" />
           </HeaderButton>
@@ -11739,7 +11723,7 @@ function FashionEditor() {
               (isDesktopPanel ? ui.rightPanelOpen !== false : panelDrawerOpen)
             }
             title="Open the Layers panel"
-            className="hidden sm:inline-flex"
+            display="hidden md:inline-flex"
           >
             Layers
           </HeaderButton>
@@ -11758,7 +11742,7 @@ function FashionEditor() {
               isDesktopPanel ? ui.rightPanelOpen !== false : panelDrawerOpen
             }
             title="Layers and properties"
-            className="hidden sm:inline-flex"
+            display="hidden sm:inline-flex"
           >
             {isDesktopPanel && ui.rightPanelOpen !== false ? "Hide panel" : "Show panel"}
           </HeaderButton>
@@ -11769,6 +11753,7 @@ function FashionEditor() {
             }}
             active={mobileMenuOpen}
             title="File menu"
+            className="min-w-11 px-2"
           >
             File
           </HeaderButton>
@@ -11786,12 +11771,26 @@ function FashionEditor() {
             />
 
             <div
-              role="menu"
+              role="region"
               aria-label="Fashion Editor file menu"
-              className="fixed right-2 top-[calc(3.5rem+6px)] z-[90] max-h-[calc(100dvh-4.5rem)] w-[min(20rem,calc(100vw-1rem))] overflow-y-auto rounded-md border border-line bg-surface p-2"
+              className="fixed right-2 top-[calc(3.5rem+6px)] z-[90] max-h-[calc(100dvh-4.5rem)] w-[min(20rem,calc(100vw-1rem))] overflow-y-auto overscroll-contain rounded-md border border-line bg-surface p-2 shadow-lg [&_button]:min-h-11"
             >
+              <details className="mb-1 border-b border-line text-sm">
+                <summary className="cursor-pointer px-3 py-3 font-semibold">Quick guide</summary>
+                <ol className="mb-3 list-decimal space-y-2 pl-7 pr-2 text-xs leading-5 text-muted">
+                  <li>Choose Garment, pick a template, then tap the canvas to place it.</li>
+                  <li>Select the garment and open Pattern Mask. Choose a region, draw an outline or cover the whole garment.</li>
+                  <li>Choose a fabric, adjust its size and rotation, then tap Apply fabric.</li>
+                  <li>Use two fingers to zoom and pan. Choose Fit to bring the full design back into view.</li>
+                  <li>Use 3D for supported garments. Save to My Projects before sharing or booking.</li>
+                </ol>
+              </details>
+              <button type="button" onClick={handleOpenCreatorShowcase} className="w-full rounded-md px-3 text-left text-sm hover:bg-subtle md:hidden">Showcase</button>
+              {signedInUser?.role === "creator" && <div className="border-b border-line pb-1 sm:hidden">
+                {EDITOR_AI_TOOLS.map(([key, label]) => <button key={key} type="button" disabled={projectLoading || projectSaving} onClick={() => { setMobileMenuOpen(false); handleOpenCreativeTool(key); }} className="w-full rounded-md px-3 text-left text-sm hover:bg-subtle">{label}</button>)}
+              </div>}
               <button type="button" onClick={handleOpenProjects} disabled={projectLoading || projectSaving}
-                className="flex min-h-9 w-full items-center rounded-md px-3 text-left text-sm hover:bg-subtle sm:hidden">My projects</button>
+                className="flex min-h-9 w-full items-center rounded-md px-3 text-left text-sm hover:bg-subtle lg:hidden">My projects</button>
               <button
                 type="button"
                 disabled={projectLoading}
@@ -11890,11 +11889,11 @@ function FashionEditor() {
             </div>
           </>
         )}
-      </header>
+      </header>}
 
       {/* Tool options */}
 
-      <div className="flex h-12 shrink-0 items-center gap-3 overflow-x-auto overscroll-x-contain border-b border-line bg-surface px-3 sm:gap-4 sm:px-4">
+      {!focusMode && editorViewMode === "2d" && (!shortScreen || showOptions) && <div role="region" aria-label="Tool options" className="flex h-12 shrink-0 items-center gap-3 overflow-x-auto [&_button]:min-h-11 overscroll-x-contain border-b border-line bg-surface px-3 sm:gap-4 sm:px-4">
         <div className="shrink-0 text-[10px] font-bold uppercase tracking-[0.18em] text-muted">
           {activeToolDefinition?.label || activeTool}
         </div>
@@ -11937,7 +11936,7 @@ function FashionEditor() {
                 }}
                 active={symmetry.showGuide !== false}
                 title="Show or hide symmetry guide"
-                className="hidden sm:inline-flex"
+                display="hidden sm:inline-flex"
               >
                 Guide
               </HeaderButton>
@@ -12674,7 +12673,7 @@ function FashionEditor() {
             onClick={toggleGrid}
             active={ui.showGrid}
             title="Toggle grid"
-            className="hidden sm:inline-flex"
+            display="hidden sm:inline-flex"
           >
             Grid
           </HeaderButton>
@@ -12699,18 +12698,15 @@ function FashionEditor() {
             +
           </HeaderButton>
 
-          <HeaderButton onClick={fitCanvas} title="Fit document">
-            Fit
-          </HeaderButton>
         </div>
-      </div>
+      </div>}
 
       {/* Workspace */}
 
       <main className="flex min-h-0 flex-1 overflow-hidden">
         {/* Tablet/Desktop toolbar */}
 
-        {ui.leftPanelOpen !== false && (
+        {!focusMode && editorViewMode === "2d" && ui.leftPanelOpen !== false && (
           <aside aria-label="Drawing tools" className="hidden w-36 shrink-0 flex-col items-center gap-0.5 overflow-x-hidden overflow-y-auto border-r border-line bg-surface p-1.5 md:flex">
             {TOOL_DEFINITIONS.map((tool) => (
               <ToolButton
@@ -12775,11 +12771,14 @@ function FashionEditor() {
         {/* 2D / 3D workspace. Keep the 2D canvas mounted beneath 3D so
             cloud saves, artwork capture and existing tools remain intact. */}
         <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-subtle">
-          <div className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-line bg-surface px-3">
-            {editorViewMode === "2d" && !objectCount && !projectLoading ? (
+          <div className="flex h-12 shrink-0 items-center justify-between gap-1 border-b border-line bg-surface px-1 sm:px-3 [&_button]:min-h-11">
+            {focusMode ? <div className="flex gap-1">
+              <HeaderButton onClick={undo} disabled={!canUndo} title="Undo" className="w-11 px-0"><Undo2 size={16}/></HeaderButton>
+              <HeaderButton onClick={redo} disabled={!canRedo} title="Redo" className="w-11 px-0"><Redo2 size={16}/></HeaderButton>
+            </div> : editorViewMode === "2d" && !objectCount && !projectLoading ? (
               <button type="button" onClick={() => handleEditorToolSelection(EDITOR_TOOLS.CLOTHING)}
-                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line px-2 text-xs font-semibold hover:bg-subtle">
-                <Shirt size={16} aria-hidden="true" /> Add a garment
+                className="inline-flex min-w-0 items-center gap-1 rounded-md border border-line px-1 text-xs font-semibold hover:bg-subtle">
+                <Shirt size={16} aria-hidden="true" /><span className="min-[380px]:hidden">Garment</span><span className="hidden min-[380px]:inline">Add a garment</span>
               </button>
             ) : editorViewMode === "2d" ? (
               <button type="button" onClick={openToolProperties}
@@ -12788,7 +12787,7 @@ function FashionEditor() {
               </button>
             ) : <span className="text-xs text-muted">Garment studio</span>}
             <div
-              className="flex shrink-0 gap-1 rounded-md border border-line bg-surface p-0.5"
+              className="flex shrink-0 gap-1 rounded-md bg-surface [&_button]:min-w-11"
               role="group"
               aria-label="Fashion Editor viewing mode"
             >
@@ -12802,7 +12801,7 @@ function FashionEditor() {
                     : "text-muted hover:bg-subtle"
                 }`}
               >
-                2D canvas
+                2D<span className="hidden sm:inline"> canvas</span>
               </button>
               <button
                 type="button"
@@ -12814,8 +12813,12 @@ function FashionEditor() {
                     : "text-muted hover:bg-subtle"
                 }`}
               >
-                3D view
+                3D<span className="hidden sm:inline"> view</span>
               </button>
+              {editorViewMode === "2d" && <HeaderButton onClick={fitCanvas} title="Fit document">Fit</HeaderButton>}
+              <HeaderButton title={focusMode ? "Exit focus mode" : "Focus mode"} active={focusMode} onClick={() => setFocusMode(value => !value)}>
+                {focusMode ? <Minimize2 size={18}/> : <Maximize2 size={18}/>}
+              </HeaderButton>
             </div>
           </div>
 
@@ -12824,6 +12827,7 @@ function FashionEditor() {
               ref={stageRef}
               className="h-full w-full"
               minimumHeight={0}
+              autoFit={editorViewMode === "2d"}
               onPointerPositionChange={setPointerInformation}
               onToolShortcut={handleToolShortcut}
               onSaveRequested={handleSaveProject}
@@ -12844,6 +12848,7 @@ function FashionEditor() {
                   }
                 >
                   <Garment3DViewer
+                    cameraMemory={cameraMemory}
                     canTryOn={signedInUser?.role === "creator"}
                     onOpenCreativeTool={signedInUser?.role === "creator" ? handleOpenCreativeTool : null}
                     onUndo={undo} onRedo={redo} canUndo={canUndo} canRedo={canRedo}
@@ -12874,7 +12879,7 @@ function FashionEditor() {
 
         {/* Desktop right panel */}
 
-        {editorViewMode !== "3d" && isDesktopPanel && ui.rightPanelOpen !== false && (
+        {!focusMode && editorViewMode !== "3d" && isDesktopPanel && ui.rightPanelOpen !== false && (
           <aside className="flex w-[320px] shrink-0 flex-col border-l border-line bg-surface">
             {rightPanelContent}
           </aside>
@@ -12904,7 +12909,7 @@ function FashionEditor() {
 
       {/* Status bar */}
 
-      <footer className="hidden h-7 shrink-0 items-center justify-between gap-4 overflow-hidden border-t border-line bg-surface px-3 text-[10px] text-muted sm:flex">
+      {!focusMode && editorViewMode === "2d" && <footer className="hidden h-7 shrink-0 items-center justify-between gap-4 overflow-hidden border-t border-line bg-surface px-3 text-[10px] text-muted lg:flex">
         <div className="flex min-w-0 items-center gap-4">
           <span className="truncate">
             Tool:{" "}
@@ -12954,7 +12959,7 @@ function FashionEditor() {
             {cloudSaveLabel}
           </span>
         </div>
-      </footer>
+      </footer>}
 
       {/* Phase 5.1B: private booking; independent of Showcase sharing. */}
       <FashionEditorBookingModal

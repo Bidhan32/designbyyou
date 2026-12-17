@@ -440,16 +440,21 @@ function Model({ fittedSize, onSnapshot, exportModel = false, modelUrl, template
   </group>;
 }
 
-function CameraControls({ view, revision, placementMode = false, transformMode = false, onCameraChange = null }) {
+function CameraControls({ view, revision, cameraMemory, garmentKey, placementMode = false, transformMode = false, onCameraChange = null }) {
   const controls = useRef(null);
   const { camera, invalidate } = useThree();
   useEffect(() => {
-    camera.position.set(...(CAMERAS[view] || CAMERAS.perspective));
+    const previous = cameraMemory?.current;
+    const restore = revision === 0 && previous?.key === garmentKey;
+    camera.position.set(...(restore ? previous.position : CAMERAS[view] || CAMERAS.perspective));
     camera.lookAt(0, 0, 0);
     controls.current?.target.set(0, 0, 0);
     controls.current?.update();
     invalidate();
-  }, [camera, invalidate, view, revision]);
+    return () => {
+      if (cameraMemory) cameraMemory.current = { key: garmentKey, view, position: camera.position.toArray() };
+    };
+  }, [camera, invalidate, view, revision, cameraMemory, garmentKey]);
   return <OrbitControls ref={controls} makeDefault enableDamping dampingFactor={0.08}
     onChange={onCameraChange}
     enabled={!placementMode && !transformMode} enablePan={false} minDistance={2.3} maxDistance={13}
@@ -505,7 +510,7 @@ export default function Garment3DViewer({
   onArtworkChange = null, onArtworkUpload = null, onMultiRegionArtworkApply = null,
   onArtworkTransfer = null, onManageArtwork = null, garmentObjectId = "",
   canTryOn = false, disabled = false, onUndo, onRedo, canUndo = false, canRedo = false,
-  modelUrl = null, className = "", onError = null, onExit = null, onOpenCreativeTool = null,
+  cameraMemory = null, modelUrl = null, className = "", onError = null, onExit = null, onOpenCreativeTool = null,
 }) {
   const confirmAction = useConfirmation();
   const modelConfig = getGarment3DConfig(templateId);
@@ -526,6 +531,7 @@ export default function Garment3DViewer({
   }, []);
   useEffect(() => { setModelAudit(null); }, [templateId, resolvedModelUrl]);
 
+  const garmentKey = JSON.stringify([garmentObjectId, templateId, modelUrl]);
   const [view, setView] = useState("perspective");
   const [toolDestination, setToolDestination] = useState("");
   const toolDestinationRef = useRef("");
@@ -596,9 +602,9 @@ export default function Garment3DViewer({
     setMultiSelect(false);
     regionClickGuardRef.current.cancel();
     setSelectedRegion(regions[0]?.id || "frontBody");
-    setView("perspective");
+    setView(cameraMemory?.current?.key === garmentKey ? cameraMemory.current.view : "perspective");
     setArtworkClipboard(null);
-  }, [templateId, regions, garmentObjectId]);
+  }, [templateId, regions, garmentObjectId, cameraMemory, garmentKey]);
   useEffect(() => { setSelectedLayerId(""); }, [selectedRegion]);
   useEffect(() => {
     // Switching artwork layers must never keep a previous layer's active drag.
@@ -1128,9 +1134,9 @@ export default function Garment3DViewer({
 
   return <section className={`garment-studio flex h-full min-h-0 w-full flex-col overflow-hidden bg-surface text-ink ${className}`} aria-label="DesignByYou 3D garment studio">
     {toolDestination && <div aria-hidden="true" className="pointer-events-none absolute left-0 top-0 h-px w-px overflow-hidden opacity-0"><div className="h-[960px] w-[768px]"><GarmentFrontSnapshot modelUrl={resolvedModelUrl} templateId={templateId} colours={resolvedColours} artwork={artwork} ready={handleToolSnapshot} failed={handleToolSnapshotFailed} background="#fafafa" exportModel={["image-to-3d", "virtual-try-on"].includes(toolDestination)} /></div></div>}
-    <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line bg-surface px-3 py-2 lg:hidden">
+    <div className="grid shrink-0 grid-cols-3 gap-1 border-b border-line bg-surface px-1 py-1 lg:hidden [&_button]:min-h-11 [&_button]:px-1">
       {onExit && <button type="button" className={BTN} onClick={onExit}>Back to 2D</button>}
-      {supported && <div className="flex gap-2">
+      {supported && <div className="contents">
         <button type="button" className={BTN} onClick={() => mobileScrollRef.current?.scrollTo({ top: 0 })}>View garment</button>
         <button type="button" className={BTN} onClick={() => controlsRef.current?.scrollIntoView({ block: "start" })}>Edit design</button>
       </div>}
@@ -1534,7 +1540,7 @@ export default function Garment3DViewer({
                   onTransformStart={startTransform} onTransformMove={moveTransform}
                   onTransformEnd={finishTransform} onTransformCancel={cancelTransform}/>
               </Suspense>
-              <CameraControls view={view} revision={revision} placementMode={placementMode && canPlaceArtwork}
+              <CameraControls cameraMemory={cameraMemory} garmentKey={garmentKey} view={view} revision={revision} placementMode={placementMode && canPlaceArtwork}
                 transformMode={transformMode && canPlaceArtwork} onCameraChange={handleCameraChange}/>
             </Canvas>
           </ViewerErrorBoundary>
