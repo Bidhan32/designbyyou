@@ -350,18 +350,18 @@ export default function FashionEditorBookingModal({
   const card = "rounded-md border border-line bg-subtle p-3";
 
   return (
-    <div className="fixed inset-0 z-[135] flex items-center justify-center bg-black/80 p-3 sm:p-4">
+    <div className="fixed inset-0 z-[135] flex items-center justify-center bg-black/80 sm:p-4">
       <button type="button" aria-label="Close designer booking" disabled={busy} onClick={requestClose} className="absolute inset-0 cursor-default disabled:cursor-wait" />
-      <section role="dialog" aria-modal="true" aria-labelledby="editor-booking-title" className="relative z-10 flex max-h-[94dvh] w-full max-w-2xl flex-col overflow-hidden rounded-md border border-line bg-surface text-ink">
+      <section role="dialog" aria-modal="true" aria-labelledby="editor-booking-title" className="relative z-10 flex max-h-dvh sm:max-h-[94dvh] w-full max-w-2xl flex-col overflow-hidden rounded-md border border-line bg-surface text-ink">
         <header className="flex shrink-0 items-start justify-between gap-4 border-b border-line p-4">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-action">Private commissioned design</p>
             <h2 id="editor-booking-title" className="mt-1 text-lg font-bold">Book a Designer</h2>
             <p className="mt-1 text-xs text-muted">A private copy of your design is attached to your booking. It will not be posted to Showcase.</p>
           </div>
-          <button type="button" onClick={requestClose} disabled={busy} aria-label="Close designer booking" className="rounded-md border border-line px-3 py-1.5 text-lg hover:bg-subtle disabled:opacity-40">×</button>
+          <button type="button" onClick={requestClose} disabled={busy} aria-label="Close designer booking" className="rounded-md border border-line min-h-11 min-w-11 px-3 py-1.5 text-lg hover:bg-subtle disabled:opacity-40">×</button>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 sm:p-4">
           {error && <div role="alert" className="mb-4 rounded-md border border-line bg-subtle p-3 text-xs text-action">{error}</div>}
           {phase === "details" && (
             <form id="editor-booking-form" onSubmit={createBooking} className="space-y-4">

@@ -181,7 +181,7 @@ export default function CreatorImageTo3D() {
         {file && <p className="studio-note">{file.name}</p>}
         <p className="studio-note">Use a clear, unobstructed view. The model estimates surfaces hidden in the photo.</p>
         <CreatorCreditBalance refreshKey={jobs[0]?.status} costLabel="30 credits per model · 4 submissions per 24 hours"/>
-        <button disabled={preparingImage || !ready || !file || busy || Boolean(running)} className="studio-submit"><Box size={17}/>{preparingImage?"Preparing image...":busy?"Submitting…":"Generate 3D model"}</button>
+        <button disabled={preparingImage || !ready || !file || busy || Boolean(running)} className="tool-action studio-submit"><Box size={17}/>{preparingImage?"Preparing image...":busy?"Submitting…":"Generate 3D model"}</button>
         {error && <p role="alert">{error} <button type="button" className="underline" onClick={()=>setReload(n=>n+1)}>Refresh model history</button></p>}
       </form>
       <section className="studio-panel model-display">

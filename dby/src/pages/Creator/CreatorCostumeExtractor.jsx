@@ -1,3 +1,4 @@
+import ExpandResult from "../../components/ExpandResult";
 import { useConfirmation } from "../../components/ConfirmationProvider";
 import { useGenerationSelection } from "../../components/generationImage";
 import { useToolHandoff } from "../../components/toolHandoff";
@@ -316,6 +317,7 @@ function ResultCard({
         className="relative flex aspect-[3/4] items-center justify-center overflow-hidden"
         style={CHECKER_STYLE}
       >
+        <ExpandResult src={image} alt="costume view" />
         {image ? (
           <img
             src={image}
@@ -1180,7 +1182,7 @@ export default function CreatorCostumeExtractor() {
           =============================================== */}
 
       <section className="border-b border-line bg-surface">
-        <div className="mx-auto max-w-7xl px-5 py-8 sm:px-8 lg:px-10">
+        <div className="mx-auto max-w-7xl px-3 py-3 sm:px-8 sm:py-8 lg:px-10">
           <Link
             to="/creator/tools"
             className="inline-flex items-center gap-2 text-xs text-muted hover:text-action"
@@ -1265,7 +1267,7 @@ export default function CreatorCostumeExtractor() {
                 />
               </div>
             ) : (
-              <div className="flex min-h-[210px] flex-col items-center justify-center gap-2 px-5 text-center">
+              <div className="flex min-h-28 sm:min-h-[210px] flex-col items-center justify-center gap-2 px-5 text-center">
                 <UploadCloud
                   size={29}
                   className="text-action"
@@ -1427,7 +1429,7 @@ export default function CreatorCostumeExtractor() {
             type="button"
             disabled={preparingImage || !mayStart}
             onClick={generate}
-            className="mt-5 flex min-h-9 w-full items-center justify-center gap-2 rounded-md bg-subtle px-4 text-sm font-bold text-ink transition hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-40"
+            className="tool-action mt-5 flex min-h-9 w-full items-center justify-center gap-2 rounded-md bg-subtle px-4 text-sm font-bold text-ink transition hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-40"
           >
             {busy ? (
               <Loader2 size={18} className="animate-spin" aria-hidden="true" />

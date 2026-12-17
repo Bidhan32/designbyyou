@@ -1,3 +1,4 @@
+import ExpandResult from "../../components/ExpandResult";
 import SavedToolResults from "./SavedToolResults";
 import { previewableImage } from "../../components/generationImage";
 import { useToolHandoff } from "../../components/toolHandoff";
@@ -70,10 +71,10 @@ function SketchTile({ file, index, disabled, remove }) {
     image.current.src = url;
     return () => URL.revokeObjectURL(url);
   }, [file]);
-  return <div className="relative rounded-md border border-line p-1">
+  return <div className="relative w-20 shrink-0 rounded-md border border-line p-1 sm:w-auto">
     <img ref={image} className="h-20 w-full object-contain" alt={file.name} />
     <button type="button" disabled={disabled} aria-label={"Remove sketch " + (index + 1)} onClick={remove}
-      className="absolute right-0 top-0 rounded-full bg-surface p-1"><X size={16} /></button>
+      className="absolute right-0 top-0 rounded-full bg-surface p-2"><X size={16} /></button>
     <p className="flex items-center justify-center gap-1 text-xs"><CheckCircle2 size={12} />{index + 1} Ready</p>
   </div>;
 }
@@ -279,18 +280,18 @@ export default function CreatorSketchToImage() {
   useToolHandoff(file => addFiles([file]), !busy && !historyLoading);
 
   return (
-    <main className="min-h-screen bg-canvas px-4 py-8 text-ink dark:bg-surface sm:px-8">
+    <main className="min-h-screen bg-canvas px-2 py-3 sm:py-8 text-ink dark:bg-surface sm:px-8">
       <div className="mx-auto max-w-6xl">
         <Link to="/creator/tools" className="inline-flex items-center gap-2 text-xs font-semibold text-muted hover:text-action">
           <ArrowLeft size={16} /> Back to tools
         </Link>
-        <header className="mt-7 flex items-start gap-4">
-          <div className="rounded-md bg-subtle p-3 text-action"><WandSparkles size={27} /></div>
+        <header className="mt-3 sm:mt-7 flex items-start gap-4">
+          <div className="hidden rounded-md bg-subtle p-3 text-action sm:block"><WandSparkles size={27} /></div>
           <div>
-            <p className="text-[10px] font-bold uppercase tracking-normal text-action">Creator tools</p>
-            <h1 className="mt-1 font-sans text-3xl tracking-tight sm:text-4xl">AI Sketch to Image</h1>
+            <p className="hidden text-[10px] font-bold uppercase tracking-normal text-action sm:block">Creator tools</p>
+            <h1 className="mt-1 font-sans text-2xl tracking-tight sm:text-4xl">AI Sketch to Image</h1>
             <CreatorCreditBalance refreshKey={[generating,job?.status].join()} costLabel="10 credits per finished picture" />
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">
+            <p className="mt-2 max-w-2xl text-sm leading-5 text-muted sm:leading-6">
               Choose up to five sketches. Each is rendered individually and placed in one picture in selection order.
             </p>
           </div>
@@ -320,18 +321,18 @@ export default function CreatorSketchToImage() {
               </div>}
         </section>
         )}</SavedToolResults>
-        <div className="mt-8 grid items-start gap-6 lg:grid-cols-2">
-          <form onSubmit={submit} className="rounded-md border border-line bg-surface p-4">
+        <div className="mt-3 grid items-start gap-3 sm:mt-8 sm:gap-6 lg:grid-cols-2">
+          <form onSubmit={submit} className="min-w-0 rounded-md border border-line bg-surface p-3 sm:p-4">
             <div className="flex items-center gap-2"><Sparkles size={18} className="text-action" /><h2 className="font-serif text-xl">Sketch rendering settings</h2></div>
-            <label htmlFor="sketch-upload" className="mt-6 block text-xs font-bold uppercase tracking-wider">Fashion sketches ({sketches.length}/5)</label>
-            <label htmlFor="sketch-upload" className="mt-3 flex min-h-24 cursor-pointer flex-col items-center justify-center rounded-md border-2 border-dashed border-line bg-subtle px-4 py-6 text-center transition hover:bg-subtle">
+            <label htmlFor="sketch-upload" className="mt-3 block text-xs sm:mt-6 font-bold uppercase tracking-wider">Fashion sketches ({sketches.length}/5)</label>
+            <label htmlFor="sketch-upload" className="mt-2 flex min-h-20 cursor-pointer flex-col items-center justify-center rounded-md border-2 border-dashed border-line bg-subtle px-2 py-2 text-center sm:px-4 sm:py-6 transition hover:bg-subtle">
               <UploadCloud size={28} className="text-action" />
               <span className="mt-2 text-sm font-semibold">{preparing ? "Preparing sketches..." : sketches.length === 5 ? "All five sketches selected" : sketch ? "Add sketches" : "Choose sketches"}</span>
               <span className="mt-1 text-xs text-muted">Large images are optimized automatically</span>
             </label>
             <input id="sketch-upload" ref={fileInputRef} type="file" accept="image/*,.heic,.heif,.tif,.tiff,.avif,.bmp" multiple disabled={busy || sketches.length === 5}
               onChange={event => { const files = Array.from(event.target.files); event.target.value = ""; addFiles(files); }} className="sr-only" />
-            {sketch && <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-5">
+            {sketch && <div className="mt-3 flex gap-2 overflow-x-auto pb-1 sm:grid sm:grid-cols-5">
               {sketches.map((file, index) => <SketchTile key={index} file={file} index={index} disabled={busy}
                 remove={() => { setSketches(previous => previous.filter((_, i) => i !== index)); requestKey.current = null; setError(""); }} />)}
             </div>}
@@ -343,11 +344,11 @@ export default function CreatorSketchToImage() {
                 </select>
               </div>
             </div>
-            <label htmlFor="sketch-instruction" className="mt-5 block text-xs font-bold uppercase tracking-wider">Additional instructions (optional)</label>
+            <label htmlFor="sketch-instruction" className="mt-3 block text-xs sm:mt-5 font-bold uppercase tracking-wider">Additional instructions (optional)</label>
             <textarea id="sketch-instruction" disabled={busy || Boolean(retry)} rows={4} maxLength={500} value={instruction}
               onChange={(event) => { setInstruction(event.target.value); requestKey.current = null; }}
               placeholder="Preserve the waist pleats, use a burgundy color, and keep the asymmetrical neckline."
-              className="mt-2 w-full resize-y rounded-md border border-line bg-canvas p-4 text-sm leading-6 outline-none focus:border-line dark:bg-surface" />
+              className="mt-2 w-full resize-y rounded-md border border-line bg-canvas p-2 text-base max-sm:h-20 sm:p-4 sm:text-sm leading-6 outline-none focus:border-line dark:bg-surface" />
             <p className="mt-1 text-right text-xs text-muted">{instruction.length} / 500</p>
             <p className="mt-3 text-xs leading-5 text-muted">Fabric and instructions apply to every sketch. AI rendering may change fine details.</p>
             {error && <div role="alert" className="mt-4 rounded-md border border-line bg-canvas p-3 text-sm text-action dark:bg-subtle">{error}</div>}
@@ -355,7 +356,7 @@ export default function CreatorSketchToImage() {
               Retry sketches {retry.missing.join(", ")}. Successful renders will be reused.
               {sketches.length !== retry.count && " Select all " + retry.count + " originals in the same order to verify the set."}
             </p>}
-            <button type="submit" disabled={busy || !sketch || Boolean(retry && sketches.length !== retry.count)} className="mt-6 flex min-h-9 w-full items-center justify-center gap-2 rounded-md bg-subtle px-5 text-sm font-bold text-ink hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50">
+            <button type="submit" disabled={busy || !sketch || Boolean(retry && sketches.length !== retry.count)} className="tool-action mt-3 sm:mt-6 flex min-h-9 w-full items-center justify-center gap-2 rounded-md bg-subtle px-5 text-sm font-bold text-ink hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50">
               {busy ? <Loader2 size={18} className="animate-spin" /> : <WandSparkles size={18} />}
               {preparing ? "Preparing sketches..." : generating ? "Uploading sketches..." : activeJobId ? "Rendering in progress" : retry ? "Retry failed sketches" : sketches.length > 1 ? "Render " + sketches.length + " designs in one picture" : "Render Realistic Garment"}
             </button>
@@ -381,7 +382,8 @@ export default function CreatorSketchToImage() {
               </details>}
               <div>
                 <p className="mb-2 text-xs font-bold uppercase tracking-wider text-muted">Realistic render</p>
-                <div className="flex min-h-56 items-center justify-center overflow-hidden rounded-md bg-subtle dark:bg-surface">
+                <div className="relative flex min-h-56 items-center justify-center overflow-hidden rounded-md bg-subtle dark:bg-surface">
+                  <ExpandResult src={output} alt="rendered designs" />
                   {output ? <img src={output} alt="Rendered garment designs" className="max-h-[70vh] w-full object-contain" />
                     : isActive(job) ? <div className="px-2 text-center text-muted"><Loader2 size={26} className="mx-auto animate-spin text-action" /><p className="mt-3 text-xs">{statusLabel(job.status)}...</p></div>
                     : job?.status === "failed" ? <p className="p-3 text-center text-xs text-action">{job.error_message || "Rendering failed."}</p>

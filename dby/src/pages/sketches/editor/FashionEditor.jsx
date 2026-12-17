@@ -548,6 +548,7 @@ const MOBILE_PRIMARY_TOOLS = [
   { id: EDITOR_TOOLS.SELECT, label: "Select" },
   { id: EDITOR_TOOLS.PENCIL, label: "Draw" },
   { id: EDITOR_TOOLS.CLOTHING, label: "Garment" },
+  { id: EDITOR_TOOLS.PATTERN_MASK, label: "Pattern Mask" },
 ];
 const MOBILE_EXTRA_TOOLS = TOOL_DEFINITIONS.filter(tool =>
   !MOBILE_PRIMARY_TOOLS.some(primary => primary.id === tool.id)
@@ -12883,18 +12884,18 @@ function FashionEditor() {
       {/* Mobile bottom toolbar */}
 
       {editorViewMode !== "3d" && <nav aria-label="Canvas tools" className="shrink-0 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden">
-        <div className="grid grid-cols-5 gap-1 p-1.5 text-xs font-semibold">
+        <div className="grid grid-cols-[1fr_1fr_1.25fr_1.15fr_1fr_1fr] gap-0.5 p-1 text-[11px] sm:text-xs font-semibold">
           {MOBILE_PRIMARY_TOOLS.map(tool => (
             <button key={tool.id} type="button" aria-pressed={activeTool === tool.id}
               onClick={() => handleEditorToolSelection(tool.id)}
-              className="h-9 rounded-md text-muted hover:bg-subtle aria-pressed:bg-action aria-pressed:text-on-action">
+              className="min-h-11 rounded-md text-muted hover:bg-subtle aria-pressed:bg-action aria-pressed:text-on-action">
               {tool.label}
             </button>
           ))}
-          <button type="button" onClick={openLayersPanel} className="h-9 rounded-md text-muted hover:bg-subtle">Layers</button>
+          <button type="button" onClick={openLayersPanel} className="min-h-11 rounded-md text-muted hover:bg-subtle">Layers</button>
           <select aria-label="More drawing tools" value={MOBILE_EXTRA_TOOLS.some(tool => tool.id === activeTool) ? activeTool : ""}
             onChange={event => handleEditorToolSelection(event.target.value)}
-            className="h-9 min-w-0 rounded-md border border-line bg-surface text-xs text-ink">
+            className="min-h-11 min-w-0 rounded-md border border-line bg-surface text-[11px] text-ink">
             <option value="" disabled>More</option>
             {MOBILE_EXTRA_TOOLS.map(tool => <option key={tool.id} value={tool.id} disabled={!tool.enabled}>{tool.label}</option>)}
           </select>

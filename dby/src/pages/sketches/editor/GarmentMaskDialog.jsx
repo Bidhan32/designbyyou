@@ -5,7 +5,7 @@ import { createClothingTemplateSvg, createClothingTemplatePreview } from "../tem
 import { loadImageAsset, IMAGE_FILE_ACCEPT } from "../tools/ImageTool";
 import { validOutline, validPanelBox } from "./garmentMask";
 
-const button = "min-h-10 rounded-md border border-line px-3 text-sm font-medium hover:bg-subtle disabled:opacity-40 aria-pressed:bg-ink aria-pressed:text-surface";
+const button = "min-h-11 rounded-md border border-line px-1 text-xs sm:px-3 sm:text-sm font-medium hover:bg-subtle disabled:opacity-40 aria-pressed:bg-ink aria-pressed:text-surface";
 const modes = [["custom", "Custom outline"], ["parts", "Select regions"], ["all", "Whole garment"]];
 
 function panelPaths(template, regions) {
@@ -143,22 +143,22 @@ export default function GarmentMaskDialog({ template, regions, colours, artwork,
     finally { setBusy(""); }
   }
 
-  return <div className="fixed inset-0 z-[200] grid place-items-center bg-black/60 p-2 sm:p-5">
+  return <div className="fixed inset-0 z-[200] grid place-items-center bg-black/60 md:p-3">
     <section ref={dialog} role="dialog" aria-modal="true" aria-label="Garment pattern mask" tabIndex={-1}
-      className="max-h-[96dvh] w-full max-w-6xl overflow-auto rounded-xl bg-surface text-ink shadow-2xl">
-      <header className="flex items-center justify-between border-b border-line px-5 py-3">
+      className="flex h-dvh max-h-dvh w-full max-w-6xl flex-col overflow-hidden md:h-auto md:max-h-[95dvh] md:rounded-xl bg-surface text-ink shadow-2xl">
+      <header className="flex shrink-0 items-center justify-between border-b border-line px-3 py-1 md:px-5 md:py-3">
         <h2 className="text-lg font-semibold">Pattern Mask</h2>
         <button type="button" aria-label="Close pattern mask" disabled={!!busy} onClick={onClose} className="p-2"><X size={19}/></button>
       </header>
-      <div className="grid md:grid-cols-[minmax(0,1fr)_19rem]">
-        <div className="flex flex-col justify-center gap-3 bg-subtle p-3 md:p-5">
-          <div className="flex flex-wrap gap-2">{modes.map(([key,label]) =>
+      <div className="grid min-h-0 flex-1 overflow-y-auto overscroll-contain md:flex-auto md:grid-cols-[minmax(0,1fr)_19rem]">
+        <div className="flex flex-col min-w-0 justify-center gap-2 bg-subtle p-2 md:gap-3 md:p-5">
+          <div className="grid grid-cols-3 gap-1 sm:flex sm:flex-wrap sm:gap-2">{modes.map(([key,label]) =>
             <button key={key} type="button" disabled={!!busy} className={button} aria-pressed={mode === key}
               onClick={() => { if (key !== mode) { setMode(key); setSelected([]); setPoints([]); setZoom(null); setError(""); } }}>{label}</button>)}</div>
           <p className="text-sm text-muted">{custom ? "Draw inside one panel or tap to add corners. The outline closes automatically. Drag a point to adjust it." :
             mode === "parts" ? "Tap each panel you want to cover. Tap again to deselect." : "Fabric will cover every editable panel on both sides."}</p>
           <svg viewBox={zoom || "0 0 840 540"} aria-label="Garment fabric preview"
-            className="h-[40dvh] w-full touch-none select-none rounded-lg bg-white md:h-[55dvh]"
+            className="h-[clamp(13rem,44dvh,26rem)] w-full touch-none select-none rounded-lg bg-white md:h-[55dvh]"
             onPointerMove={move} onLostPointerCapture={() => { drag.current = null; }}>
             <image href={base} width="840" height="540" pointerEvents="none"/>
             <defs>
@@ -189,13 +189,13 @@ export default function GarmentMaskDialog({ template, regions, colours, artwork,
                 fill="white" stroke="#0f766e" className="cursor-grab" onPointerDown={e=>start(e,active,i)}/>)}
             </g>}
           </svg>
-          {custom && <div className="flex flex-wrap gap-2">
+          {custom && <div className="grid grid-cols-3 gap-1 sm:flex sm:flex-wrap sm:gap-2">
             <button type="button" className={button} disabled={!active || !!busy} onClick={focusPanel}>{zoom ? "Show both sides" : "Zoom to panel"}</button>
             <button type="button" className={button} disabled={!points.length || !!busy} onClick={()=>setPoints(points.slice(0,-1))}>Undo point</button>
             <button type="button" className={button} disabled={!points.length || !!busy} onClick={()=>setPoints([])}>Redraw</button>
           </div>}
         </div>
-        <fieldset disabled={!!busy} className="min-w-0 space-y-4 p-5">
+        <fieldset disabled={!!busy} className="min-w-0 space-y-3 p-3 md:p-5">
           {mode !== "all" && <div>
             <p className="mb-2 text-sm font-semibold">{custom ? "Drawing region" : `Selected regions · ${selected.length}`}</p>
             <div className="max-h-44 space-y-1 overflow-auto">
@@ -203,8 +203,19 @@ export default function GarmentMaskDialog({ template, regions, colours, artwork,
                 key={p.id} onClick={()=>{ if (!custom || p.id !== selected[0]) select(p.id); }}>{p.label}</button>)}
             </div>
           </div>}
-          <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-dashed border-line p-3 text-sm font-semibold focus-within:ring-2">
-            {tile && <img src={tile} alt="Fabric" className="h-12 w-12 rounded object-cover"/>}
+          <label className="block text-sm">Repeat size · {Math.round(scale*100)}%
+            <input type="range" className="w-full" min=".1" max="3" step=".05" value={scale} onChange={e=>setScale(+e.target.value)}/>
+          </label>
+          <label className="block text-sm">Rotation · {angle}°
+            <input type="range" className="w-full" min="-180" max="180" value={angle} onChange={e=>setAngle(+e.target.value)}/>
+          </label>
+          <p className="text-xs leading-5 text-muted">Adds a fabric layer beneath existing logos and text. Undo restores the previous design.</p>
+        </fieldset>
+      </div>
+      <fieldset disabled={!!busy} className="grid shrink-0 grid-cols-2 gap-2 border-t border-line p-2 pb-[max(.5rem,env(safe-area-inset-bottom))] md:flex md:justify-end md:p-3">
+          {error && <p role="alert" className="col-span-2 self-center text-sm text-red-600">{error}</p>}
+          <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-line p-2 text-xs sm:p-3 sm:text-sm font-semibold focus-within:ring-2">
+            {tile && <img src={tile} alt="Fabric" className="h-9 w-9 rounded object-cover"/>}
             {tile ? "Change fabric" : "Choose fabric or pattern"}
             <input className="sr-only" type="file" accept={IMAGE_FILE_ACCEPT} onChange={async e=>{
               const file = e.target.files?.[0]; e.target.value = ""; if (!file) return;
@@ -212,18 +223,9 @@ export default function GarmentMaskDialog({ template, regions, colours, artwork,
               try { setSource(await fabricTile(file)); } catch (err) { setError(err.message); } finally { setBusy(""); }
             }}/>
           </label>
-          <label className="block text-sm">Repeat size · {Math.round(scale*100)}%
-            <input type="range" className="w-full" min=".1" max="3" step=".05" value={scale} onChange={e=>setScale(+e.target.value)}/>
-          </label>
-          <label className="block text-sm">Rotation · {angle}°
-            <input type="range" className="w-full" min="-180" max="180" value={angle} onChange={e=>setAngle(+e.target.value)}/>
-          </label>
-          {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
           <button type="button" onClick={apply} disabled={!tile || !targets.length || (custom && points.length<3)}
-            className="w-full rounded-md bg-action p-3 text-sm font-semibold text-on-action disabled:opacity-40">{busy || "Apply fabric"}</button>
-          <p className="text-xs leading-5 text-muted">Adds a fabric layer beneath existing logos and text. Undo restores the previous design.</p>
-        </fieldset>
-      </div>
+            className="min-h-11 rounded-md md:w-56 bg-action p-3 text-sm font-semibold text-on-action disabled:opacity-40">{busy || "Apply fabric"}</button>
+      </fieldset>
     </section>
   </div>;
 }

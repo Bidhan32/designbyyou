@@ -1,3 +1,4 @@
+import ExpandResult from "../../components/ExpandResult";
 import SavedToolResults from "./SavedToolResults";
 import TryOnPhotoHint from "./TryOnPhotoHint";
 import { tryOnCategory } from "./tryOnCategory";
@@ -52,12 +53,12 @@ function UploadField({ id, label, help, file, preview, disabled, onChange, input
       </label>
       <label
         htmlFor={id}
-        className={`flex ${preview ? "min-h-28" : "min-h-40"} cursor-pointer flex-col items-center justify-center overflow-hidden rounded-md border border-dashed border-line bg-subtle text-center transition hover:bg-subtle ${disabled ? "pointer-events-none opacity-60" : ""}`}
+        className={`flex ${preview ? "min-h-24 sm:min-h-28" : "min-h-24 sm:min-h-40"} cursor-pointer flex-col items-center justify-center overflow-hidden rounded-md border border-dashed border-line bg-subtle text-center transition hover:bg-subtle ${disabled ? "pointer-events-none opacity-60" : ""}`}
       >
         {preview ? (
           <img src={preview} alt={label} className="h-28 w-full object-contain" />
         ) : (
-          <div className="px-5 py-9 text-muted">
+          <div className="px-2 py-3 sm:px-5 sm:py-8 text-muted">
             <ImagePlus className="mx-auto mb-3 text-action" size={32} />
             <p className="text-sm font-semibold">Choose an image</p>
             <p className="mt-2 text-xs">Large images are optimized automatically</p>
@@ -319,16 +320,16 @@ export default function CreatorVirtualTryOn({ categoryHint, flatLay=false, initi
   useToolHandoff((file, model) => updateFile("garment", file, model));
 
   return (
-    <div className={campaign ? "showcase-fitting bg-canvas p-4 text-ink md:p-6" : "min-h-screen bg-canvas px-4 py-8 text-ink dark:bg-surface sm:px-8"}>
+    <div className={campaign ? "showcase-fitting bg-canvas p-4 text-ink md:p-6" : "min-h-screen bg-canvas px-2 py-3 sm:py-8 text-ink dark:bg-surface sm:px-8"}>
       <div className="mx-auto max-w-6xl">
         {!embedded && <Link to="/creator/tools" className="inline-flex items-center gap-2 text-xs font-semibold text-muted hover:text-action">
           <ArrowLeft size={16} /> Back to tools
         </Link>}
-        <header className="mt-7 flex items-start gap-4">
+        <header className="mt-3 sm:mt-7 flex items-start gap-4">
           <div className="rounded-md bg-subtle p-3 text-action"><Shirt size={27} /></div>
           <div>
             <p className="text-[10px] font-bold uppercase tracking-normal text-action">Creative tools</p>
-            <h1 className="mt-1 font-sans text-3xl sm:text-4xl">{campaign ? "Your fitting room" : "AI Virtual Try-On"}</h1>
+            <h1 className="mt-1 font-sans text-2xl sm:text-4xl">{campaign ? "Your fitting room" : "AI Virtual Try-On"}</h1>
             <CreatorCreditBalance refreshKey={[generating,retryingSave,job?.status].join()} costLabel="10 credits per image" />
             <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">
               {campaign && !initialGarment ? "Choose a garment and add your photo to start a private fitting." : embedded ? (initialGarment ? "Your garment is ready. Add a person photo to try it on." : "The design image could not be imported. Choose a garment photo below to continue.") : "Upload a person photo and a garment image to preview how the clothing may look when worn."}
@@ -361,10 +362,10 @@ export default function CreatorVirtualTryOn({ categoryHint, flatLay=false, initi
         </section>
         )}</SavedToolResults>}
 
-        <div className="mt-8 grid items-start gap-6 lg:grid-cols-2">
-          <form onSubmit={submit} className="rounded-md border border-line bg-surface p-4">
+        <div className="mt-3 grid items-start gap-3 sm:mt-8 sm:gap-6 lg:grid-cols-2">
+          <form onSubmit={submit} className="min-w-0 rounded-md border border-line bg-surface p-3 sm:p-4">
             <h2 className="font-serif text-xl">Create your try-on</h2>
-            <div className="mt-6 grid gap-4 sm:grid-cols-2">
+            <div className="mt-3 grid gap-3 min-[390px]:grid-cols-2 sm:mt-6 sm:gap-4">
               <UploadField id="tryon-person" label="Person photo" help="Use a clear, well-lit front view with the relevant body area visible and arms away from clothing." file={person} preview={personUrl} disabled={busy} inputRef={personInput} onChange={(f) => updateFile("person", f)} />
               <UploadField id="tryon-garment" label="Garment photo" help="Use one clear, unobstructed garment, photographed from the front." file={garment} preview={garmentUrl} disabled={busy} inputRef={garmentInput} onChange={(f) => updateFile("garment", f)} />
             </div>
@@ -392,7 +393,7 @@ export default function CreatorVirtualTryOn({ categoryHint, flatLay=false, initi
             <p className="mt-3 text-xs text-muted">Up to 7 standalone try-ons per rolling 24 hours. Failed attempts do not count. Bookings and My Runway are separate.</p>
             {error && <p role="alert" className="mt-4 rounded-md bg-canvas p-3 text-sm text-action dark:bg-subtle">{error}</p>}
             {preparingImage && <p role="status" className="mt-3 text-sm text-muted">Preparing images...</p>}
-            <button type="submit" disabled={preparingImage || busy || !person || !garment || allowance?.remaining===0} className="mt-6 flex min-h-9 w-full items-center justify-center gap-2 rounded-md bg-subtle px-4 text-sm font-bold text-ink hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50">
+            <button type="submit" disabled={preparingImage || busy || !person || !garment || allowance?.remaining===0} className="tool-action mt-6 flex min-h-9 w-full items-center justify-center gap-2 rounded-md bg-subtle px-4 text-sm font-bold text-ink hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50">
               {busy ? <Loader2 size={18} className="animate-spin" /> : <WandSparkles size={18} />}
               {generating ? "Submitting..." : activeJobId ? "Generation in progress" : allowance?.remaining===0 ? "Daily limit reached" : campaign ? "Generate try-on (10 credits)" : "Generate Virtual Try-On"}
             </button>
@@ -406,7 +407,8 @@ export default function CreatorVirtualTryOn({ categoryHint, flatLay=false, initi
                 {job && <span className="inline-flex items-center gap-1 rounded-md bg-subtle px-3 py-2 text-xs">{job.status === "completed" ? <CheckCircle2 size={14} /> : job.status === "failed" ? <X size={14} /> : <Clock3 size={14} />}{job.status}</span>}
               </div>
             </div>
-            <div className="mt-4 flex min-h-[370px] items-center justify-center overflow-hidden rounded-md bg-subtle dark:bg-surface">
+            <div className="relative mt-4 flex min-h-[370px] items-center justify-center overflow-hidden rounded-md bg-subtle dark:bg-surface">
+              <ExpandResult src={job?.image_url} alt="try-on result" />
               {job?.image_url ? (
                 campaign && original?.id === job.id && original.person === person && personUrl ? <div className="w-full p-2">
                   <div className="relative h-80 overflow-hidden">

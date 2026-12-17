@@ -1,3 +1,4 @@
+import ExpandResult from "../../components/ExpandResult";
 import { useGenerationSelection } from "../../components/generationImage";
 import { backgroundRemovalPricing } from "../../components/backgroundRemovalPricing";
 import { useToolHandoff } from "../../components/toolHandoff";
@@ -260,7 +261,7 @@ export default function CreatorBackgroundRemover() {
 
   return (
     <main className="min-h-screen bg-canvas pb-24 text-ink">
-      <section className="relative overflow-hidden border-b border-line bg-surface px-5 py-12 text-ink sm:px-8 sm:py-16">
+      <section className="relative overflow-hidden border-b border-line bg-surface px-3 py-3 text-ink sm:py-12 sm:px-8 sm:py-16">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute -right-20 -top-48 h-96 w-96 rounded-full bg-subtle blur-3xl"
@@ -272,18 +273,18 @@ export default function CreatorBackgroundRemover() {
           >
             <ArrowLeft size={16} /> Back to tools
           </Link>
-          <div className="mt-10 inline-flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[.25em] text-action">
+          <div className="mt-3 inline-flex sm:mt-10 items-center gap-2 text-[10px] font-semibold uppercase tracking-[.25em] text-action">
             <Sparkles size={16} /> DesignByYou AI Studio
           </div>
-          <h1 className="mt-4 max-w-3xl font-sans text-4xl leading-tight sm:text-5xl lg:text-6xl">
+          <h1 className="mt-2 max-w-3xl font-sans text-2xl sm:mt-4 leading-tight sm:text-5xl lg:text-6xl">
             Background <span className="italic text-action">Remover</span>
           </h1>
             <CreatorCreditBalance refreshKey={processing} costLabel={backgroundRemovalPricing} />
-          <p className="mt-4 max-w-xl text-sm leading-7 text-muted sm:text-base">
+          <p className="mt-2 max-w-xl text-sm leading-5 sm:mt-4 sm:leading-7 text-muted sm:text-base">
             Turn fashion photographs, accessories and creative assets into
             clean, transparent PNGs in a few clicks.
           </p>
-          <div className="mt-6 flex flex-wrap gap-3 text-[11px] text-muted">
+          <div className="mt-6 hidden flex-wrap gap-3 sm:flex text-[11px] text-muted">
             <span className="inline-flex items-center gap-2 rounded-md border border-line px-3 py-2">
               <ShieldCheck size={14} className="text-action" /> Creator-only
             </span>
@@ -297,7 +298,7 @@ export default function CreatorBackgroundRemover() {
         </div>
       </section>
 
-      <div className="mx-auto grid max-w-7xl gap-7 px-5 pt-9 sm:px-8 lg:grid-cols-[340px_minmax(0,1fr)] lg:items-start lg:gap-9">
+      <div className="mx-auto grid max-w-7xl gap-3 px-2 pt-3 sm:gap-7 sm:px-8 sm:pt-9 lg:grid-cols-[340px_minmax(0,1fr)] lg:items-start lg:gap-9">
         <section
           className="rounded-md border border-line bg-surface p-4"
           aria-labelledby="upload-title"
@@ -343,14 +344,14 @@ export default function CreatorBackgroundRemover() {
                 setDragging(false);
             }}
             onDrop={onDrop}
-            className={`mt-6 rounded-md border-2 border-dashed p-4 text-center transition ${dragging ? "border-line bg-canvas dark:bg-subtle" : "border-line bg-canvas dark:bg-subtle"}`}
+            className={`mt-3 rounded-md border-2 border-dashed p-2 sm:mt-6 sm:p-4 text-center transition ${dragging ? "border-line bg-canvas dark:bg-subtle" : "border-line bg-canvas dark:bg-subtle"}`}
           >
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-md bg-subtle text-action">
+            <div className="mx-auto hidden h-14 w-14 sm:flex items-center justify-center rounded-md bg-subtle text-action">
               <UploadCloud size={26} aria-hidden="true" />
             </div>
-            <p className="mt-4 text-sm font-bold">Drag an image here</p>
+            <p className="mt-4 hidden text-sm font-bold sm:block">Drag an image here</p>
             <p className="mt-2 text-xs leading-5 text-muted">
-              Or browse from your device
+              Browse from your device
             </p>
             <button
               type="button"
@@ -394,7 +395,7 @@ export default function CreatorBackgroundRemover() {
             type="button"
             onClick={generate}
             disabled={preparingImage || !file || processing}
-            className="mt-5 inline-flex min-h-9 w-full items-center justify-center gap-2 rounded-md bg-subtle px-4 text-sm font-bold text-ink transition hover:bg-subtle disabled:cursor-not-allowed disabled:bg-subtle disabled:text-muted"
+            className="tool-action mt-5 inline-flex min-h-9 w-full items-center justify-center gap-2 rounded-md bg-subtle px-4 text-sm font-bold text-ink transition hover:bg-subtle disabled:cursor-not-allowed disabled:bg-subtle disabled:text-muted"
           >
             {processing ? (
               <>
@@ -533,6 +534,7 @@ export default function CreatorBackgroundRemover() {
                       />
                     </div>
                   )}
+                  <ExpandResult src={hasResult && view === "result" && outputUrl} alt="cutout" />
                   {hasResult && view === "compare" && (
                     <>
                       <div

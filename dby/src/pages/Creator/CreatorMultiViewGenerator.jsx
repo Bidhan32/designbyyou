@@ -1,3 +1,4 @@
+import ExpandResult from "../../components/ExpandResult";
 import SavedToolResults from "./SavedToolResults";
 import { useConfirmation } from "../../components/ConfirmationProvider";
 import { useGenerationSelection } from "../../components/generationImage";
@@ -43,11 +44,11 @@ function UploadBox({ id, label, help, file, preview, disabled, inputRef, onChang
       <label htmlFor={id} className="mb-2 block text-xs font-bold uppercase tracking-wider">
         {label}{optional ? <span className="ml-1 font-normal normal-case text-muted">(optional)</span> : null}
       </label>
-      <label htmlFor={id} className={`flex ${preview ? "min-h-28" : "min-h-40"} cursor-pointer flex-col items-center justify-center overflow-hidden rounded-md border border-dashed border-line bg-subtle transition hover:bg-subtle ${disabled ? "pointer-events-none opacity-60" : ""}`}>
+      <label htmlFor={id} className={`flex ${preview ? "min-h-24 sm:min-h-28" : "min-h-24 sm:min-h-40"} cursor-pointer flex-col items-center justify-center overflow-hidden rounded-md border border-dashed border-line bg-subtle transition hover:bg-subtle ${disabled ? "pointer-events-none opacity-60" : ""}`}>
         {preview ? (
           <img src={preview} alt={`${label} preview`} className="h-28 w-full object-contain" />
         ) : (
-          <div className="px-5 py-8 text-center text-muted">
+          <div className="px-2 py-3 sm:px-5 sm:py-8 text-center text-muted">
             <ImagePlus size={30} className="mx-auto mb-3 text-action" />
             <p className="text-sm font-semibold">Choose an image</p>
             <p className="mt-2 text-xs">Large images are optimized automatically</p>
@@ -72,7 +73,8 @@ function ViewCard({ title, subtitle, url, state, error, onOpen, onDownload }) {
         <strong className="text-sm">{title}</strong>
         <span className="text-[11px] capitalize text-muted">{subtitle || statusLabel(state)}</span>
       </div>
-      <div className="flex aspect-[3/4] items-center justify-center bg-subtle dark:bg-surface">
+      <div className="relative flex aspect-[3/4] items-center justify-center bg-subtle dark:bg-surface">
+        <ExpandResult src={url} alt="garment view" />
         {url ? <img src={url} alt={`${title} view`} className="h-full w-full object-contain" /> : (
           <div className="px-3 text-center text-xs text-muted">
             {!["failed", "completed"].includes(state) ? <Loader2 size={22} className="mx-auto mb-2 animate-spin text-action" /> : <Images size={22} className="mx-auto mb-2" />}
@@ -298,16 +300,16 @@ export default function CreatorMultiViewGenerator() {
   useToolHandoff(file => updateFile("source", file));
 
   return (
-    <main className="min-h-screen bg-canvas px-4 py-8 text-ink dark:bg-surface sm:px-8">
+    <main className="min-h-screen bg-canvas px-2 py-3 sm:py-8 text-ink dark:bg-surface sm:px-8">
       <div className="mx-auto max-w-7xl">
         <Link to="/creator/tools" className="inline-flex items-center gap-2 text-xs font-semibold text-muted transition hover:text-action">
           <ArrowLeft size={16} /> Back to tools
         </Link>
-        <header className="mt-7 flex items-start gap-4">
+        <header className="mt-3 sm:mt-7 flex items-start gap-4">
           <div className="rounded-md bg-subtle p-3 text-action"><Images size={27} /></div>
           <div>
             <p className="text-[10px] font-bold uppercase tracking-normal text-action">Creative tools</p>
-            <h1 className="mt-1 font-sans text-3xl sm:text-4xl">Front, Side &amp; Back Views</h1>
+            <h1 className="mt-1 font-sans text-2xl sm:text-4xl">Front, Side &amp; Back Views</h1>
             <CreatorCreditBalance refreshKey={[generating, job?.status, job?.front_status, job?.views?.side?.status, job?.views?.back?.status].join()} costLabel={subject === "garment" ? "30 credits for three generated views" : "20 credits for two generated views"} />
             <p className="mt-2 max-w-3xl text-sm leading-6 text-muted">Create matching product-only front, right-side and back garment views, or keep the person for on-model views. Garment-only mode first extracts a standalone front product view before rotating it.</p>
           </div>
@@ -335,8 +337,8 @@ export default function CreatorMultiViewGenerator() {
         </section>
         )}</SavedToolResults>
 
-        <div className="mt-8 grid items-start gap-6 lg:grid-cols-[minmax(310px,0.9fr)_minmax(0,1.55fr)]">
-          <form onSubmit={submit} className="rounded-md border border-line bg-surface p-4">
+        <div className="mt-3 grid items-start gap-3 sm:mt-8 sm:gap-6 lg:grid-cols-[minmax(310px,0.9fr)_minmax(0,1.55fr)]">
+          <form onSubmit={submit} className="min-w-0 rounded-md border border-line bg-surface p-3 sm:p-4">
             <div className="flex items-center gap-2"><Sparkles size={18} className="text-action" /><h2 className="font-serif text-xl">Configure your views</h2></div>
             <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
               <UploadBox id="mv-source" label="Front / original image" help="Your source of truth for garment details." file={source} preview={sourcePreview} disabled={busy} inputRef={sourceInput} onChange={f => updateFile("source", f)} />
@@ -374,7 +376,7 @@ export default function CreatorMultiViewGenerator() {
             <p className="mt-4 text-xs leading-5 text-muted">{subject === "garment" ? "Garment-only creates three AI views (front extraction, side and back)." : "On-model uses the original front plus two AI views."}</p>
             {error && <p role="alert" className="mt-4 rounded-md border border-line bg-canvas p-3 text-sm text-action dark:bg-subtle">{error}</p>}
             {preparingImage && <p role="status" className="mt-3 text-sm text-muted">Preparing images...</p>}
-            <button type="submit" disabled={preparingImage || busy || !source || !consent} className="mt-6 flex min-h-9 w-full items-center justify-center gap-2 rounded-md bg-subtle px-5 text-sm font-bold text-ink transition hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50">
+            <button type="submit" disabled={preparingImage || busy || !source || !consent} className="tool-action mt-6 flex min-h-9 w-full items-center justify-center gap-2 rounded-md bg-subtle px-5 text-sm font-bold text-ink transition hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50">
               {busy ? <Loader2 size={18} className="animate-spin" /> : <Sparkles size={18} />}
               {generating ? "Submitting views..." : activeJobId ? "Generation in progress" : subject === "garment" ? "Generate 3 Garment Views" : "Generate Side & Back Views"}
             </button>

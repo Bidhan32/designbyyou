@@ -1,3 +1,4 @@
+import ExpandResult from "../../components/ExpandResult";
 import SavedToolResults from "./SavedToolResults";
 "use strict";
 
@@ -593,7 +594,7 @@ export default function CreatorTextToImage() {
 
   if (reference) return <ReferencePrompt file={reference} onClear={() => setReference(null)} />;
   return (
-    <main className="min-h-screen bg-canvas px-4 py-8 text-ink dark:bg-surface sm:px-8">
+    <main className="min-h-screen bg-canvas px-2 py-3 sm:py-8 text-ink dark:bg-surface sm:px-8">
       <div className="mx-auto max-w-6xl">
         {/* Back Navigation */}
 
@@ -607,7 +608,7 @@ export default function CreatorTextToImage() {
 
         {/* Header */}
 
-        <header className="mt-7 flex flex-wrap items-start gap-4">
+        <header className="mt-3 sm:mt-7 flex flex-wrap items-start gap-4">
           <div className="rounded-md bg-subtle p-3 text-action">
             <WandSparkles size={27} aria-hidden="true" />
           </div>
@@ -617,7 +618,7 @@ export default function CreatorTextToImage() {
               Creative tools
             </p>
 
-            <h1 className="mt-1 font-sans text-3xl tracking-tight sm:text-4xl">
+            <h1 className="mt-1 font-sans text-2xl tracking-tight sm:text-4xl">
               AI Text to Image
             </h1>
 
@@ -777,7 +778,7 @@ export default function CreatorTextToImage() {
 
         {/* Generator and Result */}
 
-        <div className="mt-8 grid items-start gap-6 lg:grid-cols-2">
+        <div className="mt-3 grid items-start gap-3 sm:mt-8 sm:gap-6 lg:grid-cols-2">
           {/* Generator Form */}
 
           <form
@@ -925,7 +926,7 @@ export default function CreatorTextToImage() {
             <button
               type="submit"
               disabled={busy || prompt.trim().length < 12 || (!!credits && credits.available < credits.cost)}
-              className="mt-6 flex min-h-9 w-full items-center justify-center gap-2 rounded-md bg-subtle px-5 text-sm font-bold text-ink transition hover:bg-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-50"
+              className="tool-action mt-6 flex min-h-9 w-full items-center justify-center gap-2 rounded-md bg-subtle px-5 text-sm font-bold text-ink transition hover:bg-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-50"
             >
               {busy ? (
                 <Loader2
@@ -998,7 +999,8 @@ export default function CreatorTextToImage() {
 
             {/* Image Preview */}
 
-            <div className="mt-4 flex min-h-[380px] items-center justify-center overflow-hidden rounded-md bg-subtle dark:bg-surface">
+            <div className="relative mt-4 flex min-h-[380px] items-center justify-center overflow-hidden rounded-md bg-subtle dark:bg-surface">
+              <ExpandResult src={resultUrl} alt="generated design" />
               {resultUrl ? (
                 <img
                   src={resultUrl}

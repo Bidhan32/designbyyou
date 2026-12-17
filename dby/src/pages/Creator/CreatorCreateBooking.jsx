@@ -534,7 +534,7 @@ function CheckoutForm({
         </p>
 
         <div
-          className="rounded-md border border-line bg-surface p-4 transition focus-within:border-line focus-within:ring-4 focus-within:ring-action dark:bg-canvas"
+          className="rounded-md border border-line bg-surface p-2 sm:p-4 transition focus-within:border-line focus-within:ring-4 focus-within:ring-action dark:bg-canvas"
         >
           <CardElement options={CARD_ELEMENT_OPTIONS} />
         </div>
@@ -1419,7 +1419,7 @@ export default function CreatorCreateBooking() {
         </div>
 
         <div
-          className="relative z-10 mx-auto max-w-[1450px] px-4 pt-3 sm:px-6 lg:px-10 lg:pt-6"
+          className="relative z-10 mx-auto max-w-[1450px] px-2 pt-3 sm:px-6 lg:px-10 lg:pt-6"
         >
           {/*=============================================
           Hero
@@ -1702,7 +1702,7 @@ export default function CreatorCreateBooking() {
             >
               <form
                 onSubmit={createBooking}
-                className="p-4 lg:p-4"
+                className="p-2 sm:p-4"
               >
                 {/* Form Heading */}
 
@@ -2198,11 +2198,11 @@ export default function CreatorCreateBooking() {
 
       {checkoutOpen && createdBooking && clientSecret && payment && (
         <div
-          className="fixed inset-0 z-[100] overflow-y-auto bg-subtle p-4 dark:bg-black/85"
+          className="fixed inset-0 z-[100] overflow-y-auto overscroll-contain bg-subtle sm:p-4 dark:bg-black/85"
           onMouseDown={dismissCheckout}
         >
           <div
-            className="flex min-h-full items-center justify-center py-8"
+            className="flex min-h-full items-center justify-center sm:py-8"
           >
             <section
               ref={checkoutRef}
@@ -2211,7 +2211,7 @@ export default function CreatorCreateBooking() {
               aria-modal="true"
               aria-label={confirmCancel ? "Cancel booking" : "Secure booking payment"}
               onMouseDown={(event) => event.stopPropagation()}
-              className="relative w-full max-w-lg overflow-hidden rounded-md border border-line bg-surface p-4"
+              className="relative w-full max-w-lg border border-line bg-surface p-2 pb-[max(.75rem,env(safe-area-inset-bottom))] sm:rounded-md sm:p-4 overflow-clip"
             >
               <div
                 className="pointer-events-none absolute -right-20 -top-20 h-56 w-56 rounded-full bg-subtle blur-[70px]"
@@ -2266,13 +2266,13 @@ export default function CreatorCreateBooking() {
                     disabled={checkoutBusy}
                     onClick={() => setCheckoutOpen(false)}
                     aria-label="Close checkout"
-                    className="grid h-9 w-10 shrink-0 place-items-center rounded-md border border-line text-muted transition hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-40 dark:hover:text-muted"
+                    className="grid h-11 w-11 shrink-0 place-items-center rounded-md border border-line text-muted transition hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-40 dark:hover:text-muted"
                   >
                     <X size={16} />
                   </button>
                 </div>
 
-                <div className="mt-6">
+                <div className="mt-3 sm:mt-6">
                   {!paymentNeedsVerification && <div className="mb-5">
                     <AppointmentPicker {...appointment.picker} disabled={checkoutBusy} />
                     <p className="mt-2 text-xs text-muted">Your preference saves to this draft. Payment reserves the time.</p>
@@ -2304,7 +2304,7 @@ export default function CreatorCreateBooking() {
                     </div>
                   )}
                   {canCancelCheckout && (
-                    <div className="mt-3 grid grid-cols-2 gap-2">
+                    <div className="mt-3 grid grid-cols-2 gap-2 rounded-md border-t border-line bg-surface py-2 [@media(max-width:639px)_and_(min-height:512px)]:sticky max-sm:bottom-0 max-sm:z-10 max-sm:pb-[max(.5rem,env(safe-area-inset-bottom))]">
                       <p className="col-span-2 text-center text-xs leading-5 text-muted">Pay Later saves a private draft in My Bookings. It does not reserve an appointment.</p>
                       <button type="button" disabled={checkoutBusy || appointment.blocked} onClick={dismissCheckout}
                         className="rounded-md border border-line py-3 text-sm font-semibold text-ink hover:bg-subtle disabled:opacity-50">

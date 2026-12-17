@@ -12,3 +12,29 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 :is(span, div):has(> .lucide:only-child):is(.rounded-full, .rounded-md) > .lucide { width: 16px; height: 16px; color: inherit; }
 .bg-action .lucide { color: inherit; }
+
+@media (max-width: 63.99rem) and (min-height: 30rem) {
+  .tool-action { position: sticky; }
+}
+
+@media (max-width: 63.99rem) {
+  .tool-action {
+    bottom: max(.5rem, env(safe-area-inset-bottom));
+    z-index: 15;
+    min-height: 3rem;
+    padding: .5rem;
+    box-shadow: 0 0 0 .5rem var(--ui-surface), 0 -8px 16px #0001;
+  }
+  .tool-action:disabled {
+    opacity: 1;
+    background: var(--ui-subtle);
+    color: var(--ui-muted);
+  }
+  .tool-action:enabled {
+    background: var(--ui-action);
+    color: var(--ui-on-action);
+  }
+  :is(form, section, aside):has(.tool-action) :is(input, textarea, select) {
+    scroll-margin-bottom: 5rem;
+  }
+}

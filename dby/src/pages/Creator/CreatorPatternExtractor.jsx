@@ -1,3 +1,4 @@
+import ExpandResult from "../../components/ExpandResult";
 import { useConfirmation } from "../../components/ConfirmationProvider";
 import { useGenerationSelection } from "../../components/generationImage";
 import { useToolHandoff } from "../../components/toolHandoff";
@@ -430,7 +431,7 @@ export default function CreatorPatternExtractor() {
   return (
     <main className="min-h-screen bg-canvas pb-20 text-ink dark:bg-surface">
       <header className="border-b border-line bg-surface">
-        <div className="mx-auto max-w-7xl px-5 py-8 sm:px-8 lg:px-10">
+        <div className="mx-auto max-w-7xl px-3 py-3 sm:px-8 sm:py-8 lg:px-10">
           <Link to="/creator/tools" className="inline-flex items-center gap-2 text-xs text-muted hover:text-action">
             <ArrowLeft size={15}/> Back to tools
           </Link>
@@ -520,7 +521,7 @@ export default function CreatorPatternExtractor() {
           </div>
 
           <button type="button" disabled={preparingImage || !canGenerate} onClick={() => void generate()}
-            className="mt-5 flex min-h-9 w-full items-center justify-center gap-2 rounded-md bg-subtle px-4 text-sm font-bold text-ink transition hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-40">
+            className="tool-action mt-5 flex min-h-9 w-full items-center justify-center gap-2 rounded-md bg-subtle px-4 text-sm font-bold text-ink transition hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-40">
             {busy ? <Loader2 size={18} className="animate-spin"/> : <Sparkles size={18}/>}
               {busy ? "Submitting..." : job?.status === "pending" ? "Start Saved Extraction" : "AI Reconstruct Flat Pattern"}
           </button>
@@ -564,7 +565,8 @@ export default function CreatorPatternExtractor() {
               <h3 className="font-serif text-lg">Pattern Output</h3>
               <span className="text-[11px] text-muted">{job ? STATUS_LABEL[job.status] : "Not generated"}</span>
             </div>
-            <div className="flex min-h-[350px] items-center justify-center p-4" style={CHECKER}>
+            <div className="relative flex min-h-[350px] items-center justify-center p-4" style={CHECKER}>
+              <ExpandResult src={image} alt="fabric pattern" />
               {image ? <img src={image} alt="AI-reconstructed flat textile pattern" className="max-h-[520px] w-full object-contain"/>
                 : loadingImage || active || busy ? <div className="flex flex-col items-center gap-3 rounded-md bg-subtle p-4 text-center text-ink"><Loader2 className="animate-spin text-action" size={28}/><p className="text-sm">{loadingImage ? "Retrieving generated pattern..." : "Preparing your fabric print..."}</p></div>
                 : <div className="flex max-w-sm flex-col items-center gap-3 rounded-md bg-subtle p-4 text-center text-muted"><ScanLine size={30} className="text-action"/><p className="text-sm">{cleared ? "Preview cleared" : job?.status === "completed" ? "Your output is ready to load" : "Upload a fabric photograph to begin"}</p>
