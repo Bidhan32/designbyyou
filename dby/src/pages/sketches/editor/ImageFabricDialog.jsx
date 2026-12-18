@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import useModalFocus from "../../../components/useModalFocus";
 import { IMAGE_FILE_ACCEPT, loadImageAsset } from "../tools/ImageTool";
 import { drawFabric, imageFile, silhouette } from "./imageFabric";
+import FabricPicker from "./FabricPicker";
 
 const control="min-h-11 rounded-md border border-line px-3 text-sm aria-pressed:bg-action aria-pressed:text-on-action disabled:opacity-40";
 async function decode(src){
@@ -12,7 +13,7 @@ async function decode(src){
   return img;
 }
 export default function ImageFabricDialog({source,onClose,onApply}){
-  const canvas=useRef(null), pen=useRef(null);
+  const canvas=useRef(null), pen=useRef(null), library=useRef(null);
   const [image,setImage]=useState(null);
   const [marks,setMarks]=useState([]);
   const [mode,setMode]=useState("outline");
@@ -27,17 +28,26 @@ export default function ImageFabricDialog({source,onClose,onApply}){
     decode(source).then(img=>{if(live)setImage(img);}).catch(()=>{if(live)setError("Unable to open this image. Upload it again.");});
     return ()=>{live=false;};
   },[source]);
+  const frame=useRef(null);
+  const latest=useRef(null);
   useEffect(()=>{
     if(!image)return;
-    const id=requestAnimationFrame(()=>{
+    latest.current={image,marks,settings};
+    // Fast pointer streams must not keep cancelling the next paint.
+    if(frame.current!==null)return;
+    frame.current=requestAnimationFrame(()=>{
+      frame.current=null;
       const c=canvas.current;
+      if(!c)return;
+      const {image,marks,settings}=latest.current;
       const ratio=Math.min(1,860/Math.max(image.width,image.height));
-      c.width=Math.max(1,Math.round(image.width*ratio));
-      c.height=Math.max(1,Math.round(image.height*ratio));
+      const w=Math.max(1,Math.round(image.width*ratio)),h=Math.max(1,Math.round(image.height*ratio));
+      if(c.width!==w)c.width=w;
+      if(c.height!==h)c.height=h;
       drawFabric(c,image,marks,settings,true);
     });
-    return ()=>cancelAnimationFrame(id);
   },[image,marks,settings]);
+  useEffect(()=>()=>{cancelAnimationFrame(frame.current);frame.current=null;},[]);
   function append(event,start){
     if(!image || busy || (start && event.button!==0) || !event.isPrimary || (!start && pen.current!==event.pointerId))return;
     if(start){
@@ -60,7 +70,7 @@ export default function ImageFabricDialog({source,onClose,onApply}){
   async function choose(file){
     if(!file)return;
     setBusy(true);setError("");
-    try{change({tile:await decode((await loadImageAsset(file)).dataUrl)});}
+    try{change({tile:await decode((await loadImageAsset(file)).dataUrl),fabric:null});}
     catch{setError("Could not read this fabric. Try another image.");}
     finally{setBusy(false);}
   }
@@ -79,10 +89,14 @@ export default function ImageFabricDialog({source,onClose,onApply}){
   const last=marks.at(-1);
   const open=last?.type==="outline" && !last.closed;
   const incomplete=open && last.points.length<3;
-  return <div className="fixed inset-0 z-[200] grid place-items-center bg-black/60 md:p-4">
-    <section role="dialog" aria-modal="true" aria-label="Image pattern mask" ref={dialog} tabIndex={-1} className="flex h-dvh w-full max-w-5xl flex-col overflow-hidden bg-surface text-ink md:h-[94dvh] md:rounded-xl">
-      <header className="flex items-center justify-between border-b border-line px-3 py-1">
-        <h2 className="font-semibold">Pattern Mask · Image</h2>
+  return <div className="fixed inset-0 z-[200] grid grid-cols-1 place-items-center bg-black/60 md:p-4">
+    <section role="dialog" aria-modal="true" aria-label="Image pattern mask" ref={dialog} tabIndex={-1} className="flex h-dvh pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] w-full max-w-5xl flex-col overflow-hidden bg-surface text-ink md:h-[94dvh] md:rounded-xl">
+      <header className="flex shrink-0 items-center justify-between border-b border-line px-3 py-1">
+        <h2 className="font-semibold">Pattern Mask</h2>
+        <button type="button" className="min-h-11 px-1 text-xs font-semibold text-action md:hidden"
+          onClick={()=>library.current?.scrollIntoView({block:"start"})}>Fabrics</button>
+        <button type="button" className="min-h-11 px-2 text-xs font-semibold text-action md:hidden"
+          onClick={()=>canvas.current?.scrollIntoView({block:"center"})}>Preview</button>
         <button type="button" className={control} disabled={busy} onClick={onClose}>Cancel</button>
       </header>
       <div className="grid min-h-0 flex-1 overflow-y-auto md:grid-cols-[minmax(0,1fr)_18rem]">
@@ -94,16 +108,19 @@ export default function ImageFabricDialog({source,onClose,onApply}){
           </div>
           {mode==="outline" ? <p className="text-xs">Trace an area or tap corners. The outline closes automatically.</p> :
             <label className="flex items-center gap-3 text-xs">Size {size}%<input type="range" min="1" max="35" value={size} onChange={e=>setSize(+e.target.value)}/></label>}
-          <canvas ref={canvas} aria-label="Draw fabric selection" className="mx-auto block max-h-[45dvh] max-w-full touch-none bg-white md:max-h-[55dvh]" onPointerDown={e=>append(e,true)} onPointerMove={e=>append(e,false)} onLostPointerCapture={()=>{pen.current=null;}}/>
+          <canvas ref={canvas} aria-label="Draw fabric selection" className="mx-auto block max-h-[45dvh] max-w-full touch-none bg-white md:max-h-[min(55dvh,max(112px,calc(100dvh-280px)))]" onPointerDown={e=>append(e,true)} onPointerMove={e=>append(e,false)} onLostPointerCapture={()=>{pen.current=null;}}/>
           {open && !incomplete && <button type="button" className={control} onClick={()=>setMarks([...marks.slice(0,-1),{...last,closed:true}])}>Finish outline</button>}
         </div>
-        <fieldset className="min-w-0 space-y-3 p-3 text-sm" disabled={busy || !image}>
+        <fieldset className="min-w-0 space-y-3 p-3 text-sm md:max-h-[min(74dvh,max(130px,calc(100dvh-175px)))] md:overflow-y-auto" disabled={busy || !image}>
           <div className="flex flex-wrap gap-1">
             <button type="button" className={control} onClick={()=>{setMarks([{type:"auto",mask:silhouette(image)}]);setMode("brush");}}>Detect garment</button>
             <button type="button" className={control} onClick={()=>{setMarks([{type:"all"}]);setMode("erase");}}>Entire image</button>
           </div>
           <p className="text-xs text-muted">Detection works best on plain backgrounds. Check the edges with Brush and Erase. Entire image includes the background.</p>
-          <label className="flex items-center gap-3">Solid colour<input type="color" className="h-10" value={settings.colour} onChange={e=>change({tile:null,colour:e.target.value})}/></label>
+          <label className="flex items-center gap-3">Solid colour<input type="color" className="h-10" value={settings.colour} onChange={e=>change({tile:null,fabric:null,colour:e.target.value})}/></label>
+          <div ref={library}><FabricPicker selected={settings.fabric} onChoose={(fabric,tile)=>{
+            change({fabric,tile}); setError("");
+          }}/></div>
           <label className="flex items-center gap-2"><input type="checkbox" checked={settings.shade} onChange={e=>change({shade:e.target.checked})}/>Keep outlines and shadows</label>
           {[["opacity","Opacity",5,100],...(settings.tile ? [["scale","Repeat size",3,100],["angle","Rotation",-180,180],["x","Horizontal offset",-100,100],["y","Vertical offset",-100,100]] : [])].map(([key,label,min,max])=><label className="block" key={key}>{label} · {settings[key]}{key==="angle"?"°":"%"}<input type="range" min={min} max={max} value={settings[key]} className="block h-8 w-full" onChange={e=>change({[key]:+e.target.value})}/></label>)}
           <p className="text-xs text-muted">Apply updates this image. Undo in the editor restores the previous version.</p>

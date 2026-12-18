@@ -1,6 +1,78 @@
 import test from "node:test";
+import { repeatAlong, fashionPath, fashionBrushes, paintFashion } from "../src/pages/sketches/brushes/StampBrush.js";
+import { createBrushSettingsFromPreset } from "../src/pages/sketches/brushes/BrushPresets.js";
+import { textileTile, textiles } from "../src/pages/sketches/brushes/TextileBrush.js";
+import { drawFabric } from "../src/pages/sketches/editor/imageFabric.js";
 import { useFashionEditorStore } from "../src/pages/sketches/useFashionEditorStore.js";
 import assert from "node:assert/strict";
+
+test("fashion repeats follow arc length, rotate at corners and handle a tap", async () => {
+  const {createCanvas} = await import("canvas");
+  const samples = [];
+  repeatAlong([0,0,1,0,1,0,9,0,20,0,20,20],10,(x,y,a)=>samples.push([x,y,a]));
+  assert.deepEqual(samples.map(([x,y])=>[x,y]),[[0,0],[10,0],[20,0],[20,10],[20,20]]);
+  assert.equal(samples[3][2], Math.PI/2);
+  assert.deepEqual(fashionPath([0,2,5,3,8,0],true),[0,2,8,0]);
+  const ctx = createCanvas(240,100).getContext("2d");
+  for (const preset of fashionBrushes) {
+    for (const points of [[50,50],[30,40,90,60,200,30]]) {
+      ctx.clearRect(0,0,240,100);
+      paintFashion(ctx,points,preset);
+      assert.ok(ctx.getImageData(0,0,240,100).data.some(n=>n),preset.id);
+    }
+  }
+});
+
+test("fabric repeats, lace openings and sheer mesh survive masked image export", async () => {
+  const {createCanvas,DOMMatrix} = await import("canvas");
+  const image=createCanvas(192,192), out=createCanvas(192,192);
+  const base=image.getContext("2d");
+  base.fillStyle="#225544";
+  base.fillRect(0,0,192,192);
+  const ctx=out.getContext("2d");
+  const original=globalThis.document, matrix=globalThis.DOMMatrix;
+  globalThis.document={createElement:()=>createCanvas(1,1)};
+  globalThis.DOMMatrix=DOMMatrix;
+  try {
+    for(const item of textiles) {
+      const tile=textileTile(item.id,item.color,out);
+      const open=item.id==="lace" || item.id==="mesh";
+      const pixels=tile.getContext("2d").getImageData(0,0,192,192).data;
+      assert.equal(pixels.some((n,i)=>i%4===3 && n===0),open,item.id);
+      const settings={tile,opacity:100,shade:false,scale:100,angle:0,x:0,y:0};
+      drawFabric(out,image,[{type:"outline",points:[[0,0],[.5,0],[.5,1],[0,1]]}],settings);
+      assert.deepEqual(ctx.getImageData(97,0,95,192).data,base.getImageData(97,0,95,192).data);
+      const inside=ctx.getImageData(0,0,95,192).data;
+      assert.ok(inside.some((v,i)=>i%4===0 && v!==34),item.id);
+      if(open) assert.ok(inside.some((v,i)=>i%4===0 && v===34),item.id);
+      const shaded={...settings,shade:true,fabric:item};
+      drawFabric(out,image,[{type:"all"}],shaded,true);
+      if(item.id==="lace") {
+        const lace=ctx.getImageData(0,0,192,192).data;
+        assert.ok(lace.some((v,i)=>i%4===0 && v>160),"light threads remain visible over dark fabric");
+        assert.ok(lace.some((v,i)=>i%4===0 && v===34),"lace gaps retain the original colour");
+      }
+      drawFabric(out,image,[],shaded,true);
+      assert.deepEqual(ctx.getImageData(0,0,192,192).data,base.getImageData(0,0,192,192).data);
+    }
+  } finally {
+    if(original===undefined) delete globalThis.document; else globalThis.document=original;
+    if(matrix===undefined) delete globalThis.DOMMatrix; else globalThis.DOMMatrix=matrix;
+  }
+});
+
+test("shading fades at the edges and reversing a fold reverses the highlight", async () => {
+  const {createCanvas}=await import("canvas");
+  const ctx=createCanvas(200,100).getContext("2d");
+  const pixel=y=>ctx.getImageData(100,y,1,1).data;
+  paintFashion(ctx,[0,50,200,50],{id:"shadow",size:80,color:"#161616",spacing:1});
+  assert.ok(pixel(50)[3]>pixel(21)[3] && pixel(21)[3]>pixel(2)[3]);
+  for (const direction of [1,-1]) {
+    ctx.clearRect(0,0,200,100);
+    paintFashion(ctx,direction===1?[0,50,200,50]:[200,50,0,50],{id:"fold",size:80,color:"#151515",spacing:1});
+    assert.ok(pixel(50-direction*13)[0]>pixel(50+direction*13)[0]);
+  }
+});
 
 test("large legacy images save once and reopen with their original editable sources", () => {
   const src = "data:image/png;base64," + "a".repeat(4 * 1024 * 1024);
@@ -176,4 +248,28 @@ test("fashion drawing tools commit editable objects and preserve garment artwork
   assert.deepEqual(JSON.parse(JSON.stringify(store.getState().objects)), saved.objects);
   store.getState().loadProject(saved);
   assert.deepEqual(store.getState().objects, saved.objects);
+  const fashion = {id:"pearl",name:"Pearls",spacing:1.2,straight:false};
+  store.getState().setPrimaryColor("#efefef");
+  store.getState().setBrushSettings({...createBrushSettingsFromPreset("technical-pen"),fashion,size:25,opacity:.75});
+  await draw("Brush");
+  const newest = () => Object.values(store.getState().objects).at(-1);
+  const strand = newest();
+  assert.deepEqual(strand.fashion,fashion);
+  assert.equal(strand.strokeWidth,25);
+  assert.equal(strand.color,"#efefef");
+  assert.equal(strand.strokeOpacity,.75);
+  assert.ok(strand.flatPoints.length>=4);
+  store.getState().updateObject(strand.id,{fashion:{...fashion,straight:true}});
+  store.getState().undo();
+  assert.equal(newest().fashion.straight,false);
+  store.getState().redo();
+  store.getState().loadProject(JSON.parse(JSON.stringify(store.getState().getProjectData({compact:true}))));
+  assert.equal(newest().fashion.straight,true);
+  const count = Object.keys(store.getState().objects).length;
+  await draw("Brush",null,[["handlePointerDown",80,80],["handlePointerUp",80,80]]);
+  assert.equal(Object.keys(store.getState().objects).length,count+1);
+  assert.deepEqual(newest().fashion,fashion);
+  store.getState().setBrushSettings({fashion:null});
+  await draw("Brush");
+  assert.ok(!newest().fashion);
 });

@@ -14,12 +14,14 @@ import React, {
 } from "react";
 
 import {
+    Shape,
     Circle,
     Ellipse,
     Group,
     Line,
     Path
 } from "react-konva";
+import { fashionPath, fashionPreset, paintFashion } from "../brushes/StampBrush";
 
 import {
     BRUSH_RENDER_MODES
@@ -1100,6 +1102,38 @@ const StampGeometry =
 Brush Object
 =========================================================*/
 
+const FashionGeometry = memo(function FashionGeometry({object, color, strokeWidth, strokeOpacity, commonAttributes}) {
+    const points = fashionPath(toFlatPoints(object.flatPoints || object.points || []), object.fashion.straight);
+    if (points.length < 2) return null;
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    for (let i = 0; i < points.length; i += 2) {
+        left = Math.min(left, points[i]);
+        right = Math.max(right, points[i]);
+        top = Math.min(top, points[i+1]);
+        bottom = Math.max(bottom, points[i+1]);
+    }
+    const pad = Math.max(3, strokeWidth * .75);
+    const x = left-pad, y = top-pad;
+    return <Shape {...commonAttributes} name="fashion-editor-brush-geometry"
+        x={x} y={y} width={right-left+2*pad} height={bottom-top+2*pad}
+        opacity={strokeOpacity} stroke={color} strokeWidth={0} hitStrokeWidth={Math.max(8,strokeWidth)}
+        lineCap="round" lineJoin="round" perfectDrawEnabled={false}
+        sceneFunc={context => {
+            context.save();
+            context.translate(-x,-y);
+            paintFashion(context._context, points, {...object.fashion, color, size:strokeWidth});
+            context.restore();
+        }}
+        hitFunc={(context, shape) => {
+            context.beginPath();
+            context.moveTo(points[0]-x, points[1]-y);
+            for (let i=2; i<points.length; i+=2) context.lineTo(points[i]-x,points[i+1]-y);
+            if (points.length === 2) context.lineTo(points[0]-x+.01,points[1]-y);
+            context.strokeShape(shape);
+        }}
+    />;
+});
+
 function BrushObject({
     object,
     layer = null,
@@ -1935,6 +1969,9 @@ function BrushObject({
                 handleDragEnd
             }
         >
+            {fashionPreset(object.fashion?.id) ? (
+                <FashionGeometry {...{object, color, strokeWidth, strokeOpacity, commonAttributes}} />
+            ) : <>
             {renderMode ===
                 "outline" && (
                 <OutlineGeometry
@@ -2000,6 +2037,7 @@ function BrushObject({
                     }
                 />
             )}
+            </>}
         </Group>
     );
 }

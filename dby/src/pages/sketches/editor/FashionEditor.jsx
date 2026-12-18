@@ -35,6 +35,8 @@ import GarmentTemplateBrowser from "./GarmentTemplateBrowser";
 import GarmentTextControls, { GarmentTextStyleFields } from "./GarmentTextControls";
 import GarmentPatternControls from "./GarmentPatternControls";
 import TrimsDialog from "./TrimsDialog";
+import FashionBrushDialog from "./FashionBrushDialog";
+import { fashionPreset } from "../brushes/StampBrush";
 import ImageFabricDialog from "./ImageFabricDialog";
 import GarmentMaskDialog from "./GarmentMaskDialog";
 import { cleanGarmentRegionStack, summarizeGarmentArtwork } from "./GarmentArtworkCleanup";
@@ -2279,6 +2281,7 @@ function FashionEditor() {
   const [garmentLibraryOpen, setGarmentLibraryOpen] = useState(false);
   const [maskImageId,setMaskImageId] = useState(null);
   const [trimsOpen,setTrimsOpen] = useState(false);
+  const [fashionDialog, setFashionDialog] = useState(null);
   const [maskGarmentId, setMaskGarmentId] = useState(null);
 
   const [clothingImporting, setClothingImporting] = useState(false);
@@ -4624,7 +4627,7 @@ function FashionEditor() {
         color: colours.primary,
       });
 
-      setBrushSettings(nextSettings);
+      setBrushSettings({ ...nextSettings, fashion: null });
     },
     [brush, colours.primary, setBrushSettings],
   );
@@ -7498,6 +7501,40 @@ function FashionEditor() {
   }, [setActiveTool, selectedClothingArtworkEditable, selectedImageObject, selectedImageLocked,
     selectedObjects, objects, layers, showToast]);
 
+  const fashionBrush = fashionPreset(brush.fashion?.id);
+  const selectedStroke = selectedObjects.length === 1 && selectedObjects[0]?.type === OBJECT_TYPES.BRUSH &&
+    fashionPreset(selectedObjects[0]?.fashion?.id) ? selectedObjects[0] : null;
+  function openFashionBrushes(stroke = null) {
+    setPanelDrawerOpen(false);
+    setTrimsOpen(false);
+    setFashionDialog({
+      target: stroke?.id,
+      initial: stroke ? {
+        ...stroke.fashion, color: stroke.color, size: stroke.strokeWidth, opacity: stroke.strokeOpacity,
+      } : fashionBrush ? {
+        ...brush.fashion, color: colours.primary, size: brush.size, opacity: brush.opacity,
+      } : {},
+    });
+  }
+  function applyFashionBrush({id, name, color, size, spacing, opacity, straight}) {
+    const fashion = {id, name, spacing, straight};
+    if (fashionDialog.target) {
+      const stroke = objects[fashionDialog.target];
+      if (!stroke || !updateObject(stroke.id, {
+        fashion, name, color, size, strokeWidth:size, strokeOpacity:opacity,
+        style: {...stroke.style, color, stroke:color, fill:color, strokeWidth:size, opacity},
+      }, "Edit fashion stroke")) return showToast("Unlock this stroke and its layer to edit.", "error");
+    } else {
+      setPrimaryColor(color);
+      setBrushSettings({
+        ...createBrushSettingsFromPreset("technical-pen", {color}),
+        fashion, color, size, opacity, minimumSize:3, maximumSize:fashionPreset(id).group==="Trims" ? 100 : 300,
+      });
+      handleEditorToolSelection(EDITOR_TOOLS.BRUSH);
+    }
+    setFashionDialog(null);
+  }
+
   const handleToolShortcut = useCallback((key) => {
     const tool = TOOL_DEFINITIONS.find(item => item.enabled && item.shortcut.toLowerCase() === key);
     if (!tool) return false;
@@ -7843,18 +7880,21 @@ function FashionEditor() {
             {activeTool === EDITOR_TOOLS.BRUSH && (
               <PanelSection title="Professional Brush">
                 <div className="space-y-5">
+                  <button type="button" className="min-h-11 w-full rounded-lg border border-line bg-subtle text-sm font-semibold"
+                    onClick={()=>openFashionBrushes()}>Fashion brushes{fashionBrush ? " · "+fashionBrush.name : ""}</button>
                   <label className="block">
                     <span className="mb-2 block text-xs font-medium text-muted">
                       Brush preset
                     </span>
 
                     <select
-                      value={activeBrushPreset?.id || DEFAULT_BRUSH_PRESET_ID}
+                      value={fashionBrush ? "fashion" : activeBrushPreset?.id || DEFAULT_BRUSH_PRESET_ID}
                       onChange={(event) => {
                         handleBrushPresetChange(event.target.value);
                       }}
                       className="h-11 w-full rounded-md border border-line bg-surface px-3 text-xs text-ink outline-none focus:border-line"
                     >
+                      {fashionBrush && <option value="fashion">{fashionBrush.name}</option>}
                       {BRUSH_PRESETS.map((preset) => (
                         <option key={preset.id} value={preset.id}>
                           {preset.name}
@@ -7863,7 +7903,7 @@ function FashionEditor() {
                     </select>
                   </label>
 
-                  {activeBrushPreset && (
+                  {!fashionBrush && activeBrushPreset && (
                     <div className="rounded-md border border-line bg-subtle p-3">
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
@@ -7894,7 +7934,7 @@ function FashionEditor() {
 
                     <div className="grid grid-cols-2 gap-2">
                       {BRUSH_PRESETS.map((preset) => {
-                        const selected = preset.id === activeBrushPreset?.id;
+                        const selected = !fashionBrush && preset.id === activeBrushPreset?.id;
 
                         return (
                           <button
@@ -11914,6 +11954,11 @@ function FashionEditor() {
 
         <div className="h-5 w-px shrink-0 bg-subtle" />
 
+        {activeTool === EDITOR_TOOLS.BRUSH && <button type="button" onClick={()=>openFashionBrushes()}
+          className="shrink-0 rounded-lg px-2 text-xs font-semibold text-action">
+          {fashionBrush ? fashionBrush.name+" · Adjust" : "Fashion brushes"}</button>}
+        {selectedStroke && <button type="button" onClick={()=>openFashionBrushes(selectedStroke)}
+          className="shrink-0 rounded-lg px-2 text-xs font-semibold text-action">Edit stroke</button>}
         {activeSymmetryTool && (
           <>
             <HeaderButton
@@ -12009,12 +12054,13 @@ function FashionEditor() {
             <label className="flex shrink-0 items-center gap-2 text-xs text-muted">
               Preset
               <select
-                value={activeBrushPreset?.id || DEFAULT_BRUSH_PRESET_ID}
+                value={fashionBrush ? "fashion" : activeBrushPreset?.id || DEFAULT_BRUSH_PRESET_ID}
                 onChange={(event) => {
                   handleBrushPresetChange(event.target.value);
                 }}
                 className="h-9 max-w-44 rounded-md border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-line sm:max-w-52"
               >
+                {fashionBrush && <option value="fashion">{fashionBrush.name}</option>}
                 {BRUSH_PRESETS.map((preset) => (
                   <option key={preset.id} value={preset.id}>
                     {preset.name}
@@ -12065,7 +12111,7 @@ function FashionEditor() {
             </label>
 
             <span className="hidden shrink-0 rounded-md border border-line bg-surface px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-muted lg:inline-flex">
-              {activeBrushPreset?.renderMode || brush.renderMode || "line"}
+              {fashionBrush ? (brush.fashion.straight ? "Straight" : "Freehand") : activeBrushPreset?.renderMode || brush.renderMode || "line"}
             </span>
           </>
         )}
@@ -12722,6 +12768,7 @@ function FashionEditor() {
 
         {!focusMode && editorViewMode === "2d" && ui.leftPanelOpen !== false && (
           <aside aria-label="Drawing tools" className="hidden w-36 shrink-0 flex-col items-center gap-0.5 overflow-x-hidden overflow-y-auto border-r border-line bg-surface p-1.5 md:flex">
+            <button type="button" className="min-h-11 w-full shrink-0 rounded-md bg-action text-xs font-semibold text-on-action" onClick={()=>openFashionBrushes()}>Fashion brushes</button>
             <button type="button" className="min-h-10 w-full shrink-0 rounded-md border border-line bg-subtle text-xs font-semibold" onClick={()=>setTrimsOpen(true)}>Accessories</button>
             {TOOL_DEFINITIONS.map((tool) => (
               <ToolButton
@@ -12912,7 +12959,8 @@ function FashionEditor() {
               {tool.label}
             </button>
           ))}
-          <button type="button" aria-label="Accessories and trims" onClick={()=>setTrimsOpen(true)} className="min-h-11 rounded-md text-action hover:bg-subtle">Trims</button>
+          <button type="button" aria-label="Fashion brushes and accessories" aria-haspopup="dialog"
+            onClick={()=>openFashionBrushes()} className="min-h-11 rounded-md text-action hover:bg-subtle">Brushes</button>
           <button type="button" onClick={openLayersPanel} className="min-h-11 rounded-md text-muted hover:bg-subtle">Layers</button>
           <select aria-label="More drawing tools" value={MOBILE_EXTRA_TOOLS.some(tool => tool.id === activeTool) ? activeTool : ""}
             onChange={event => handleEditorToolSelection(event.target.value)}
@@ -13741,7 +13789,11 @@ function FashionEditor() {
         source={selectedImageObject.src || selectedImageObject.dataUrl || selectedImageObject.source || selectedImageObject.imageSource || selectedImageObject.asset?.dataUrl}
         onClose={()=>setMaskImageId(null)}
         onApply={file=>importImageFile(file,{mode:"replace",objectId:maskImageId})}/>}
+      {fashionDialog && <FashionBrushDialog initial={fashionDialog.initial} editing={Boolean(fashionDialog.target)}
+        onTrims={()=>{setFashionDialog(null);setTrimsOpen(true);}}
+        onApply={applyFashionBrush} onClose={()=>setFashionDialog(null)}/>}
       {trimsOpen && <TrimsDialog
+        onBrushes={()=>openFashionBrushes()}
         regions={selectedClothingArtworkEditable && !selectedImageLocked ? selectedClothingArtworkRegions : []}
         onClose={()=>setTrimsOpen(false)}
         onInsert={async (file,region)=>{

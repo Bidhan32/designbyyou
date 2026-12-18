@@ -79,7 +79,7 @@ function paintTrim(canvas,{kind,colour,count,spacing,bend,holes}){
   }
 }
 
-export default function TrimsDialog({regions,onClose,onInsert}){
+export default function TrimsDialog({regions,onClose,onInsert,onBrushes}){
   const [kind,setKind]=useState("Button");
   const [colour,setColour]=useState("#b38a51");
   const [count,setCount]=useState(1);
@@ -104,6 +104,8 @@ export default function TrimsDialog({regions,onClose,onInsert}){
     <section role="dialog" aria-modal="true" aria-label="Accessories and trims" ref={dialog} tabIndex={-1} className="flex max-h-[96dvh] w-full max-w-xl flex-col rounded-xl bg-surface text-ink">
       <header className="flex items-center justify-between border-b border-line p-2"><h2 className="font-semibold">Accessories &amp; trims</h2><button type="button" disabled={busy} className={control} onClick={onClose}>Cancel</button></header>
       <div className="min-h-0 overflow-y-auto p-3">
+        {onBrushes && <button type="button" disabled={busy} onClick={onBrushes}
+          className="mb-3 min-h-11 w-full rounded-lg bg-subtle text-sm font-semibold text-action">Draw along a path · Fashion brushes</button>}
         <div className="flex flex-wrap gap-1">{kinds.map((label,i)=><button type="button" className={control} key={label} aria-pressed={label===kind} onClick={()=>{setKind(label);setCount([1,6,12,14,6][i]);}}>{label}</button>)}</div>
         <div className="mt-3 grid grid-cols-[32%_minmax(0,1fr)] gap-3">
           <div className="grid min-h-44 place-items-center rounded-md bg-subtle p-2"><canvas ref={canvas} className="max-h-[40dvh] max-w-full" aria-label="Trim preview"/></div>

@@ -39,12 +39,21 @@ export function silhouette(image) {
   return canvas;
 }
 
+const previewBuffers=new WeakMap();
 export function drawFabric(canvas,image,marks,settings,preview=false){
   const {width:w,height:h}=canvas;
   const ctx=canvas.getContext("2d");
   ctx.clearRect(0,0,w,h);
   ctx.drawImage(image,0,0,w,h);
-  const layer=surface(w,h), paint=layer.getContext("2d");
+  let buffers=preview && previewBuffers.get(canvas);
+  if(!buffers || buffers.layer.width!==w || buffers.layer.height!==h){
+    buffers={layer:surface(w,h)};
+    if(preview)previewBuffers.set(canvas,buffers);
+  }
+  const layer=buffers.layer, paint=layer.getContext("2d");
+  paint.globalCompositeOperation="source-over";
+  paint.fillStyle="#000";
+  paint.clearRect(0,0,w,h);
   for(const mark of marks){
     paint.globalCompositeOperation=mark.type==="erase"?"destination-out":"source-over";
     if(mark.type==="auto"){paint.drawImage(mark.mask,0,0,w,h);continue;}
@@ -79,9 +88,16 @@ export function drawFabric(canvas,image,marks,settings,preview=false){
   if(settings.shade){
     // Shade the fabric before compositing inside the original alpha.
     paint.globalCompositeOperation="multiply";
-    const mask=surface(w,h);
-    mask.getContext("2d").drawImage(layer,0,0);
+    const mask=buffers.mask ||= surface(w,h);
+    const maskCtx=mask.getContext("2d");
+    maskCtx.clearRect(0,0,w,h);
+    maskCtx.drawImage(layer,0,0);
+    // Openwork already exposes the original between threads. Full multiply
+    // would dye pale threads the base colour and make them disappear.
+    const sheer=settings.fabric?.id==="lace" || settings.fabric?.id==="mesh";
+    paint.globalAlpha=sheer ? .22 : 1;
     paint.drawImage(image,0,0,w,h);
+    paint.globalAlpha=1;
     paint.globalCompositeOperation="destination-in";
     paint.drawImage(mask,0,0);
   }

@@ -1442,6 +1442,13 @@ function buildBrushObject(
     return attachRenderedGeometry(
         {
             ...brushObject,
+            ...(session.strokeSettings.fashion && {
+                fashion: session.strokeSettings.fashion,
+                name: session.strokeSettings.fashion.name,
+                strokeWidth: session.strokeSettings.size,
+                strokeOpacity: session.strokeSettings.opacity,
+                color: session.strokeSettings.color
+            }),
 
             id:
                 options.id ||
@@ -2148,6 +2155,7 @@ export function createBrushTool(
 
         session = {
             objectId,
+            strokeSettings,
 
             strokeId,
 
