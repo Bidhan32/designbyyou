@@ -13,7 +13,8 @@ import React, {
 } from "react";
 import { Canvas, useThree, useFrame } from "@react-three/fiber";
 import { Html, OrbitControls, useGLTF } from "@react-three/drei";
-import { bindMesh, validPulls, attachBrush, MAX_PULLS } from "./meshLiquify.js";
+import { projectPrint } from "./garmentProjection.js";
+import { bindMesh, validPulls, attachBrush, strokeCount } from "./meshLiquify.js";
 import * as THREE from "three";
 import { Palette, ImagePlus, Layers3, Wrench, MousePointer2, ChevronDown, Search, Undo2, Redo2 } from "lucide-react";
 import { getClothingTemplate, getClothingTemplateArtworkBox, getClothingTemplateColourRegions } from "../templates/ClothingTemplates";
@@ -206,19 +207,7 @@ function Model({ shape, brush, fittedSize, onSnapshot, exportModel = false, mode
     const size = bounds.getSize(new THREE.Vector3());
     const center = bounds.getCenter(new THREE.Vector3());
     const scale = 2.65 / Math.max(size.x, size.y, size.z, 0.001);
-    // Keep a second UV set for full-garment prints. Adjacent panels sample
-    // identical texels at the same position, even after the mesh is pulled.
-    for(const [id,meshes] of meshesByRegion)for(const mesh of meshes){
-      const pos=mesh.geometry.attributes.position;
-      const uv=new Float32Array(pos.count*2),v=new THREE.Vector3();
-      for(let i=0;i<pos.count;i++){
-        v.fromBufferAttribute(pos,i).applyMatrix4(mesh.matrixWorld).sub(bounds.min);
-        const u=v.x/Math.max(.00001,size.x);
-        uv[i*2]=id.startsWith("back")?1-u:u;
-        uv[i*2+1]=v.y/Math.max(.00001,size.y);
-      }
-      mesh.geometry.setAttribute("uv1",new THREE.BufferAttribute(uv,2));
-    }
+    projectPrint(meshesByRegion,bounds,size);
     instance.position.sub(center);
     return { instance, size, scale, meshesByRegion, materialsByRegion, ownedGeometries,
       ownedMaterials, initialEmissive, originalShading, activeTextures, appliedConfig };
@@ -1588,7 +1577,7 @@ export default function Garment3DViewer({
             <div className="font-semibold">{selectedRegions.length === 1
               ? `Selected: ${regions.find((r) => r.id === selectedRegions[0])?.label || "1 region"}`
               : `${selectedRegions.length} areas selected`}</div>
-            <div className="mt-1 text-muted">{sculpt ? (shape?.length>=MAX_PULLS?"Shape limit reached. Undo or reset.":"Drag fabric to reshape. Done resumes orbit.") : placementMode ? "Click or drag: place logo/text · Orbit paused" : transformMode ? "Drag cyan handles to resize or rotate · Orbit paused" : "Click: select · Drag: orbit · Scroll: zoom"}</div>
+            <div className="mt-1 text-muted">{sculpt ? `Drag to reshape · ${strokeCount(shape)} strokes · Done to rotate` : placementMode ? "Click or drag: place logo/text · Orbit paused" : transformMode ? "Drag cyan handles to resize or rotate · Orbit paused" : "Click: select · Drag: orbit · Scroll: zoom"}</div>
             {placementDraft && <div className="mt-1 font-mono text-action">X {placementDraft.offsetX.toFixed(0)} · Y {placementDraft.offsetY.toFixed(0)}</div>}
             {transformDraft && <div className="mt-1 font-mono text-action">Size {transformDraft.scale.toFixed(2)}× · Angle {transformDraft.rotation.toFixed(0)}°</div>}
           </div>

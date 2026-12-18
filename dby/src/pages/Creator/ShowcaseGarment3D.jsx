@@ -21,6 +21,8 @@ import { Canvas, useThree } from "@react-three/fiber";
 import { Html, OrbitControls, useGLTF } from "@react-three/drei";
 
 import * as THREE from "three";
+import { projectPrint } from "../sketches/editor/garmentProjection.js";
+import { bindMesh,validPulls } from "../sketches/editor/meshLiquify.js";
 import { getClothingTemplate } from "../sketches/templates/ClothingTemplates.js";
 import { getGarment3DConfig } from "../sketches/templates/GarmentTemplateRegistry.js";
 
@@ -214,6 +216,7 @@ function PublishedGarment({ preview, configuration, onSnapshot }) {
       const id = configuration.regions.includes(node.name) ? node.name : parentRegion;
 
       if (node.isMesh) {
+        if(!id)geometriesOwned.push(node.geometry=node.geometry.clone());
 
         if (id) {
 
@@ -279,13 +282,16 @@ function PublishedGarment({ preview, configuration, onSnapshot }) {
 
     const center = box.getCenter(new THREE.Vector3());
 
+    projectPrint(regions,box,size);
     instance.position.sub(center);
 
     const scale = 2.65 / Math.max(size.x, size.y, size.z, 0.001);
 
+    const pulls=validPulls(preview.shape);
+    if(pulls.length)bindMesh(instance,2.65/scale).restore(pulls);
     return { instance, scale, materials, materialsOwned, geometriesOwned, textures };
 
-  }, [scene, configuration]);
+  }, [scene, configuration, preview.shape]);
 
   useEffect(() => {
 
@@ -301,7 +307,8 @@ function PublishedGarment({ preview, configuration, onSnapshot }) {
 
       const colour = safeColour(preview.colours?.[id]);
 
-      const source = preview.artwork?.[id]?.source;
+      const entry=preview.artwork?.[id];
+      const source=entry?.source || preview.prints?.[entry?.side];
 
       let texture = null;
 
@@ -310,6 +317,7 @@ function PublishedGarment({ preview, configuration, onSnapshot }) {
         try {
 
           texture = await makeTexture(source, colour);
+          if(entry?.side)texture.channel=1;
 
         } catch (error) {
 

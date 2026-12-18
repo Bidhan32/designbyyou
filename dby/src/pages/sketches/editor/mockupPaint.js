@@ -1,6 +1,6 @@
 import { pickArea } from "./paintSelection.js";
-import { panelGeometry, extractPaint } from "./studioPanels.js";
-import { waistSeam } from "./outfitSelection.js";
+import { panelGeometry, extractPaint, padPanel } from "./studioPanels.js";
+import { waistSeam,outfitWindows } from "./outfitSelection.js";
 import { silhouette } from "./imageFabric.js";
 
 // Coordinates belong to the two 768 x 1024 studio photographs.
@@ -103,7 +103,15 @@ export function mockupPainter(canvas,image,kind,config={}) {
   const light=surface(w,h), shade=light.getContext("2d");
   shade.drawImage(image,0,0,w,h);
   const pixels=shade.getImageData(0,0,w,h), data=pixels.data;
-  const seam=config.mask?waistSeam(data,base.getImageData(0,0,w,h).data,w,h):null;
+  const detectedAlpha=config.mask?base.getImageData(0,0,w,h).data:null;
+  const outfits=detectedAlpha?outfitWindows(detectedAlpha,w,h):[];
+  const groupPhoto=outfits.length>1;
+  if(groupPhoto)for(const outfit of outfits){
+    const {left,top,cw,ch}=outfit;
+    outfit.seam=waistSeam(shade.getImageData(left,top,cw,ch).data,
+      base.getImageData(left,top,cw,ch).data,cw,ch);
+  }
+  const seam=detectedAlpha && !groupPhoto?waistSeam(data,detectedAlpha,w,h):null;
   if(seam)parts.push("Upper garment","Lower garment");
   function garmentArea(ctx,lower){
     ctx.save();ctx.beginPath();ctx.moveTo(0,lower?h:0);
@@ -197,10 +205,20 @@ export function mockupPainter(canvas,image,kind,config={}) {
     const pad=Math.ceil(radius)+2;
     const dirty=()=>[Math.floor(Math.min(from.x,to.x))-pad,Math.floor(Math.min(from.y,to.y))-pad,
       Math.ceil(Math.abs(from.x-to.x))+2*pad,Math.ceil(Math.abs(from.y-to.y))+2*pad];
-    if(tool==="Pick"){
+    if(tool==="Pick" || tool==="Item"){
       scratch.clearRect(0,0,w,h);scratch.drawImage(image,0,0,w,h);
       const allowed=base.getImageData(0,0,w,h);
-      if(pickArea(scratch.getImageData(0,0,w,h),allowed,to.x,to.y,opt.tolerance))ctx.putImageData(allowed,0,0);
+      if(tool==="Item"){
+        const item=groupPhoto?outfits.find(o=>to.x>=o.left&&to.x<o.left+o.cw):{seam,left:0,top:0,cw:w};
+        if(item?.seam){
+          const lower=to.y>=item.top+item.seam[Math.floor(to.x)-item.left];
+          for(let x=item.left;x<item.left+item.cw;x++){
+            const boundary=item.top+item.seam[x-item.left];
+            for(let y=lower?0:boundary;y<(lower?boundary:h);y++)allowed.data[4*(y*w+x)+3]=0;
+          }
+        }
+      }
+      if(pickArea(scratch.getImageData(0,0,w,h),allowed,to.x,to.y,tool==="Item"?255:opt.tolerance))ctx.putImageData(allowed,0,0);
       return;
     }
     if(opt.warp){
@@ -271,22 +289,13 @@ export function mockupPainter(canvas,image,kind,config={}) {
       paint:l.painted?l.art.canvas.toDataURL("image/png"):null,selection:l.area.canvas.toDataURL("image/png")}));
   }
   function info(){
-    return {index,maxLayers,parts,split:!!seam,names:layers.map(l=>l.name),hidden:layers[index].hidden,painted:layers[index].painted};
+    return {index,maxLayers,parts,photo:!!config.mask,groupPhoto:!!groupPhoto,split:!!seam,names:layers.map(l=>l.name),hidden:layers[index].hidden,painted:layers[index].painted};
   }
   const detected=()=>config.mask?mask.toDataURL("image/png"):null;
-  // Only share the print when every visible layer covers the complete
-  // template. A custom mask must never spread onto another panel.
+  // Use the composited mask, including subtract strokes and transparent
+  // cutouts. Extend pixels only beyond the template, never across a mask hole.
   function continuous(opacity){
-    if(!panels.length || config.removed?.length)return;
-    const visible=layers.filter(l=>l.painted&&!l.hidden);
-    if(!visible.length)return;
-    const area=base.getImageData(0,0,w,h).data;
-    const print=surface(w,h),ctx=print.getContext("2d");
-    for(const l of visible){
-      const selected=l.area.getImageData(0,0,w,h).data;
-      for(let k=3;k<area.length;k+=4)if(Math.abs(area[k]-selected[k])>1)return;
-      ctx.drawImage(l.art.canvas,0,0);
-    }
+    if(!panels.length || !layers.some(l=>l.painted&&!l.hidden))return;
     const sides={};
     for(const side of new Set(panels.map(p=>p.side))){
       const points=panels.filter(p=>p.side===side).flatMap(({transform:m,box:b})=>[
@@ -295,7 +304,34 @@ export function mockupPainter(canvas,image,kind,config={}) {
       const x=Math.min(...xs),y=Math.min(...ys);
       const crop=surface(Math.ceil(Math.max(...xs)-x),Math.ceil(Math.max(...ys)-y));
       const c=crop.getContext("2d");
-      c.globalAlpha=opacity/100;c.drawImage(print,-x,-y);
+      c.translate(-x,-y);
+      for(const p of panels)if(p.side===side)c.fill(p.path,p.rule);
+      const inside=c.getImageData(0,0,crop.width,crop.height).data;
+      c.clearRect(x,y,crop.width,crop.height);
+      // Extend selection weights, never stripe colours. Nearest-colour
+      // padding creates steps where the model extends beyond the SVG.
+      const buffer=surface(crop.width,crop.height);
+      const layer=buffer.getContext("2d",{willReadFrequently:true});
+      layer.translate(-x,-y);
+      for(const l of layers){
+        if(!l.painted||l.hidden)continue;
+        layer.globalCompositeOperation="copy";
+        layer.drawImage(l.area.canvas,0,0);
+        const pixels=layer.getImageData(0,0,crop.width,crop.height);
+        // Cancel antialiasing at the outer silhouette only. A half-covered
+        // boundary texel must not tint a whole strip of the neighbouring seam.
+        for(let k=3;k<inside.length;k+=4)if(inside[k]>128 && inside[k]<255)
+          pixels.data[k]=255*pixels.data[k]/inside[k];
+        padPanel(pixels.data,inside.slice(),crop.width,crop.height);
+        layer.putImageData(pixels,0,0);
+        layer.globalCompositeOperation="source-in";
+        layer.drawImage(l.art.canvas,0,0);
+        c.drawImage(buffer,x,y);
+      }
+      if(opacity!==100){
+        c.globalCompositeOperation="destination-in";
+        c.globalAlpha=opacity/100;c.fillRect(x,y,crop.width,crop.height);
+      }
       sides[side]=crop.toDataURL("image/png");
     }
     return sides;

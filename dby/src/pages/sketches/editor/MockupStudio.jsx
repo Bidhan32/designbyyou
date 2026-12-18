@@ -20,7 +20,7 @@ async function decodeLayer(layer){
   };
   return {...layer,paint:layer.paint?await decode(layer.paint):null,selection:await decode(layer.selection)};
 }
-const stamps=["Fill","Stripes","Pick"];
+const stamps=["Fill","Stripes","Pick","Item"];
 export default function MockupStudio({kind,source,layout,initial,placing=!source,onApply,onClose}){
   const canvas=useRef(null),engine=useRef(null),frame=useRef(null),stroke=useRef(null);
   const [ready,setReady]=useState(false),[busy,setBusy]=useState(false);
@@ -53,11 +53,11 @@ export default function MockupStudio({kind,source,layout,initial,placing=!source
       }
       if(!live)return;
       const painter=mockupPainter(canvas.current,img,kind,{layout,layers,mask,removed:layout?.removed});
-      if(!kind && !layout && !layers)set(old=>({...old,masking:true,tool:"Pick"}));
+      if(!kind && !layout && !layers)set(old=>({...old,masking:true,tool:mask?"Item":"Pick"}));
       engine.current=painter;
       painter.render(current.current);
       inspect(painter.info());
-      setStatus(layers?"Saved paint layers restored.":kind||layout?"":painter.info().split?"Upper garment selected. Switch to the lower garment or the full outfit below.":mask?"Clothing detected. Tap Pick to isolate one item.":"Using the outline. Check the green selection before painting.");
+      setStatus(layers?"Saved paint layers restored.":kind||layout?"":painter.info().groupPhoto?"Multiple garments detected. Tap one with Item to isolate it.":painter.info().split?"Upper garment selected. Switch to the lower garment or the full outfit below.":mask?"Clothing detected. Use Item to select a garment or Pick for a colour.":"Using the outline. Check the green selection before painting.");
       setReady(true);
     }
     prepare().catch(()=>{if(live)setError("Could not open this image. Try a PNG or JPG upload.");});
@@ -117,6 +117,7 @@ export default function MockupStudio({kind,source,layout,initial,placing=!source
       const panels=layout?.linked?engine.current.project(opt.opacity):null;
       const file=panels?null:await imageFile(canvas.current,mockups[kind]?.name || "Garment artwork");
       const state={kind,templateId:layout?.id,base:kind||panels?null:source,layers:engine.current.serialize(),
+        projectionVersion:panels?2:undefined,
         continuous:panels?engine.current.continuous(opt.opacity):undefined,
         panelIds:panels?Object.keys(panels):undefined,
         detected:engine.current.detected(),
@@ -184,13 +185,13 @@ export default function MockupStudio({kind,source,layout,initial,placing=!source
           <div className="flex gap-1">
             {["Paint","Mask","Liquify"].map((name,i)=><button type="button" key={name} className={button+" flex-1"}
               aria-pressed={i===(opt.masking?1:opt.warp?2:0)} disabled={i===2 && !info?.painted}
-              onClick={()=>change({warp:i===2,masking:i===1,tool:["Brush","Pick","Push"][i],size:i===2?22:6})}>{name}</button>)}
+              onClick={()=>change({warp:i===2,masking:i===1,tool:["Brush",info?.photo?"Item":"Pick","Push"][i],size:i===2?22:6})}>{name}</button>)}
           </div>
-          <div className={opt.warp||opt.masking?"grid grid-cols-3 gap-1":"grid grid-cols-2 gap-1 min-[360px]:grid-cols-4 min-[580px]:grid-cols-2 min-[800px]:grid-cols-4"}>
-            {(opt.masking?["Pick","Add","Subtract"]:opt.warp?warpTools:tools).map(tool=><button type="button" key={tool} className={button} aria-pressed={opt.tool===tool}
+          <div className={opt.masking&&info?.photo?"grid grid-cols-4 gap-1":opt.warp||opt.masking?"grid grid-cols-3 gap-1":"grid grid-cols-2 gap-1 min-[360px]:grid-cols-4 min-[580px]:grid-cols-2 min-[800px]:grid-cols-4"}>
+            {(opt.masking?(info?.photo?["Item","Pick","Add","Subtract"]:["Pick","Add","Subtract"]):opt.warp?warpTools:tools).map(tool=><button type="button" key={tool} className={button} aria-pressed={opt.tool===tool}
               onClick={()=>change({tool})}>{tool}</button>)}
           </div>
-          <p className="text-xs text-muted" role="status">{opt.masking?"Green shows where this layer can paint. Pick a connected colour or brush to add and subtract. Return to Paint when ready.":opt.warp?"Drag to reshape paint inside the mask. Restore blends back toward the start of this warp.":
+          <p className="text-xs text-muted" role="status">{opt.tool==="Item"?"Tap a garment to select its connected fabric across colours. Green shows the selection.":opt.masking?"Green shows where this layer can paint. Pick a connected colour or brush to add and subtract. Return to Paint when ready.":opt.warp?"Drag to reshape paint inside the mask. Restore blends back toward the start of this warp.":
             stamp?"Tap to apply "+opt.tool.toLowerCase()+" inside the mask.":info?.painted?"Choose Liquify to bend this layer or add a layer for another part.":"Paint first to unlock Liquify. Use a layer for each garment part."}</p>
           {status && <p className="text-xs text-muted">{status}</p>}
           {info?.split && !opt.warp && <div className="grid grid-cols-3 gap-1">
@@ -213,7 +214,7 @@ export default function MockupStudio({kind,source,layout,initial,placing=!source
               <input type="color" aria-label="Custom colour" value={opt.color} onChange={e=>change({color:e.target.value})} className="size-10"/>
             </div>}
           </>}
-          {!["Fill","Pick"].includes(opt.tool) && slider("size",opt.tool==="Stripes"?"Stripe width":"Brush diameter",1,opt.warp?42:30)}
+          {!["Fill","Pick","Item"].includes(opt.tool) && slider("size",opt.tool==="Stripes"?"Stripe width":"Brush diameter",1,opt.warp?42:30)}
           {opt.tool==="Stripes" && <>{slider("gap","Gap",1,30)}{slider("angle","Angle",-90,90,"�")}</>}
           {opt.warp && slider("strength","Strength",5,100)}
           {!layout?.linked && slider("texture","Fabric shadows",0,100)}

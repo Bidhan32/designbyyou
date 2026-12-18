@@ -208,9 +208,10 @@ export async function createRegionTexture(templateId, regionId, clothColour, ent
   const box = entry.panelBox || getClothingTemplateArtworkBox(templateId, regionId);
   if (!box) return null;
   const image = await loadLocalImage(entry.source);
-  const unitW = Math.max(1, box.width);
-  const unitH = Math.max(1, box.height);
-  const scale = Math.min(MAX_CANVAS_EDGE / unitW, MAX_CANVAS_EDGE / unitH);
+  // Every panel sampling the same print must have the same texel grid.
+  const unitW = Math.max(1, entry.continuous ? image.naturalWidth : box.width);
+  const unitH = Math.max(1, entry.continuous ? image.naturalHeight : box.height);
+  const scale = Math.min(entry.continuous?1:Infinity,MAX_CANVAS_EDGE / unitW, MAX_CANVAS_EDGE / unitH);
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(128, Math.round(unitW * scale));
   canvas.height = Math.max(128, Math.round(unitH * scale));
@@ -220,7 +221,9 @@ export async function createRegionTexture(templateId, regionId, clothColour, ent
   ctx.imageSmoothingQuality = "high";
   ctx.fillStyle = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(clothColour || "") ? clothColour : "#ffffff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  if (entry.type === "pattern") {
+  if(entry.continuous){
+    ctx.drawImage(image,0,0,canvas.width,canvas.height);
+  } else if (entry.type === "pattern") {
     paintPattern(ctx, image, entry, canvas, unitW, unitH);
   } else {
     paintGraphic(ctx, image, entry, unitW, unitH, canvas.width / unitW, canvas.height / unitH);

@@ -215,6 +215,17 @@ test("uploads and saved looks are free; each new fitting reserves 10 credits", a
     assert.equal(refreshed.job_id,null);
     assert.equal((await render(front)).status,204);
     assert.equal((await rows()).revision,refreshed.revision);
+    const pulls=[{version:1,points:1,layout:123,unit:1e-6,data:"AA==",strokes:512},
+      ...Array(75).fill([0,0,0,.2,.012,0,0])];
+    await db.query("UPDATE editor_projects SET project_data=jsonb_set(project_data,'{objects,shirt,metadata,meshPulls}',$2::jsonb) WHERE owner_id=$1 AND preview_url IS NOT NULL",[owner,JSON.stringify(pulls)]);
+    const [reshaped]=await pending();
+    assert.notEqual(reshaped.appearance,front.appearance);
+    assert.equal((await render(front)).status,409);
+    const updated=await (await fetch(root+"/project-front-data?"+new URLSearchParams(reshaped))).json();
+    assert.deepEqual(updated.shape,pulls);
+    assert.equal((await render(reshaped)).status,204);
+    assert.equal((await pending()).length,0);
+    assert.notEqual((await rows()).revision,refreshed.revision);
     assert.equal(await balance(),0);
   } finally {
     if(server){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

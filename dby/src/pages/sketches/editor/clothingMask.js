@@ -1,5 +1,5 @@
 import { FilesetResolver, ImageSegmenter } from "@mediapipe/tasks-vision";
-import {refineEdges,removeFootwear} from "./outfitSelection.js";
+import {refineEdges,removeFootwear,repairFabric,outfitWindows,recoverEdges} from "./outfitSelection.js";
 
 const files=import.meta.glob("../../../../node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_*.*",
   {eager:true,query:"?url",import:"default"});
@@ -28,7 +28,8 @@ export async function clothingMask(image){
   const ctx=canvas.getContext("2d");
   ctx.fillStyle="white";ctx.fillRect(0,0,w,h);ctx.drawImage(image,0,0,w,h);
   const original=ctx.getImageData(0,0,w,h);
-  let output=null,first;
+  let first,confidence;
+  const protectedArea=new Uint8Array(w*h);
   // A second close crop gives small garments more model pixels. Keep
   // confident background and skin decisions from the full composition.
   segmenter.segment(canvas,({confidenceMasks:masks})=>{
@@ -36,44 +37,48 @@ export async function clothingMask(image){
     const alpha=ctx.createImageData(w,h);
     let person=0,count=0;
     for(let i=0;i<cloth.length;i++){
-      if(face[i]+skin[i]+hair[i]>.65)person++;
+      const nonFabric=face[i]+skin[i]+hair[i];
+      if(nonFabric>.65)person++;
+      if(nonFabric>.52)protectedArea[i]=1;
       if(cloth[i]>.6)count++;
       alpha.data[i*4+3]=255*(cloth[i]-.35)/.50;
     }
     if(person>w*h*.003 && count>w*h*.008){
-      first=alpha;
+      first=alpha;confidence=cloth.slice();
     }
   });
   if(!first)return null;
-  let left=w,right=0,top=h,bottom=0;
-  for(let i=0;i<w*h;i++)if(first.data[i*4+3]>80){
-    const x=i%w,y=Math.floor(i/w);
-    left=Math.min(left,x);right=Math.max(right,x);
-    top=Math.min(top,y);bottom=Math.max(bottom,y);
-  }
-  const pad=Math.ceil(Math.max(right-left,bottom-top)*.19);
-  left=Math.max(0,left-pad);top=Math.max(0,top-pad);
-  const cw=Math.min(w,right+pad+1)-left,ch=Math.min(h,bottom+pad+1)-top;
-  if(cw*ch<w*h*.78 && Math.min(cw,ch)>48){
+  const close=new Float32Array(w*h);
+  for(const {left,top,cw,ch} of outfitWindows(first.data,w,h)){
+    if(cw*ch>=w*h*.9 || Math.min(cw,ch)<32)continue;
     const crop=document.createElement("canvas");
     crop.width=cw;crop.height=ch;
-    crop.getContext("2d").drawImage(canvas,-left,-top);
+    const detail=crop.getContext("2d");
+    detail.fillStyle="white";detail.fillRect(0,0,cw,ch);
+    detail.drawImage(image,left*image.width/w,top*image.height/h,
+      cw*image.width/w,ch*image.height/h,0,0,cw,ch);
     try{
       segmenter.segment(crop,({confidenceMasks:masks})=>{
         const [,hair,skin,face,cloth]=masks.map(m=>m.getAsFloat32Array());
         for(let i=0;i<cloth.length;i++){
           const k=4*((top+Math.floor(i/cw))*w+left+i%cw)+3;
           const a=first.data[k];
-          if(!a)continue;
+          if(protectedArea[(k-3)/4])continue;
           const person=hair[i]+skin[i]+face[i];
-          if(person>.88 && cloth[i]<.08) first.data[k]=a*.08;
-          else if(a<255)first.data[k]=a*.6+102*Math.min(1,Math.max(0,(cloth[i]-.35)/.5));
+          if(person>.78 && cloth[i]<.12)protectedArea[(k-3)/4]=1;
+          else if(!a){close[(k-3)/4]=cloth[i];continue;}
+          else if(a<255){
+            close[(k-3)/4]=cloth[i];
+            first.data[k]=a*.6+102*Math.min(1,Math.max(0,(cloth[i]-.35)/.5));
+          }
         }
       });
     }catch{ /* The first pass remains usable on memory-constrained devices. */ }
   }
+  recoverEdges(first.data,confidence,close,protectedArea,w,h);
   refineEdges(original.data,first.data,w,h);
+  repairFabric(original.data,first.data,protectedArea,w,h);
   removeFootwear(first.data,w,h);
-  ctx.putImageData(first,0,0);output=canvas;
-  return output;
+  ctx.putImageData(first,0,0);
+  return canvas;
 }

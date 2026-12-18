@@ -1,11 +1,21 @@
 import { Matrix4, Vector3, Plane, Raycaster } from "three";
 
-export const MAX_PULLS=64;
+import {indexShape,packShape,readSnapshot,unpackShape} from "./meshSnapshot.js";
+
+// Older files have up to 512 individual strokes. New edits periodically
+// fold the previous batch into the mesh, retaining a short editable tail.
+const BATCH=128;
+export function strokeCount(pulls){
+  return pulls?.[0]?.version===1?pulls[0].strokes+pulls.length-1:pulls?.length||0;
+}
 export function validPulls(value){
-  return Array.isArray(value)?value.slice(0,MAX_PULLS).filter(p=>
+  if(!Array.isArray(value))return [];
+  const snapshot=readSnapshot(value[0]);
+  const tail=value.slice(snapshot?1:0,snapshot?BATCH+1:512).filter(p=>
     Array.isArray(p)&&p.length===7&&p.every(Number.isFinite)&&
     Math.hypot(...p.slice(0,3))<2 && p[3]>=.04 && p[3]<=.5 &&
-    Math.hypot(...p.slice(4))<=p[3]*.46):[];
+    Math.hypot(...p.slice(4))<=p[3]*.46);
+  return snapshot?[snapshot,...tail]:tail;
 }
 
 // Bind once in centred, unit-size garment space. All panels, including
@@ -62,25 +72,43 @@ export function bindMesh(root,span){
     }
     if(commit)footprint=null;
   }
-  let saved=[];
+  let saved=[],index;
+  function nextStroke(pulls,pull){
+    const count=pulls.length-(pulls[0]?.version===1?1:0);
+    if(count<BATCH)return [...pulls,pull];
+    const snapshot=packShape(meshes,index??=indexShape(meshes),strokeCount(pulls));
+    if(!snapshot)throw new Error("Unable to save this garment shape.");
+    return [snapshot,pull];
+  }
   function restore(pulls){
-    const append=pulls.length>=saved.length && saved.every((p,i)=>p.every((v,j)=>v===pulls[i][j]));
+    const snapshot=pulls[0]?.version===1?pulls[0]:null;
+    const append=pulls.length>=saved.length && (!snapshot || saved.length>0) &&
+      saved.every((p,i)=>Array.isArray(p)?Array.isArray(pulls[i])&&p.every((v,j)=>v===pulls[i][j]):
+        snapshot && p.strokes===snapshot.strokes&&p.data===snapshot.data&&p.unit===snapshot.unit&&p.layout===snapshot.layout);
+    const delta=!append && snapshot?unpackShape(index??=indexShape(meshes),snapshot):null;
     const start=append?saved.length:0;
     saved=pulls;
     if(footprint)apply([...footprint,0,0,0],false);
     if(!append)footprint=null;
     if(!append)for(const mesh of meshes){
-      const {g,pos,base,current,local,normal}=mesh;
+      const {g,pos,base,current,local,normal,inverse}=mesh;
       mesh.changed=true;
       current.set(base);
       for(let i=0;i<base.length;i+=3){
         v.fromArray(local,i);
+        if(delta){
+          const j=mesh.pointIds[i/3]*3;
+          if(delta[j] || delta[j+1] || delta[j+2]){
+            current[i]+=delta[j];current[i+1]+=delta[j+1];current[i+2]+=delta[j+2];
+            v.fromArray(current,i).applyMatrix4(inverse);
+          }
+        }
         pos.setXYZ(i/3,v.x,v.y,v.z);
       }
       pos.needsUpdate=true;
       if(normal)g.setAttribute("normal",normal.clone());
     }
-    for(const p of pulls.slice(start))apply(p,true);
+    for(const p of pulls.slice(Math.max(start,snapshot?1:0)))apply(p,true);
     for(const mesh of meshes){
       if(!mesh.changed)continue;
       const {g}=mesh;
@@ -89,7 +117,7 @@ export function bindMesh(root,span){
       g.computeBoundingBox();g.computeBoundingSphere();
     }
   }
-  return {restore,preview:p=>apply(p,false)};
+  return {restore,nextStroke,preview:p=>apply(p,false)};
 }
 
 export function attachBrush(canvas,camera,root,binding,span,pulls,radius,save,invalidate){
@@ -100,7 +128,7 @@ export function attachBrush(canvas,camera,root,binding,span,pulls,radius,save,in
     ray.setFromCamera({x:2*(e.clientX-rect.left)/rect.width-1,y:1-2*(e.clientY-rect.top)/rect.height},camera);
   }
   function down(e){
-    if(drag||!e.isPrimary||e.button!==0||pulls.length>=MAX_PULLS)return;
+    if(drag||!e.isPrimary||e.button!==0)return;
     aim(e);
     const hit=ray.intersectObject(root,true)[0];
     if(!hit)return;
@@ -130,7 +158,7 @@ export function attachBrush(canvas,camera,root,binding,span,pulls,radius,save,in
     if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);
     if(pull)binding.preview([...pull.slice(0,4),0,0,0]);
     invalidate();
-    if(e?.type==="pointerup"&&pull&&Math.hypot(...pull.slice(4))>.001)save([...pulls,pull]);
+    if(e?.type==="pointerup"&&pull&&Math.hypot(...pull.slice(4))>.001)save(binding.nextStroke(pulls,pull));
   }
   const events={pointerdown:down,pointermove:move,pointerup:finish,pointercancel:finish,lostpointercapture:finish};
   for(const [type,fn] of Object.entries(events))canvas.addEventListener(type,fn);

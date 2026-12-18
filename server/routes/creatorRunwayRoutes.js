@@ -163,9 +163,20 @@ router.delete("/hidden-images",mutations,async(req,res)=>{
   res.sendStatus(204);
 });
 // Only a single visible garment can supply the front for a project cover.
+// Keep old cache keys for legacy projects. Shape-only edits and new
+// mask projections must invalidate the same key at every lookup.
+const renderedGarments=`(
+  SELECT g.project_id,g.owner_id,g.object_key,g.model,g.colours,g.artwork,m,
+    CASE WHEN m->'meshPulls' IS NULL AND m #> '{paintStudio,continuous}' IS NULL
+      THEN g.appearance ELSE md5(jsonb_build_array(g.appearance,m->'meshPulls',
+        m #> '{paintStudio,continuous}',m #> '{paintStudio,projectionVersion}')::text) END AS appearance
+  FROM runway_project_garments g JOIN editor_projects ep ON ep.id=g.project_id AND ep.owner_id=g.owner_id
+  CROSS JOIN LATERAL (SELECT ep.project_data->'objects'->g.object_key->'metadata' AS m) meta
+  WHERE g.owner_id=$1
+)`;
 const singleFront=`WITH candidates AS (
   SELECT r.*, count(*) OVER(PARTITION BY r.project_id) AS garments
-  FROM runway_project_garments r JOIN editor_projects p ON p.id=r.project_id
+  FROM ${renderedGarments} r JOIN editor_projects p ON p.id=r.project_id
   WHERE r.owner_id=$1 AND NULLIF(p.preview_url,'') IS NOT NULL
 ) SELECT * FROM candidates WHERE garments=1`;
 const frontInput=multer({limits:{files:1,fields:3,parts:5,fileSize:maxBytes,fieldSize:1024}}).single("image");
@@ -187,10 +198,22 @@ router.get("/pending-project-fronts",async(req,res)=>{
 router.get("/project-front-data",async(req,res)=>{
   const params=frontParams(req.user.id,req.query);
   if(!params)return res.sendStatus(400);
-  const {rows}=await db.query(`SELECT model,colours,artwork FROM (${singleFront}) g
+  const {rows}=await db.query(`SELECT model,colours,artwork,
+        m->'meshPulls' AS shape,
+        CASE WHEN m #>> '{paintStudio,projectionVersion}'='2'
+          THEN m #> '{paintStudio,continuous}' END AS prints,
+        ARRAY(SELECT a.key FROM jsonb_each(CASE WHEN jsonb_typeof(m->'clothingArtwork')='object'
+          THEN m->'clothingArtwork' ELSE '{}'::jsonb END) AS a
+          WHERE a.value->>'source'=m->'clothingArtworkLayers'->a.key->'studio'->>'source') AS aligned FROM (${singleFront}) g
     WHERE project_id=$2 AND object_key=$3 AND appearance=$4`,params);
   if(!rows.length)return res.sendStatus(404);
-  res.json(rows[0]);
+  const {aligned,prints,...front}=rows[0];
+  for(const id of aligned||[]){
+    const source=prints?.[id.startsWith("back")?"back":"front"];
+    if(typeof source==="string" && source.startsWith("data:image/png;base64,") && front.artwork?.[id])
+      front.artwork[id].continuous=source;
+  }
+  res.json(front);
 });
 router.post("/project-fronts",renderLimit,(req,res,next)=>frontInput(req,res,err=>
   err?res.status(400).json({message:"Invalid garment render."}):next()),async(req,res)=>{
@@ -232,7 +255,7 @@ const libraryImages = `WITH covers AS (
     md5(jsonb_build_array(g.appearance,g.front_id,CASE WHEN g.appearance IS NULL THEN p.version END)::text),p.updated_at FROM editor_projects p
   LEFT JOIN LATERAL (
     SELECT max(r.model) AS model,max(r.appearance) AS appearance, (array_agg(f.id))[1] AS front_id
-    FROM runway_project_garments r
+    FROM ${renderedGarments} r
     LEFT JOIN creator_runway_project_fronts f ON f.project_id=r.project_id
       AND f.object_key=r.object_key AND f.appearance=r.appearance
     WHERE r.project_id=p.id AND r.owner_id=$1 HAVING count(*)=1

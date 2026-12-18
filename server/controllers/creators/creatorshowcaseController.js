@@ -1483,7 +1483,13 @@ async function getPublicGarment3DPreview(designId) {
 
         region.value #> '{metadata,clothingColours}' AS colours,
 
-        region.value #> '{metadata,clothingArtwork}' AS artwork
+        region.value #> '{metadata,clothingArtwork}' AS artwork,
+        m->'meshPulls' AS shape,
+        CASE WHEN m #>> '{paintStudio,projectionVersion}'='2'
+          THEN m #> '{paintStudio,continuous}' END AS prints,
+        ARRAY(SELECT a.key FROM jsonb_each(CASE WHEN jsonb_typeof(m->'clothingArtwork')='object'
+          THEN m->'clothingArtwork' ELSE '{}'::jsonb END) AS a
+          WHERE a.value->>'source'=m->'clothingArtworkLayers'->a.key->'studio'->>'source') AS aligned
 
       FROM public.designs d
 
@@ -1502,6 +1508,7 @@ async function getPublicGarment3DPreview(designId) {
         END
 
       ) AS region(key, value)
+      CROSS JOIN LATERAL (SELECT region.value->'metadata' AS m) AS appearance
 
       WHERE d.id = $1::uuid
 
@@ -1565,6 +1572,22 @@ async function getPublicGarment3DPreview(designId) {
 
       : {};
 
+  // Only expose finite, bounded deformation vectors and flattened previews.
+  const shape=Array.isArray(garment.shape)?garment.shape.slice(0,512).filter(p=>
+    Array.isArray(p)&&p.length===7&&p.every(Number.isFinite)&&Math.hypot(...p.slice(0,3))<2&&
+    p[3]>=.04&&p[3]<=.5&&Math.hypot(...p.slice(4))<=p[3]*.46):[];
+  const s=garment.shape?.[0];
+  if(s?.version===1 && Number.isSafeInteger(s.strokes) && s.strokes>0 &&
+     Number.isInteger(s.points) && s.points>0 && s.points<=200000 &&
+     Number.isInteger(s.layout) && s.layout>=0 && s.layout<=0xffffffff &&
+     Number.isFinite(s.unit) && s.unit>0 && s.unit<=4/32767 &&
+     typeof s.data==="string" && s.data.length%4===0 &&
+     s.data.length<=4*Math.ceil((Math.ceil(s.points/8)+6*s.points)/3) &&
+     /^[A-Za-z0-9+/]+={0,2}$/.test(s.data)){
+    shape.unshift({version:1,points:s.points,strokes:s.strokes,layout:s.layout,unit:s.unit,data:s.data});
+  }
+  const prints={};
+  const aligned=new Set(Array.isArray(garment.aligned)?garment.aligned:[]);
   for (const id of regionIds) {
 
     const colour = rawColours[id];
@@ -1577,6 +1600,14 @@ async function getPublicGarment3DPreview(designId) {
 
         : "#ffffff";
 
+    const side=id.startsWith("back")?"back":"front";
+    if(aligned.has(id)&&garment.prints?.[side]){
+      if(!(side in prints))prints[side]=await makePublic3DOverlay(garment.prints[side]);
+      if(prints[side]){
+        artwork[id]={side,type:"image",fit:"fill"};
+        continue;
+      }
+    }
     const source = await makePublic3DOverlay(rawArtwork[id]?.source);
 
     if (source) {
@@ -1609,7 +1640,7 @@ async function getPublicGarment3DPreview(designId) {
 
   }
 
-  return { model, version: 1, colours, artwork };
+  return { model, version: 1, colours, artwork, shape, prints };
 
 }
 
