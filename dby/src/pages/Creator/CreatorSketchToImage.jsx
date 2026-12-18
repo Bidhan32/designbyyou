@@ -1,4 +1,5 @@
 import { RunwayAdd, SketchCompare } from "./SketchReview";
+import DesignWorkspace from "./DesignWorkspace";
 import ExpandResult from "../../components/ExpandResult";
 import SavedToolResults from "./SavedToolResults";
 import { previewableImage } from "../../components/generationImage";
@@ -356,6 +357,16 @@ export default function CreatorSketchToImage() {
               onChange={(event) => { setInstruction(event.target.value); requestKey.current = null; }}
               placeholder="Preserve the waist pleats, use a burgundy color, and keep the asymmetrical neckline."
               className="mt-2 w-full resize-y rounded-md border border-line bg-canvas p-2 text-base max-sm:h-20 sm:p-4 sm:text-sm leading-6 outline-none focus:border-line dark:bg-surface" />
+            <div className="mt-2 flex flex-wrap gap-1">
+              {Object.entries({
+                "Lace-up front":"Keep the crossed cord and eyelets down the center front. No button placket.",
+                "Contrast panels":"Preserve the dark and light fabric panels as separate colors. Match each sleeve independently.",
+                "Studded trim":"Reproduce the stud rows along the drawn bands with their exact spacing.",
+                "Exact artwork":"Preserve the position, scale, orientation and spelling of every visible graphic."
+              }).map(([label,note])=><button key={label} type="button" disabled={busy || Boolean(retry) || instruction.includes(note) || instruction.length+note.length+1>500}
+                className="min-h-10 rounded-full border border-line px-3 text-xs disabled:opacity-50"
+                onClick={()=>{setInstruction([instruction.trim(),note].filter(Boolean).join(" "));requestKey.current=null;}}>+ {label}</button>)}
+            </div>
             <p className="mt-1 text-right text-xs text-muted">{instruction.length} / 500</p>
             <p className="mt-3 text-xs leading-5 text-muted">Fabric and instructions apply to every sketch. AI rendering may change fine details.</p>
             {error && <div role="alert" className="mt-4 rounded-md border border-line bg-canvas p-3 text-sm text-action dark:bg-subtle">{error}</div>}
@@ -409,6 +420,8 @@ export default function CreatorSketchToImage() {
               </div>
             </div>
             {job?.created_at && <p className="mt-3 text-xs text-muted">{niceDate(job.created_at)} · {job.fabric} · {job.generation_mode}</p>}
+            {output && (!pieces.length || individual) && <DesignWorkspace key={output}
+              designId={"sketch-"+job.id+"-"+index} front={output} sketch={original} fabric={job.fabric}/>}
             {output && (!pieces.length || individual) && <RunwayAdd key={output} src={output}/>}
             <ToolBookingAction key={"tools-"+output} tool="Sketch to Image" src={output} />
             {output && <div className="mt-4 grid gap-3 sm:grid-cols-2">

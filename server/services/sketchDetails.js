@@ -1,6 +1,26 @@
 "use strict";
 const sharp = require("sharp");
 
+// Remove only uniform white canvas padding. Use the original for photos,
+// full-bleed art, sparse marks or uncertain borders. Never change retry hashes.
+async function frameSketch(buffer) {
+  const {data,info:{width:w,height:h}}=await sharp(buffer,{limitInputPixels:32000000})
+    .removeAlpha().toColourspace("srgb").raw().toBuffer({resolveWithObject:true});
+  let left=w,right=-1,top=h,bottom=-1;
+  for(let i=0;i<data.length;i+=3){
+    if(Math.min(data[i],data[i+1],data[i+2])>=248)continue;
+    const x=i/3%w,y=Math.floor(i/3/w);
+    left=Math.min(x,left);right=Math.max(x,right);top=Math.min(y,top);bottom=Math.max(y,bottom);
+  }
+  const width=right-left+1,height=bottom-top+1;
+  const pad=Math.ceil(Math.max(width,height)*.08);
+  if(Math.min(width,height)<64 || Math.min(left,top,w-right-1,h-bottom-1)<pad ||
+     (width+2*pad)*(height+2*pad)>w*h*.8)return buffer;
+  return sharp(buffer).extract({left:left-pad,top:top-pad,width:width+2*pad,height:height+2*pad})
+    .resize(1536,1536,{fit:"inside",withoutEnlargement:true})
+    .jpeg({quality:97,chromaSubsampling:"4:4:4"}).toBuffer();
+}
+
 // Measure broad dark panels separately from fine pen strokes and paper shading.
 // Directions are always from the viewer's perspective.
 async function panelContrast(buffer) {
@@ -37,4 +57,4 @@ function sheetPieces(url,count) {
     return url.replace("/image/upload/","/image/upload/"+crop+"/");
   });
 }
-module.exports={describeSketch,panelContrast,sheetPieces};
+module.exports={describeSketch,panelContrast,sheetPieces,frameSketch};

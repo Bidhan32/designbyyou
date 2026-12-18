@@ -3,7 +3,7 @@
 const { submitImage, getImageStatus } = require("./ai/falImageQueue");
 const LEGACY = "fal-ai/flux-pro/kontext";
 const MODEL = "fal-ai/nano-banana-2/edit";
-const { describeSketch } = require("./sketchDetails");
+const { describeSketch, frameSketch } = require("./sketchDetails");
 
 async function startSketchEdit({ sketchBuffer, instruction, model = MODEL }) {
   const reference = "data:image/jpeg;base64," + sketchBuffer.toString("base64");
@@ -22,6 +22,8 @@ function sheetOf(token) {
 
 async function startSketchSheet(buffers, instruction, hash, previous, modelName = MODEL) {
   const model = previous?.v === 1 || modelName === LEGACY ? LEGACY : MODEL;
+  if(model===MODEL) buffers=await Promise.all(buffers.map((buffer,i)=>
+    previous?.ids[i] ? buffer : frameSketch(buffer).catch(()=>buffer)));
   const directions = await Promise.all(buffers.map(async (buffer,i)=>{
     if(previous?.ids[i]) return "";
     const detail=await describeSketch(buffer).catch(()=>"");

@@ -35,6 +35,7 @@ import GarmentTemplateBrowser from "./GarmentTemplateBrowser";
 import GarmentTextControls, { GarmentTextStyleFields } from "./GarmentTextControls";
 import GarmentPatternControls from "./GarmentPatternControls";
 import TrimsDialog from "./TrimsDialog";
+import MockupStudio from "./MockupStudio";
 import FashionBrushDialog from "./FashionBrushDialog";
 import { fashionPreset } from "../brushes/StampBrush";
 import ImageFabricDialog from "./ImageFabricDialog";
@@ -2008,6 +2009,7 @@ function FashionEditor() {
   const aiFashionControllerRef = useRef(null);
 
   const saveInFlightRef = useRef(false);
+  const preparingTool = useRef(false);
 
   const skipNextRouteLoadRef = useRef(null);
 
@@ -2280,6 +2282,7 @@ function FashionEditor() {
   // This is UI state only; saved garment selection and artwork stay unchanged.
   const [garmentLibraryOpen, setGarmentLibraryOpen] = useState(false);
   const [maskImageId,setMaskImageId] = useState(null);
+  const [mockup,setMockup] = useState(null);
   const [trimsOpen,setTrimsOpen] = useState(false);
   const [fashionDialog, setFashionDialog] = useState(null);
   const [maskGarmentId, setMaskGarmentId] = useState(null);
@@ -4291,39 +4294,44 @@ function FashionEditor() {
   }, [projectLoading, projectSaving, showcaseSharing, objectCount, showToast, documentData.width, documentData.height, captureStagePngDataUrl]);
 
   const handleOpenCreativeTool = async (destination, sourceImage, modelBlob) => {
-    if (projectLoading || projectSaving || saveInFlightRef.current) return;
+    if (preparingTool.current) return;
+    if (projectLoading || projectSaving || saveInFlightRef.current) return showToast("Please wait for the project to finish loading or saving.");
     if (!signedInUser?.id) {
       showToast("Please sign in to use creator tools.", "error");
       return;
     }
+    preparingTool.current = true;
     try {
+      const snapshot = useFashionEditorStore.getState();
       const dimension = Math.max(1, numberOr(documentData.width, 1), numberOr(documentData.height, 1));
-      let image = sourceImage;
-      if (!image && selectedClothingTemplate && selectedImageObject) {
-        const node = stageRef.current?.findOne(item => item.getAttr("editorObjectId") === selectedImageObject.id);
-        if (!node) throw new Error("The selected garment is not ready.");
-        const bounds = node.getClientRect();
-        const size = Math.max(bounds.width, bounds.height);
-        if (!size) throw new Error("The selected garment is empty.");
-        image = node.toDataURL({ pixelRatio: clamp(1536 / size, 0.08, 2), mimeType: "image/png" });
-      } else if (!image) {
-        image = captureStagePngDataUrl({ pixelRatio: clamp(1536 / dimension, 0.08, 1) });
+      // Selection handles do not define export scope. Keep all visible artwork
+      // unless the 3D viewer provided an explicit render or model.
+      const modelOnly = destination === "image-to-3d" && modelBlob;
+      const capture = sourceImage || (modelOnly ? null : captureStagePngDataUrl({
+        pixelRatio: Math.min(1536 / dimension, 1), asBlob:true,
+      }));
+      showToast("Preparing your design…");
+      const [image,saved] = await Promise.all([capture,
+        snapshot.persistence.dirty ? handleSaveProject(null,{silent:true}) : true]);
+      const changed = () => {
+        const live = useFashionEditorStore.getState();
+        return !stageRef.current || live.document.id!==snapshot.document.id ||
+          live.revision!==snapshot.revision || live.persistence.dirty;
+      };
+      if (!saved || changed()) {
+        showToast(useFashionEditorStore.getState().persistence.error ||
+          "The design changed or could not be saved. Retry to send the latest version.", "error");
+        return;
       }
-      if (!image) throw new Error("The design preview is not ready yet.");
-      if (useFashionEditorStore.getState().persistence.dirty) {
-        const saved = await handleSaveProject(null, { silent: true });
-        if (!saved || useFashionEditorStore.getState().persistence.dirty) {
-          showToast(useFashionEditorStore.getState().persistence.error ||
-            "Your latest changes aren't saved yet. Retry saving before opening a tool.", "error");
-          return;
-        }
-      }
-      const handoff = destination === "image-to-3d" && modelBlob
+      const handoff = modelOnly
         ? prepareModelHandoff(modelBlob, signedInUser.id)
         : await prepareHandoff(image, signedInUser.id, destination, destination === "virtual-try-on" ? modelBlob : null);
+      if (changed()) return showToast("The design changed. Retry to send the latest version.", "error");
       navigate(toolPath(destination), { state: { handoff } });
     } catch {
       showToast("Could not prepare your design. Check that the canvas is ready and try again.", "error");
+    } finally {
+      preparingTool.current = false;
     }
   };
 
@@ -5149,7 +5157,7 @@ function FashionEditor() {
             operation ? "Apply image fabric" : "Replace image",
           );
 
-          showToast(operation ? "Fabric applied." : "Image replaced.");
+          showToast(operation?.mockup ? "Artwork applied." : operation ? "Fabric applied." : "Image replaced.");
 
           return;
         }
@@ -11959,6 +11967,12 @@ function FashionEditor() {
           {fashionBrush ? fashionBrush.name+" · Adjust" : "Fashion brushes"}</button>}
         {selectedStroke && <button type="button" onClick={()=>openFashionBrushes(selectedStroke)}
           className="shrink-0 rounded-lg px-2 text-xs font-semibold text-action">Edit stroke</button>}
+        {selectedImageObject && !selectedClothingTemplate && !selectedImageLocked &&
+          <button type="button" className="shrink-0 rounded-lg px-2 text-xs font-semibold text-action"
+            onClick={()=>setMockup({objectId:selectedImageObject.id,source:selectedImageObject.src || selectedImageObject.dataUrl ||
+              selectedImageObject.source || selectedImageObject.imageSource || selectedImageObject.asset?.dataUrl})}>
+            Paint &amp; Liquify
+          </button>}
         {activeSymmetryTool && (
           <>
             <HeaderButton
@@ -13787,6 +13801,13 @@ function FashionEditor() {
 
       {/* Full garment picker: always mounted so it also works with Layers tab
           selected and on mobile. No duplicate garment grid in Properties. */}
+      {mockup && <MockupStudio {...mockup} onClose={()=>setMockup(null)} onApply={async file=>{
+        if(mockup.objectId) return importImageFile(file,{mode:"replace",objectId:mockup.objectId,mockup:true});
+        if(!activeLayer || activeLayer.locked || activeLayer.visible===false) throw new Error("Choose a visible, unlocked layer.");
+        await importImageFile(file,{mode:"place",placement:{
+          placementWidth:documentData.width*.8,placementHeight:documentData.height*.8,
+        }});
+      }}/>}
       {maskImageId && selectedImageObject?.id === maskImageId && <ImageFabricDialog
         source={selectedImageObject.src || selectedImageObject.dataUrl || selectedImageObject.source || selectedImageObject.imageSource || selectedImageObject.asset?.dataUrl}
         onClose={()=>setMaskImageId(null)}
@@ -13816,6 +13837,7 @@ function FashionEditor() {
           colours={selectedClothingColours} artwork={selectedClothingArtwork}
           onApply={handleMultiRegionArtworkApply} onClose={() => setMaskGarmentId(null)} />}
       <GarmentTemplateBrowser
+        onMockup={kind=>{closeGarmentLibrary();setMockup({kind});}}
         open={garmentLibraryOpen}
         onClose={closeGarmentLibrary}
         templates={CLOTHING_TEMPLATES}

@@ -1,4 +1,5 @@
 import ExpandResult from "../../components/ExpandResult";
+import DesignWorkspace from "./DesignWorkspace";
 import SavedToolResults from "./SavedToolResults";
 import { useConfirmation } from "../../components/ConfirmationProvider";
 import { useGenerationSelection } from "../../components/generationImage";
@@ -343,14 +344,15 @@ export default function CreatorMultiViewGenerator() {
             <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
               <UploadBox id="mv-source" label="Front / original image" help="Your source of truth for garment details." file={source} preview={sourcePreview} disabled={busy} inputRef={sourceInput} onChange={f => updateFile("source", f)} />
               <div>
-                <UploadBox id="mv-context" label="Additional reference" help="Extra visual guidance for garment extraction. Side and back are generated from the isolated front." file={context} preview={contextPreview} optional disabled={busy} inputRef={contextInput} onChange={f => updateFile("context", f)} />
+                <UploadBox id="mv-context" label={subject==="packshot"?"Back reference":"Additional reference"} help={subject==="packshot"?"Use the same garment from behind to guide seams and artwork.":"Extra guidance for the selected subject."} file={context} preview={contextPreview} optional disabled={busy} inputRef={contextInput} onChange={f => updateFile("context", f)} />
                 {context && <button type="button" disabled={busy} onClick={() => { setContext(null); requestKey.current = null; if (contextInput.current) contextInput.current.value = ""; }} className="mt-2 text-xs font-semibold text-action disabled:opacity-50">Remove reference</button>}
               </div>
             </div>
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
               <div>
                 <label htmlFor="mv-subject" className="block text-xs font-bold uppercase tracking-wider">Generation type</label>
-                <select id="mv-subject" value={subject} disabled={busy} onChange={e => { setSubject(e.target.value); if (e.target.value === "garment") setKeepBackground(false); requestKey.current = null; }} className="mt-2 w-full rounded-md border border-line bg-surface p-3 text-sm">
+                <select id="mv-subject" value={subject} disabled={busy} onChange={e => { setSubject(e.target.value); if (e.target.value !== "model") setKeepBackground(false); requestKey.current = null; }} className="mt-2 w-full rounded-md border border-line bg-surface p-3 text-sm">
+                  <option value="packshot">Keep original garment front</option>
                   <option value="garment">Garment only</option>
                   <option value="model">Model wearing garment</option>
                 </select>
@@ -363,7 +365,7 @@ export default function CreatorMultiViewGenerator() {
               </div>
             </div>
             <label className="mt-5 flex items-center gap-3 text-sm">
-              <input type="checkbox" checked={subject === "garment" ? false : keepBackground} disabled={busy || subject === "garment"} onChange={e => { setKeepBackground(e.target.checked); requestKey.current = null; }} className="accent-action" /> Keep original background
+              <input type="checkbox" checked={subject === "model" && keepBackground} disabled={busy || subject !== "model"} onChange={e => { setKeepBackground(e.target.checked); requestKey.current = null; }} className="accent-action" /> Keep original background
             </label>
             {subject === "garment" && <p className="mt-2 text-xs leading-5 text-muted">Garment-only uses the same neutral product-photo background in all three views. People and mannequins are excluded from the requested results.</p>}
             <label htmlFor="mv-instruction" className="mt-5 block text-xs font-bold uppercase tracking-wider">Additional instructions (optional)</label>
@@ -373,7 +375,7 @@ export default function CreatorMultiViewGenerator() {
               <input type="checkbox" checked={consent} disabled={busy} onChange={e => setConsent(e.target.checked)} className="mt-1 accent-action" />
               <span>I own or have permission to use these images. I understand that uploaded references and generated views are stored in protected Creator history and processed by fal.ai.</span>
             </label>
-            <p className="mt-4 text-xs leading-5 text-muted">{subject === "garment" ? "Garment-only creates three AI views (front extraction, side and back)." : "On-model uses the original front plus two AI views."}</p>
+            <p className="mt-4 text-xs leading-5 text-muted">{subject === "garment" ? "Garment-only creates three AI views (front extraction, side and back)." : subject==="packshot"?"Use a finished garment photo without a person. Only the side and back are generated.":"On-model uses the original front plus two AI views."}</p>
             {error && <p role="alert" className="mt-4 rounded-md border border-line bg-canvas p-3 text-sm text-action dark:bg-subtle">{error}</p>}
             {preparingImage && <p role="status" className="mt-3 text-sm text-muted">Preparing images...</p>}
             <button type="submit" disabled={preparingImage || busy || !source || !consent} className="tool-action mt-6 flex min-h-9 w-full items-center justify-center gap-2 rounded-md bg-subtle px-5 text-sm font-bold text-ink transition hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50">
@@ -398,6 +400,9 @@ export default function CreatorMultiViewGenerator() {
                   <ViewCard title="Back" url={job.views?.back?.image_url} state={job.views?.back?.status} error={job.views?.back?.error_message} onOpen={() => openAsset(job, "back")} onDownload={() => openAsset(job, "back", true)} />
                 </div>
                 <p className="mt-3 text-xs text-muted">{dateLabel(job.created_at)} · {job.subject_type} · {job.generation_mode}</p>
+                {job.subject_type==="garment" && job.front?.image_url && ["completed","partial"].includes(job.status) &&
+                  <DesignWorkspace key={"views-"+job.id} designId={"views-"+job.id} viewId={job.id} front={job.front.image_url}
+                    side={job.views?.side?.image_url} back={job.views?.back?.image_url}/>}
                 {["completed", "partial"].includes(job.status) && <ToolBookingAction key={job.id} tool="Multi-View Generator" views={[
                   { label: job.front_generated ? "Front" : "Front (original)", src: job.front?.image_url },
                   { label: "Right Side", src: job.views?.side?.image_url },

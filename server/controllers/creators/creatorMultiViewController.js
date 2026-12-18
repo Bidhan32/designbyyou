@@ -104,7 +104,10 @@ exports.start = async (req, res) => {
     return fail(res, 400, "PERMISSION_REQUIRED", "Confirm you have permission to use these uploaded images.");
   }
   const mode = body.generation_mode || "fast";
-  const subject = body.subject_type || "garment";
+  // A finished flat lay already has a front. As with model jobs, only
+  // reserve credits for the two views that will actually be generated.
+  const preserveFront = body.subject_type === "packshot";
+  const subject = preserveFront ? "garment" : body.subject_type || "garment";
   const keepBackground = body.keep_background === "true";
   const instruction = typeof body.instruction === "string" ? body.instruction.replace(/\u0000/g, "").trim() : "";
   const requestKey = body.request_key || crypto.randomUUID();
@@ -156,7 +159,7 @@ exports.start = async (req, res) => {
         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
         [creatorId, requestKey, subject, mode, keepBackground, instruction, multi.FAL_MODEL]);
       jobId = row.rows[0].id;
-      if (subject === "garment") {
+      if (subject === "garment" && !preserveFront) {
         // Normalize person-worn source into garment-only front FIRST.
         // Side and back cannot begin until that front exists.
         await client.query(`INSERT INTO public.creator_multi_view_images (job_id,view,status)
@@ -197,7 +200,7 @@ exports.start = async (req, res) => {
   // For garment-only: extract a true standalone garment FRONT first.
   // Its saved output becomes the source for SIDE and BACK on later polls.
   // Model mode retains the previous two-call behavior.
-  const firstViews = subject === "garment" ? ["front"] : VIEWS;
+  const firstViews = subject === "garment" && !preserveFront ? ["front"] : VIEWS;
   for (const view of firstViews) {
     try {
       const predictionId = await multi.startView({
@@ -333,6 +336,17 @@ exports.status = async (req, res) => {
   try {
     const initial = await getJob(creatorId, jobId);
     if (!initial) return fail(res, 404, "NOT_FOUND", "View set not found.");
+    // Private download links expire and may not allow cross-origin canvas reads.
+    // Resolve only this creator's stored garment front, never a supplied URL.
+    if (req.query?.asset === "front") {
+      const front = initial.views.find(item => item.view === "front");
+      const id = front ? front.output_public_id : initial.row.source_public_id;
+      if (initial.row.subject_type !== "garment" || !id || (front && front.status !== "completed")) {
+        return fail(res, 404, "FRONT_UNAVAILABLE", "The garment front is unavailable.");
+      }
+      const bytes = await multi.readStoredImage(id, creatorId, jobId, front ? "front" : "source");
+      return res.set("Cache-Control","private, no-store").type("image/jpeg").send(bytes);
+    }
     // Parallel polls, but DB claim prevents duplicate saves.
     const results = await Promise.allSettled(initial.views.map(v => advanceView(creatorId, jobId, v, initial.row.render_model)));
     if (results.some(r => r.status === "rejected")) {

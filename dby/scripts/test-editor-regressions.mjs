@@ -5,6 +5,72 @@ import { textileTile, textiles } from "../src/pages/sketches/brushes/TextileBrus
 import { drawFabric } from "../src/pages/sketches/editor/imageFabric.js";
 import { useFashionEditorStore } from "../src/pages/sketches/useFashionEditorStore.js";
 import assert from "node:assert/strict";
+import { newPack, campaignPrompt, viewForm } from "../src/pages/Creator/studioDesign.js";
+
+test("workspace keeps front and rear roles, carries fabric and leaves sizes unguessed",()=>{
+  const front=new Blob(["front"],{type:"image/png"}),rear=new File(["back"],"back.jpg",{type:"image/jpeg"});
+  const data=viewForm(front,rear,"  plain rear  ","demo");
+  assert.equal(data.get("source_image").name,"front.png");
+  assert.equal(data.get("context_image").name,"back.jpg");
+  assert.equal(data.get("subject_type"),"packshot");
+  assert.equal(data.get("instruction"),"plain rear");
+  assert.equal(data.get("request_key"),"demo");
+  const pack=newPack("denim");
+  assert.equal(pack.materials[0][1],"denim");
+  assert.ok(pack.measurements.every(row=>row.slice(1).every(value=>value==="")));
+  assert.equal(newPack("as-drawn").materials[0][1],"");
+  const prompt=campaignPrompt("Instant film","Walking","Warm afternoon");
+  assert.match(prompt,/instant-film border/);
+  assert.match(prompt,/walking toward camera/);
+  assert.match(prompt,/Warm afternoon/);
+  assert.ok(prompt.length+350<1000);
+});
+import { liquify, mockupPainter } from "../src/pages/sketches/editor/mockupPaint.js";
+
+test("Liquify affects only the footprint and Restore recovers the original paint", async () => {
+  const {createCanvas}=await import("canvas");
+  const ctx=createCanvas(80,80).getContext("2d");
+  ctx.fillStyle="#ff6020";
+  ctx.fillRect(0,0,39,80);
+  const original=ctx.getImageData(0,0,80,80);
+  for(const mode of ["Push","Twirl","Expand","Pinch","Smooth"]){
+    ctx.putImageData(original,0,0);
+    liquify(ctx,mode,40,40,8,0,24,1,original);
+    assert.notDeepEqual(ctx.getImageData(0,0,80,80).data,original.data,mode);
+    assert.deepEqual([...ctx.getImageData(5,5,1,1).data],[255,96,32,255]);
+    if(mode==="Push")assert.equal(ctx.getImageData(40,40,1,1).data[3],255);
+    liquify(ctx,"Restore",40,40,0,0,24,1,original);
+    assert.equal(ctx.getImageData(40,40,1,1).data[3],0);
+  }
+});
+
+test("Mockup paint respects transparency, comparison and undo/redo", async () => {
+  const {createCanvas}=await import("canvas");
+  const previous=globalThis.document;
+  try{
+    globalThis.document={createElement:()=>createCanvas(1,1)};
+    const blank=createCanvas(80,80),out=createCanvas(1,1);
+    blank.naturalWidth=blank.naturalHeight=80;
+    blank.getContext("2d").fillStyle="#c0c0c0";
+    blank.getContext("2d").fillRect(10,10,60,60);
+    const studio=mockupPainter(out,blank,"hoodie");
+    const opt={tool:"Fill",color:"#ff0000",size:6,opacity:100,texture:100,detect:true};
+    const pixel=x=>[...out.getContext("2d").getImageData(x,40,1,1).data];
+    studio.begin();studio.paint(opt);studio.render(opt);
+    assert.equal(pixel(0)[3],0);
+    const red=pixel(40);
+    assert.ok(red[0]>250 && red[1]<3);
+    studio.render(opt,true);
+    assert.deepEqual(pixel(40),[192,192,192,255]);
+    studio.history(true);studio.render(opt);
+    assert.deepEqual(pixel(40),[192,192,192,255]);
+    studio.history(false);studio.render(opt);
+    assert.deepEqual(pixel(40),red);
+  }finally{
+    if(previous===undefined)delete globalThis.document;
+    else globalThis.document=previous;
+  }
+});
 
 test("fashion repeats follow arc length, rotate at corners and handle a tap", async () => {
   const {createCanvas} = await import("canvas");

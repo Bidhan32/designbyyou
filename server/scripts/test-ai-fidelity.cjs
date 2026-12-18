@@ -14,6 +14,70 @@ const costume = require("../services/FashnCostumeExtractorService");
 const tryOn = require("../services/FashnCreatorTryOnService");
 const sharp = require("sharp");
 
+test("packshots insert only two billable views and restrict saved front reads to the creator",async t=>{
+  const owner=crypto.randomUUID(),id=crypto.randomUUID();
+  const path=require.resolve("../config/db");
+  const queries=[],views=[];
+  const db={
+    connect:async()=>({release(){},query:async sql=>{
+      queries.push(sql);
+      if(sql.includes("COUNT(*)"))return {rows:[{n:0}]};
+      if(sql.includes("RETURNING id"))return {rows:[{id}]};
+      return {rows:[]};
+    }}),
+    query:async(sql,args)=>{
+      if(sql.startsWith("SELECT * FROM public.creator_multi_view_jobs")){
+        assert.match(sql,/creator_id=\$2/);
+        return {rows:args[1]===owner?[{id,source_public_id:"source",subject_type:"garment"}]:[]};
+      }
+      return {rows:views.map(view=>({view,status:"processing"}))};
+    }
+  };
+  const old=require.cache[path],env={...process.env};
+  const controllerPath=require.resolve("../controllers/creators/creatorMultiViewController");
+  t.after(()=>{
+    delete require.cache[controllerPath];
+    if(old)require.cache[path]=old;else delete require.cache[path];
+    for(const name of ["MULTI_VIEW_ENABLED","FAL_KEY"]){
+      if(env[name]===undefined)delete process.env[name];else process.env[name]=env[name];
+    }
+  });
+  process.env.MULTI_VIEW_ENABLED="true";process.env.FAL_KEY="mock";
+  require.cache[path]={id:path,filename:path,loaded:true,exports:db};
+  const controller=require(controllerPath);
+  t.mock.method(multi,"prepareUpload",async file=>file);
+  t.mock.method(multi,"saveImage",async()=> "source");
+  t.mock.method(multi,"signedUrls",key=>({image_url:key}));
+  t.mock.method(multi,"startView",async options=>{views.push(options.view);return "mock";});
+  const read=t.mock.method(multi,"readStoredImage",async()=>Buffer.from("owned"));
+  const req={user:{id:owner,role:"creator"},files:{source_image:[Buffer.from("front")]},
+    body:{consent:"true",subject_type:"packshot"},params:{jobId:id},query:{asset:"front"}};
+  const res={status(code){this.code=code;return this;},json(data){this.body=data;},set(){return this;},type(){return this;},send(data){this.bytes=data;}};
+  await controller.start(req,res);
+  assert.equal(res.code,202);
+  assert.deepEqual(views,["side","back"]);
+  assert.doesNotMatch(queries.find(q=>q.includes("INSERT INTO public.creator_multi_view_images")),/front/);
+  assert.equal(res.body.data.front_generated,false);
+  await controller.status({...req,user:{...req.user,id:crypto.randomUUID()}},res);
+  assert.equal(res.code,404);assert.equal(read.mock.callCount(),0);
+  await controller.status(req,res);
+  assert.deepEqual(read.mock.calls[0].arguments,["source",owner,id,"source"]);
+  assert.equal(res.bytes.toString(),"owned");
+});
+
+test("approved front and optional rear guide keep the same order in both requested angles",async()=>{
+  calls.length=0;
+  for(const view of ["side","back"]){
+    await multi.startView({renderModel:multi.FAL_MODEL,sourceBuffer:Buffer.from("approved"),
+      contextBuffer:Buffer.from("rear"),view,subjectType:"garment",generationMode:"quality",seed:42});
+    const {payload}=calls.at(-1);
+    assert.deepEqual(payload.image_urls.map(url=>Buffer.from(url.split(",")[1],"base64").toString()),["approved","rear"]);
+    assert.match(payload.prompt,/Image 2 is the back reference/);
+    assert.match(payload.prompt,/Do not copy front-only/);
+    assert.equal(payload.seed,42);
+  }
+});
+
 test("try-on sends repeatable high-fidelity settings with private inputs", async () => {
   calls.length = 0;
   await tryOn.startPrediction({personDataUri:"person",garmentDataUri:"garment",category:"tops",mode:"quality",garmentPhotoType:"flat-lay"});

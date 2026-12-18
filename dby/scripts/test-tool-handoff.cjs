@@ -66,12 +66,13 @@ test("the selected view reaches each destination once, scoped to its creator", a
   await act(() => root.unmount());
   const receivedTryOn = [];
   const model = new Blob(["glTF original"], {type:"model/gltf-binary"});
-  const tryOnHandoff = await prepareHandoff("garment", "creator", "virtual-try-on", model);
+  const tryOnHandoff = await prepareHandoff(new Blob(["garment"],{type:"image/png"}), "creator", "virtual-try-on", model);
   function TryOnReceiver() { useToolHandoff((file, originalModel) => receivedTryOn.push({file, originalModel})); return null; }
   const tryOnRoot = createRoot(document.querySelector("main"));
   await act(() => tryOnRoot.render(h(React.StrictMode,null,h(MemoryRouter,{initialEntries:[{pathname:toolPath("virtual-try-on"),state:{handoff:tryOnHandoff}}]},h(TryOnReceiver)))));
   await act(async () => new Promise(resolve => setTimeout(resolve, 10)));
   assert.equal(receivedTryOn.length, 1);
+  assert.equal(receivedTryOn[0].file.type,"image/png");
   assert.equal(await receivedTryOn[0].file.text(), "garment");
   assert.equal(await receivedTryOn[0].originalModel.text(), "glTF original");
   await act(() => tryOnRoot.unmount());

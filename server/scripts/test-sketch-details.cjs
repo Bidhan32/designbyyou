@@ -4,6 +4,19 @@ const sharp=require("sharp");
 const {sheetPieces}=require("../services/sketchDetails");
 const queue=require("../services/ai/falImageQueue");
 
+test("frame a small sketch without trimming edge art or a photographic background",async()=>{
+  const {frameSketch}=require("../services/sketchDetails");
+  const sample=(left,background)=>sharp({create:{width:600,height:600,channels:3,background}})
+    .composite([{input:{create:{width:200,height:300,channels:3,background:"#222222"}},left,top:120}])
+    .png().toBuffer();
+  const framed=await frameSketch(await sample(150,"white"));
+  const meta=await sharp(framed).metadata();
+  assert.equal(meta.width,248);assert.equal(meta.height,348);
+  for(const input of [await sample(0,"white"),await sample(150,"#eeeeee")]){
+    assert.equal(await frameSketch(input),input);
+  }
+});
+
 test("five centered garment crops preserve order, leave margins out and never invent slots",()=>{
   const url="https://res.cloudinary.com/example/image/upload/v9/garment.jpg";
   const pieces=sheetPieces(url,5);

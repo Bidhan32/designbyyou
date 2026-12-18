@@ -137,6 +137,7 @@ export default function GarmentTemplateBrowser({
   importing = false,
   canInsert = true,
   onChoose,
+  onMockup,
 }) {
   const [selectedId, setSelectedId] = useState(() => currentTemplateId || "");
   const [query, setQuery] = useState("");
@@ -266,6 +267,16 @@ export default function GarmentTemplateBrowser({
 
   const renderControls = (inDialog = false) => (
     <div className="space-y-3">
+      {onMockup && <div>
+        <h3 className="mb-2 text-xs font-semibold text-muted">Photo mockups · Paint &amp; Liquify</h3>
+        <div className="grid grid-cols-2 gap-2">
+          {["hoodie","jacket"].map(kind=><button type="button" key={kind}
+            className="flex items-center justify-center gap-2 rounded-xl border border-line bg-subtle p-1 text-xs font-semibold capitalize hover:border-action disabled:opacity-50"
+            disabled={!canInsert||busy||importing} onClick={()=>onMockup(kind)}>
+            <img className="h-14 w-11 object-contain" alt="" src={"/images/mockups/"+kind+".webp"}/>{kind}
+          </button>)}
+        </div>
+      </div>}
       <div className="relative">
         <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" aria-hidden="true" />
         <input

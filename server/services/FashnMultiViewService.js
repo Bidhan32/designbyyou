@@ -194,7 +194,8 @@ function viewPrompt({ view, subjectType, keepBackground, instruction }) {
       "Keep the framing, garment scale, neutral background and lighting " +
         "consistent with the front packshot.",
       "Do not show the garment being worn by any person, even partially.",
-      "Infer unseen rear details conservatively; do not invent decorative features.",
+      "Keep each sleeve on its physical side. In rear view the wearer's right sleeve appears on the viewer's right. Continue wraparound stripes at the exact seam height and width.",
+      "Do not copy front-only lettering, closures, chest pockets or graphics onto the rear. Infer unseen rear details conservatively; do not invent decorative features.",
       instruction ? `Additional garment details: ${instruction}` : "",
     ].filter(Boolean).join(" ");
   }
@@ -221,9 +222,10 @@ async function startView({ renderModel, sourceBuffer, contextBuffer, view, subje
     throw new MultiViewError("Invalid view for this generation type.", 400);
   }
   const image = toDataUri(sourceBuffer);
-  const context = contextBuffer && (subjectType === "model" || view === "front")
-    ? toDataUri(contextBuffer) : null;
-  const prompt = viewPrompt({ view, subjectType, keepBackground, instruction });
+  const context = contextBuffer ? toDataUri(contextBuffer) : null;
+  const rearGuide = subjectType === "garment" && view !== "front" && context;
+  const prompt = viewPrompt({ view, subjectType, keepBackground, instruction }) +
+    (rearGuide ? " Image 1 is the approved front. Image 2 is the back reference of this exact garment. Follow its rear seams, graphics, text, placement and closures, including a plain back when shown. Match fabric and scale to image 1. Output only the requested angle." : "");
   return submitImage(FAL_MODEL, {
     image_urls: context ? [image, context] : [image],
     prompt, seed, num_images: 1, output_format: "jpeg", sync_mode: true,

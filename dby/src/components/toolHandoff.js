@@ -28,10 +28,24 @@ export function prepareModelHandoff(blob, owner) {
   return id;
 }
 export async function prepareHandoff(src, owner, destination, modelBlob = null) {
+  const blob = src instanceof Blob && src.type==="image/png" && src.size && src.size<=5000000
+    ? src : await convertHandoff(src);
+  const file = new File([blob], blob.type === "image/png" ? "result.png" : "result.webp", { type: blob.type });
+  const id = crypto.randomUUID();
+  pending = { owner, destination, id, file, modelBlob };
+  return id;
+}
+
+export async function convertHandoff(src) {
   const image = new Image();
   image.crossOrigin = "anonymous";
-  image.src = src;
-  await image.decode();
+  const url = src instanceof Blob ? URL.createObjectURL(src) : null;
+  try {
+    image.src = url || src;
+    await image.decode();
+  } finally {
+    if (url) URL.revokeObjectURL(url);
+  }
   // All image tools accept multipart files. Preserve alpha and fine details.
   const limit = 5000000;
   const canvas = document.createElement("canvas");
@@ -49,10 +63,7 @@ export async function prepareHandoff(src, owner, destination, modelBlob = null) 
     if (blob && blob.size <= limit) break;
   }
   if (!blob || blob.size > limit) throw new Error("Image conversion failed");
-  const file = new File([blob], blob.type === "image/png" ? "result.png" : "result.webp", { type: blob.type });
-  const id = crypto.randomUUID();
-  pending = { owner, destination, id, file, modelBlob };
-  return id;
+  return blob;
 }
 
 export function useToolHandoff(accept, ready = true) {
