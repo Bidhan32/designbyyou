@@ -1722,12 +1722,8 @@ function validateCreatorGalleryFiles(files, rawCoverIndex) {
     }
     coverIndex = Number(raw);
   }
-  // Move chosen cover to display_order 1. Other images preserve upload order.
-  const ordered = [
-    files[coverIndex],
-    ...files.filter((_, index) => index !== coverIndex),
-  ].filter(Boolean);
-  return { files: ordered };
+  // Preview selection is independent of the gallery's display order.
+  return { files, coverIndex };
 }
 
 /*=========================================================
@@ -2077,7 +2073,7 @@ exports.uploadCreatorStudioAsset = async (req, res) => {
       }
       galleryFiles = galleryValidation.files;
       // The existing save handler uses req.file as its cover preview.
-      req.file = galleryFiles[0] || null;
+      req.file = galleryFiles[galleryValidation.coverIndex] || null;
       // Never allow manual Studio uploads to masquerade as an editor share.
       if (Object.prototype.hasOwnProperty.call(body, "editor_project_id")) {
         return sendError(

@@ -3419,7 +3419,7 @@ function FashionEditor() {
         return;
       }
     }
-    navigate("/creator/projects/editor");
+    navigate("/creator/projects");
   };
 
   const handleCloseDesignerBooking = useCallback(() => {

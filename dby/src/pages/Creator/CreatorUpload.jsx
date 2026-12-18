@@ -2015,11 +2015,11 @@ export default function CreatorUpload() {
                                   image.id
                                 )
                               }
-                              title="Set as cover"
-                              aria-label={`Set image ${index + 1} as cover`}
-                              className="rounded p-1 text-muted hover:text-action"
+                              title="Set as Showcase cover"
+                              aria-label={`Set image ${index + 1} as Showcase cover`}
+                              className="rounded p-2 text-muted hover:text-action"
                             >
-                              <Star size={13} />
+                              <Star size={16} />
                             </button>
                           )}
 
@@ -2061,10 +2061,9 @@ export default function CreatorUpload() {
                 </div>
 
                 <p className="bg-surface px-4 pb-4 text-xs text-muted">
-                  Click a thumbnail to preview. Use the star
-                  to choose a cover, and arrows to change
-                  the sequence. All images save as one
-                  creation.
+                  Tap a thumbnail to preview. Use the star to pick your Showcase
+                  cover and the arrows to arrange the gallery. You can change
+                  the cover later in Uploaded designs.
                 </p>
               </div>
             )}

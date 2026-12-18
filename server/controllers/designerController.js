@@ -1861,6 +1861,11 @@ exports.getMyInventory = async (req, res) => {
               title,
               base_price,
               watermarked_preview_url,
+              COALESCE((
+                SELECT jsonb_agg(jsonb_build_object('id', img.id, 'image_url', img.image_url,
+                    'display_order', img.display_order) ORDER BY img.display_order)
+                FROM public.design_images img WHERE img.design_id = designs.id
+              ), '[]'::jsonb) AS images,
               description,
               style_category,
               tags,

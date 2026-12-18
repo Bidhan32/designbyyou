@@ -551,6 +551,9 @@ export default function CreatorShowcaseDetail({ audience = "creator" }) {
   ===================================================== */
 
   const showcaseImages = useMemo(() => getShowcaseImages(item), [item]);
+  const coverIndex = Math.max(0, showcaseImages.findIndex(
+    image => image.url === (item?.watermarked_preview_url || item?.preview_url),
+  ));
 
   const hasGallery = showcaseImages.length > 1;
 
@@ -662,18 +665,18 @@ export default function CreatorShowcaseDetail({ audience = "creator" }) {
 
   ===================================================== */
 
-  useEffect(() => {
+  useLayoutEffect(() => {
 
     setPreviewMode("3d");
     setFailedImage(null);
     setPreviewError("");
     setShareFeedback("");
 
-    setActiveImageIndex(0);
+    setActiveImageIndex(coverIndex);
 
     setSelectedImageIds([]);
 
-  }, [slug, item?.design_id]);
+  }, [slug, item?.design_id, coverIndex]);
 
   useLayoutEffect(() => {
 

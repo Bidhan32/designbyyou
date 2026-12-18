@@ -58,6 +58,7 @@ Everything below is intentionally designer-only.
 router.use(requireHandler("protect", protect));
 
 router.use(requireHandler("authorize('designer')", authorize("designer")));
+router.patch("/my-inventory/:designId/cover", require("../controllers/uploadCover"));
 
 /*=========================================================
 Identity and Dashboard
