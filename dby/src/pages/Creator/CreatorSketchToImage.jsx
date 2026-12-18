@@ -1,3 +1,4 @@
+import { RunwayAdd, SketchCompare } from "./SketchReview";
 import ExpandResult from "../../components/ExpandResult";
 import SavedToolResults from "./SavedToolResults";
 import { previewableImage } from "../../components/generationImage";
@@ -274,8 +275,12 @@ export default function CreatorSketchToImage() {
     } finally { setDownloadingId(null); }
   }
 
-  const original = validImageUrl(job?.source_url);
-  const output = outputUrl(job);
+  const [pick,setPick] = useState(null);
+  const pieces = outputUrl(job) && Array.isArray(job.pieces) ? job.pieces : [];
+  const index = pick?.jobId === job?.id ? pick?.index : -1;
+  const individual = validImageUrl(pieces[index]);
+  const original = validImageUrl(individual ? job.originals?.[index] : job?.source_url);
+  const output = individual || outputUrl(job);
 
   useToolHandoff(file => addFiles([file]), !busy && !historyLoading);
 
@@ -376,7 +381,17 @@ export default function CreatorSketchToImage() {
               </div>
             </div>
             <div className="mt-4 space-y-4">
-              {original && <details>
+              {pieces.length>0 && <div>
+                <p className="mb-2 text-sm font-semibold">Choose a garment for Runway or other tools</p>
+                <div className="flex gap-2 overflow-x-auto pb-2">
+                  {["",...pieces].map((url,i)=><button key={i} type="button" aria-pressed={i===0 ? !individual : index===i-1}
+                    onClick={()=>setPick({jobId:job.id,index:i-1})} className="w-16 shrink-0 rounded-md border border-line p-1 text-xs aria-pressed:border-action aria-pressed:bg-subtle">
+                    <img src={url || outputUrl(job)} alt="" className="mb-1 h-16 w-full object-contain"/>{i ? "Look "+i : "All"}
+                  </button>)}
+                </div>
+              </div>}
+              {original && output && (individual || !pieces.length) && <SketchCompare key={output} original={original} output={output}/>}
+              {original && !individual && <details>
                 <summary className="cursor-pointer text-sm text-muted">View uploaded sketches</summary>
                 <img src={original} alt="Original sketches" className="mt-2 max-h-52 w-full object-contain" />
               </details>}
@@ -392,9 +407,10 @@ export default function CreatorSketchToImage() {
               </div>
             </div>
             {job?.created_at && <p className="mt-3 text-xs text-muted">{niceDate(job.created_at)} · {job.fabric} · {job.generation_mode}</p>}
-            <ToolBookingAction tool="Sketch to Image" src={output} />
+            {output && (!pieces.length || individual) && <RunwayAdd key={output} src={output}/>}
+            <ToolBookingAction key={"tools-"+output} tool="Sketch to Image" src={output} />
             {output && <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              <button type="button" onClick={() => downloadImage(job)} disabled={downloadingId === job.id}
+              <button type="button" onClick={() => downloadImage(individual ? {...job,result_urls:[individual]} : job)} disabled={downloadingId === job.id}
                 className="inline-flex min-h-9 items-center justify-center gap-2 rounded-md bg-subtle px-4 text-sm font-bold text-ink hover:bg-subtle disabled:opacity-60">
                 {downloadingId === job.id ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />} Download Image
               </button>

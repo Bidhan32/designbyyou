@@ -26,6 +26,11 @@ async function run() {
     const mod = {};
     new Function("module","require",bundle.outputFiles[0].text)(mod,require);
     const job = {id:"old", status:"completed",created_at:"2026-01-01",prompt:"saved design"};
+    if(page==="SketchToImage"){
+      job.result_urls=["https://example.invalid/sheet.png"];
+      job.pieces=Array.from({length:5},(_,i)=>"https://example.invalid/look"+(i+1)+".png");
+      job.originals=Array.from({length:5},(_,i)=>"https://example.invalid/source"+(i+1)+".png");
+    }
     global.mockApi = {get:async()=>({data:{data:[job]}})};
     async function mount(key) {
       await React.act(async()=>root.render(React.createElement(MemoryRouter,{key}, React.createElement(mod.exports.default))));
@@ -67,6 +72,24 @@ async function run() {
       console.log("PASS blocked old garment during slow image preparation");
     }
     if (page==="SketchToImage") {
+      const button=text=>[...document.querySelectorAll("button")].find(el=>el.textContent===text);
+      assert.ok(!button("Add to Runway"));
+      await React.act(async()=>button("Look 5").click());
+      assert.equal(document.querySelector('img[alt="Rendered garment designs"]').src,job.pieces[4]);
+      const savedFetch=global.fetch;
+      let sent;
+      try {
+        global.fetch=async url=>new Response(new Blob([url],{type:"image/png"}));
+        global.mockApi.post=async(path,body)=>{
+          assert.equal(path,"/creators/runway/garments");
+          sent=await body.get("garments").text();
+        };
+        await React.act(async()=>button("Add to Runway").click());
+        assert.equal(sent,job.pieces[4]);
+        await React.act(async()=>button("All").click());
+        assert.equal(document.querySelector('img[alt="Rendered garment designs"]').src,job.result_urls[0]);
+      } finally { global.fetch=savedFetch; }
+      console.log("PASS selected only the fifth garment for Runway and restored the combined sheet");
       const originals = Array.from({length:5},(_,i)=>file(i+".png"));
       let key, posts=0;
       global.mockApi.post = async (_,form,options) => {

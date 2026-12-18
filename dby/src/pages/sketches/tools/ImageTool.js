@@ -1867,7 +1867,7 @@ export function calculateFittedImageSize(
             Math.min(
                 documentWidth,
                 numberOr(
-                    options.maximumWidth,
+                    asset?.placementWidth ?? options.maximumWidth,
                     documentWidth *
                     fitRatio
                 )
@@ -1880,7 +1880,7 @@ export function calculateFittedImageSize(
             Math.min(
                 documentHeight,
                 numberOr(
-                    options.maximumHeight,
+                    asset?.placementHeight ?? options.maximumHeight,
                     documentHeight *
                     fitRatio
                 )

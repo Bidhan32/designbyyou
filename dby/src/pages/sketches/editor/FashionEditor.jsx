@@ -33,6 +33,8 @@ import { useAuth } from "../../../context/AuthContext.helpers.js";
 import GarmentTemplateBrowser from "./GarmentTemplateBrowser";
 import GarmentTextControls, { GarmentTextStyleFields } from "./GarmentTextControls";
 import GarmentPatternControls from "./GarmentPatternControls";
+import TrimsDialog from "./TrimsDialog";
+import ImageFabricDialog from "./ImageFabricDialog";
 import GarmentMaskDialog from "./GarmentMaskDialog";
 import { cleanGarmentRegionStack, summarizeGarmentArtwork } from "./GarmentArtworkCleanup";
 import { DEFAULT_GARMENT_TEXT_STYLE, restyleGarmentTextLayer } from "./GarmentTextArtwork";
@@ -2273,6 +2275,8 @@ function FashionEditor() {
   // Phase 4.3: the clothing catalog is a modal, not a narrow sidebar list.
   // This is UI state only; saved garment selection and artwork stay unchanged.
   const [garmentLibraryOpen, setGarmentLibraryOpen] = useState(false);
+  const [maskImageId,setMaskImageId] = useState(null);
+  const [trimsOpen,setTrimsOpen] = useState(false);
   const [maskGarmentId, setMaskGarmentId] = useState(null);
 
   const [clothingImporting, setClothingImporting] = useState(false);
@@ -5063,15 +5067,9 @@ function FashionEditor() {
   ]);
 
   const importImageFile = useCallback(
-    async (file) => {
-
-      if (!file) {
-        return;
-      }
-
-      const inputMode = {
-        ...imageInputModeRef.current,
-      };
+    async (file, operation = null) => {
+      if (!file) return;
+      const inputMode = operation || { ...imageInputModeRef.current };
 
       imageInputModeRef.current = {
         mode: "place",
@@ -5146,15 +5144,15 @@ function FashionEditor() {
 
               updatedAt: new Date().toISOString(),
             },
-            "Replace image",
+            operation ? "Apply image fabric" : "Replace image",
           );
 
-          showToast("Image replaced.");
+          showToast(operation ? "Fabric applied." : "Image replaced.");
 
           return;
         }
 
-        await ImageTool.queueAsset(asset);
+        await ImageTool.queueAsset(operation?.placement ? { ...asset, ...operation.placement } : asset);
 
         setActiveTool(EDITOR_TOOLS.IMAGE);
 
@@ -5164,6 +5162,7 @@ function FashionEditor() {
 
         showToast("Image ready. Click the canvas to place it.");
       } catch (error) {
+        if (operation) throw error;
         console.error(error);
 
         setEditorError(error);
@@ -7450,6 +7449,22 @@ function FashionEditor() {
   // Clothing opens the full modal even when Clothing is already active.
   const handleEditorToolSelection = useCallback((toolId) => {
     if (toolId === EDITOR_TOOLS.PATTERN_MASK) {
+      const uploaded = obj => obj?.type === OBJECT_TYPES.IMAGE && !resolveClothingTemplate(obj);
+      const available = Object.values(objects).filter(obj=>obj?.type === OBJECT_TYPES.IMAGE &&
+        !obj.locked && obj.visible !== false && layers.some(layer=>layer.id===obj.layerId && !layer.locked && layer.visible!==false));
+      const target = selectedImageObject || (!selectedObjects.length && available.length===1 ? available[0] : null);
+      if (uploaded(target)) {
+        if (selectedImageLocked || !available.includes(target)) return showToast("Unlock the image to edit its fabric.");
+        if (!selectedImageObject) useFashionEditorStore.getState().selectObjects([target.id]);
+        setPanelDrawerOpen(false);
+        setMobileMenuOpen(false);
+        setMaskImageId(target.id);
+        return;
+      }
+      if (!selectedObjects.length && available.length>1 && available.some(uploaded)) {
+        setActiveTool(EDITOR_TOOLS.SELECT);
+        return showToast("Select an image or garment, then tap Pattern Mask.");
+      }
       let garment = selectedClothingArtworkEditable ? selectedImageObject : null;
       if (!selectedObjects.length) {
         const candidates = Object.values(objects).filter(obj => obj?.type === OBJECT_TYPES.IMAGE &&
@@ -12708,6 +12723,7 @@ function FashionEditor() {
 
         {!focusMode && editorViewMode === "2d" && ui.leftPanelOpen !== false && (
           <aside aria-label="Drawing tools" className="hidden w-36 shrink-0 flex-col items-center gap-0.5 overflow-x-hidden overflow-y-auto border-r border-line bg-surface p-1.5 md:flex">
+            <button type="button" className="min-h-10 w-full shrink-0 rounded-md border border-line bg-subtle text-xs font-semibold" onClick={()=>setTrimsOpen(true)}>Accessories</button>
             {TOOL_DEFINITIONS.map((tool) => (
               <ToolButton
                 key={tool.id}
@@ -12889,7 +12905,7 @@ function FashionEditor() {
       {/* Mobile bottom toolbar */}
 
       {editorViewMode !== "3d" && <nav aria-label="Canvas tools" className="shrink-0 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden">
-        <div className="grid grid-cols-[1fr_1fr_1.25fr_1.15fr_1fr_1fr] gap-0.5 p-1 text-[11px] sm:text-xs font-semibold">
+        <div className="grid grid-cols-[1fr_1fr_1.28fr_1.1fr_1fr_1fr_1.1fr] gap-px p-0.5 text-[10px] min-[380px]:text-[11px] sm:text-xs font-semibold">
           {MOBILE_PRIMARY_TOOLS.map(tool => (
             <button key={tool.id} type="button" aria-pressed={activeTool === tool.id}
               onClick={() => handleEditorToolSelection(tool.id)}
@@ -12897,6 +12913,7 @@ function FashionEditor() {
               {tool.label}
             </button>
           ))}
+          <button type="button" aria-label="Accessories and trims" onClick={()=>setTrimsOpen(true)} className="min-h-11 rounded-md text-action hover:bg-subtle">Trims</button>
           <button type="button" onClick={openLayersPanel} className="min-h-11 rounded-md text-muted hover:bg-subtle">Layers</button>
           <select aria-label="More drawing tools" value={MOBILE_EXTRA_TOOLS.some(tool => tool.id === activeTool) ? activeTool : ""}
             onChange={event => handleEditorToolSelection(event.target.value)}
@@ -13721,6 +13738,26 @@ function FashionEditor() {
 
       {/* Full garment picker: always mounted so it also works with Layers tab
           selected and on mobile. No duplicate garment grid in Properties. */}
+      {maskImageId && selectedImageObject?.id === maskImageId && <ImageFabricDialog
+        source={selectedImageObject.src || selectedImageObject.dataUrl || selectedImageObject.source || selectedImageObject.imageSource || selectedImageObject.asset?.dataUrl}
+        onClose={()=>setMaskImageId(null)}
+        onApply={file=>importImageFile(file,{mode:"replace",objectId:maskImageId})}/>}
+      {trimsOpen && <TrimsDialog
+        regions={selectedClothingArtworkEditable && !selectedImageLocked ? selectedClothingArtworkRegions : []}
+        onClose={()=>setTrimsOpen(false)}
+        onInsert={async (file,region)=>{
+          if (region) {
+            if (!await handle3DArtworkUpload(region,"image",file)) throw new Error("Choose an unlocked garment panel.");
+          } else {
+            if (!activeLayer || activeLayer.locked || activeLayer.visible===false) throw new Error("Choose a visible, unlocked layer.");
+            const width = selectedImageObject?.width || documentData.width;
+            const height = selectedImageObject?.height || documentData.height;
+            await importImageFile(file,{mode:"place",placement:{
+              placementWidth: Math.max(24,width*.16),
+              placementHeight: Math.max(24,height*.56),
+            }});
+          }
+        }}/>}
       {maskGarmentId && maskGarmentId === selectedImageObject?.id && selectedClothingArtworkEditable &&
         <GarmentMaskDialog template={selectedClothingTemplate} regions={selectedClothingArtworkRegions}
           colours={selectedClothingColours} artwork={selectedClothingArtwork}

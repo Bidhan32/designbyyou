@@ -29,7 +29,7 @@ test("five independent submissions wait for all five and refuse partial results"
   const ids = Array.from({length:5}, (_,i) => "request-" + i);
   const seen = [];
   t.mock.method(queue, "submitImage", async (_, input) => {
-    const i = seen.push(input.image_url) - 1;
+    const i = seen.push(input.image_urls?.[0] ?? input.image_url) - 1;
     await new Promise(resolve => setTimeout(resolve, 10 - i * 2));
     return ids[i];
   });

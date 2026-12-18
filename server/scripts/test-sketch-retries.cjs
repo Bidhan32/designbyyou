@@ -21,7 +21,7 @@ test("partial sheets retry only missing slots and settle one reservation", async
   const app=isolatedServer({db,overrides:{
     "services/ai/falImageQueue.js":{
       async submitImage(_,input){
-        const number = calls.push(input.image_url);
+        const number = calls.push(input.image_urls?.[0] ?? input.image_url);
         if(number===9) throw new Error("timeout");
         if(number===3) throw Object.assign(new Error("busy"),{status:429});
         return "provider-"+number;

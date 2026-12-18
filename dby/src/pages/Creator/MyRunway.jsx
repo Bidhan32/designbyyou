@@ -65,6 +65,65 @@ function GarmentThumbnail({id,revision}){
   return visible?<PrivateImage path={root+"/garments/"+id+(revision?"?revision="+encodeURIComponent(revision):"")} alt=""/>:<i className="rw-placeholder" ref={anchor} aria-hidden="true"/>;
 }
 
+function RunwayOrder({looks,photoId,disabled,play,prepare}) {
+  const storageKey="runway:order:"+photoId;
+  const [order,setOrder]=useState(()=>{
+    try {
+      const saved=JSON.parse(localStorage.getItem(storageKey));
+      if(Array.isArray(saved))return [...new Set(saved)];
+    } catch { /* Optional on private browsers */ }
+    return null;
+  });
+  const byId=new Map(looks.map(item=>[item.id,item]));
+  const queue=order ? order.map(id=>byId.get(id)).filter(Boolean) : looks.filter(item=>item.ready);
+  const positions=new Map(queue.map((item,index)=>[item.id,index]));
+  const fitted=queue.filter(item=>item.ready);
+  const ids=queue.map(item=>item.id);
+  function save(next){
+    setOrder(next);
+    try {
+      if(next===null)localStorage.removeItem(storageKey);
+      else localStorage.setItem(storageKey,JSON.stringify(next));
+    } catch { /* The current selection still works in memory. */ }
+  }
+  function move(index,delta){
+    const next=[...ids];
+    next.splice(index+delta,0,...next.splice(index,1));
+    save(next);
+  }
+  return <div className="my-3">
+    <div className="rw-line rw-show-heading">
+      <h2>My <em>runway</em></h2>
+      <button type="button" className="rw-pill" disabled={disabled || !fitted.length} onClick={()=>play(fitted)}><Play size={16}/>Play My Runway ({fitted.length})</button>
+    </div>
+    <details className="my-2">
+      <summary className="cursor-pointer py-3 text-sm font-semibold">Choose looks and change order</summary>
+      <div className="flex gap-2">
+      <button type="button" className="rw-pill" onClick={()=>save(looks.map(item=>item.id))}>Select all</button>
+      <button type="button" className="rw-pill" onClick={()=>save([])}>Clear selection</button>
+    </div>
+    <p className="my-2 text-sm">Choose any garment. Only completed fittings play. Your order stays on this device.</p>
+    <div className="flex gap-3 overflow-x-auto pb-2">
+      {[...queue,...looks.filter(item=>!positions.has(item.id))].map(item=>{
+        const i=positions.get(item.id) ?? -1;
+        const label="Look "+(looks.indexOf(item)+1);
+        return <div key={item.id} className="w-28 shrink-0">
+          <button type="button" aria-label={label} aria-pressed={i>=0} className="w-full rounded-lg border border-line p-1 text-xs aria-pressed:border-action" onClick={()=>save(i>=0 ? ids.filter(id=>id!==item.id) : [...ids,item.id])}>
+            <span className="mb-1 grid h-28 w-full place-items-center overflow-hidden rounded-md [&_img]:h-28 [&_img]:w-full [&_img]:object-contain">{item.ready ? <img loading="lazy" alt="" src={item.image_url}/> : <GarmentThumbnail id={item.id} revision={item.revision}/>}</span>
+            {i>=0 ? "✓ Position "+(i+1) : "+ Add look"}
+          </button>
+          {!item.ready && <button type="button" className="min-h-11 w-full text-xs font-semibold underline" disabled={disabled} onClick={()=>{if(i<0)save([...ids,item.id]);prepare(item);}}>Set up fitting</button>}
+          {i>=0 && <div className="flex justify-around">
+            <button type="button" className="h-11 w-11 disabled:opacity-30" aria-label={"Move "+label+" earlier"} disabled={!i} onClick={()=>move(i,-1)}>←</button>
+            <button type="button" className="h-11 w-11 disabled:opacity-30" aria-label={"Move "+label+" later"} disabled={i===ids.length-1} onClick={()=>move(i,1)}>→</button>
+          </div>}
+        </div>;
+      })}
+    </div>
+    </details>
+  </div>;
+}
+
 export default function MyRunway() {
   const confirmAction = useConfirmation();
   const [frontsChanged,setFrontsChanged]=useState(false);
@@ -78,6 +137,7 @@ export default function MyRunway() {
   const mirror=useRef(null);
   const dialog=useRef(null);
   const [expanded,setExpanded]=useState(null);
+  const [playlist,setPlaylist]=useState([]);
   const [studio,setStudio]=useState("Luxury Atelier");
   const [category,setCategory]=useState("auto");
   const [selected,setSelected]=useState(null);
@@ -255,6 +315,7 @@ export default function MyRunway() {
   const current=photo && result?.photoId===photoId ? result : null;
   const recent=looks.filter(l=>photo && l.photo_id===photoId && l.status==="completed" && l.image_url)
     .sort((a,b)=>Date.parse(b.completed_at)-Date.parse(a.completed_at));
+  const savedIds=new Set(recent.map(item=>item.id));
   const groups={
     All:looks, "Projects & Showcase":looks.filter(l=>l.from_project),
     Uploads:looks.filter(l=>!l.from_project), Saved:recent
@@ -330,7 +391,7 @@ export default function MyRunway() {
             </div>
             <dialog ref={dialog} onClose={()=>setExpanded(null)} aria-label="Full screen fitting" className="rw-dialog">
               <form method="dialog"><button className="rw-pill" aria-label="Close preview"><X size={18}/></button></form>
-              {expanded && <RunwayStage {...stageProps} slides={expanded==="show" ? recent : null}/>}
+              {expanded && <RunwayStage {...stageProps} slides={expanded==="show" ? playlist : null}/>}
             </dialog>
           </div>
           <section className="rw-closet">
@@ -345,6 +406,7 @@ export default function MyRunway() {
             </div>
             <ProjectFronts onSaved={()=>setFrontsChanged(true)}/>
             <div className="garment-rail" aria-label="Garments" role="group">
+              {ready && groups[filter].length>1 && <span className="sr-only">Choose any garment to prepare a fitting</span>}
               {ready && groups[filter].map((look,i)=>{
                 const name=look.from_project ? look.title || "Design" : "Garment "+(i+1);
                 const action=editingRack?(look.from_project?"Hide":"Remove"):"Select";
@@ -385,16 +447,18 @@ export default function MyRunway() {
           </section>
         </div>
         <p className="rw-tip">For best results, use a clear full-body photo and a garment with the background removed. <Link to="/creator/tools/background-remover">Background Remover</Link> · {backgroundRemovalPricing}</p>
-        <Discover/>
-        {!!recent.length && <section className="rw-section">
-          <div className="rw-line rw-show-heading">
-            <h2>Recently tried <em>looks</em></h2>
-            {recent.length>1 && <button className="rw-pill" disabled={busy || !ready} onClick={()=>expand("show")}><Play size={16}/>Play My Runway</button>}
-          </div>
+        {!!looks.length && !!photo && <section className="rw-section">
+          <RunwayOrder key={photoId} photoId={photoId}
+            looks={[...recent.map(item=>({...item,ready:true})), ...looks.filter(item=>!savedIds.has(item.id)).map(item=>({...item,ready:false}))]}
+            disabled={busy || !ready}
+            prepare={item=>{setFilter(item.from_project ? "Projects & Showcase" : "Uploads");selectLook(item.id);mirror.current?.scrollIntoView({block:"center"});}}
+            play={items=>{setPlaylist(items);expand("show");}}/>
+          {!!recent.length && <h3>Recently tried looks</h3>}
           <div className="rw-history">{recent.map((item,i)=><button key={item.id} disabled={busy || !ready} onClick={()=>openRecent(item.id)}>
             <img src={item.image_url} loading="lazy" alt={"Reopen saved look "+(i+1)}/>
           </button>)}</div>
         </section>}
+        <Discover/>
       </>}
     </div>
   </section>;

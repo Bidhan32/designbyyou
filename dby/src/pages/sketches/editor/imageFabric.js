@@ -1,0 +1,109 @@
+// Paths are normalized to the original image so a responsive preview and export share one mask.
+function surface(w,h) {
+  const canvas=document.createElement("canvas");
+  canvas.width=w;
+  canvas.height=h;
+  return canvas;
+}
+
+// Flood only connected edge pixels. Keep enclosed light areas (e.g. a white shirt).
+export function silhouette(image) {
+  const scale=Math.min(1,768/Math.max(image.width,image.height));
+  const w=Math.max(1,Math.round(image.width*scale)),h=Math.max(1,Math.round(image.height*scale));
+  const canvas=surface(w,h), ctx=canvas.getContext("2d");
+  ctx.drawImage(image,0,0,w,h);
+  const data=ctx.getImageData(0,0,w,h);
+  const p=data.data;
+  const queue=new Int32Array(w*h), seen=new Uint8Array(w*h);
+  let head=0,tail=0;
+  const corners=[0,w-1,w*(h-1),w*h-1].map(i=>p.slice(i*4,i*4+4));
+  const transparent=corners.some(c=>c[3]<32);
+  function visit(i) {
+    if(seen[i])return;
+    seen[i]=1;
+    const k=4*i;
+    if(p[k+3]<32 || (!transparent && corners.some(c=>
+      Math.max(Math.abs(c[0]-p[k]),Math.abs(c[1]-p[k+1]),Math.abs(c[2]-p[k+2]))<30))) queue[tail++]=i;
+  }
+  for(let i=0;i<w;i++){visit(i);visit(w*(h-1)+i);}
+  for(let i=0;i<h;i++){visit(i*w);visit(i*w+w-1);}
+  while(head<tail){
+    const i=queue[head++];
+    p[4*i+3]=0;
+    if(i%w)visit(i-1);
+    if(i%w<w-1)visit(i+1);
+    if(i>=w)visit(i-w);
+    if(i+w<w*h)visit(i+w);
+  }
+  ctx.putImageData(data,0,0);
+  return canvas;
+}
+
+export function drawFabric(canvas,image,marks,settings,preview=false){
+  const {width:w,height:h}=canvas;
+  const ctx=canvas.getContext("2d");
+  ctx.clearRect(0,0,w,h);
+  ctx.drawImage(image,0,0,w,h);
+  const layer=surface(w,h), paint=layer.getContext("2d");
+  for(const mark of marks){
+    paint.globalCompositeOperation=mark.type==="erase"?"destination-out":"source-over";
+    if(mark.type==="auto"){paint.drawImage(mark.mask,0,0,w,h);continue;}
+    if(mark.type==="all"){paint.fillRect(0,0,w,h);continue;}
+    paint.lineWidth=mark.size*Math.min(w,h);
+    paint.lineCap=paint.lineJoin="round";
+    paint.beginPath();
+    for(const [x,y] of mark.points)paint.lineTo(x*w,y*h);
+    if(mark.type==="outline"){
+      paint.closePath();
+      paint.fill("evenodd");
+    }else{
+      if(mark.points.length===1)paint.lineTo(mark.points[0][0]*w+.01,mark.points[0][1]*h);
+      paint.stroke();
+    }
+  }
+  if(!preview && !paint.getImageData(0,0,w,h).data.some((value,i)=>i%4===3 && value>0))
+    throw new Error("The selection is empty. Draw over the area to cover.");
+  paint.globalCompositeOperation="source-in";
+  paint.fillStyle=settings.colour;
+  if(settings.tile){
+    const tile=settings.tile;
+    const size=Math.max(w,h)*settings.scale/100;
+    const fabric=paint.createPattern(tile,"repeat");
+    fabric.setTransform(new DOMMatrix().translate(w*settings.x/100,h*settings.y/100)
+      .rotate(settings.angle).scale(size/tile.width));
+    paint.fillStyle=fabric;
+  }
+  paint.fillRect(0,0,w,h);
+  ctx.save();
+  ctx.globalAlpha=settings.opacity/100;
+  if(settings.shade){
+    // Shade the fabric before compositing inside the original alpha.
+    paint.globalCompositeOperation="multiply";
+    const mask=surface(w,h);
+    mask.getContext("2d").drawImage(layer,0,0);
+    paint.drawImage(image,0,0,w,h);
+    paint.globalCompositeOperation="destination-in";
+    paint.drawImage(mask,0,0);
+  }
+  ctx.globalCompositeOperation="source-atop";
+  ctx.drawImage(layer,0,0);
+  ctx.restore();
+  if(preview){
+    const last=marks.at(-1);
+    if(last?.type==="outline"){
+      ctx.save();ctx.beginPath();
+      for(const [x,y] of last.points)ctx.lineTo(x*w,y*h);
+      ctx.closePath();ctx.lineWidth=2;ctx.strokeStyle="#009e87";ctx.stroke();
+      ctx.fillStyle="#009e87";
+      for(const [x,y] of last.points)ctx.fillRect(x*w-3,y*h-3,6,6);
+      ctx.restore();
+    }
+  }
+}
+
+export function imageFile(canvas,name){
+  return new Promise((resolve,reject)=>canvas.toBlob(blob=>{
+    if(!blob)return reject(new Error("Cannot encode the design on this device."));
+    resolve(new File([blob],name+".png",{type:blob.type}));
+  },"image/png"));
+}

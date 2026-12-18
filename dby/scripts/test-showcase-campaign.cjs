@@ -183,6 +183,16 @@ async function run() {
   }
   const dialog=document.querySelector("dialog");
   dialog.showModal=()=>dialog.setAttribute("open","");
+  const choices=[...document.querySelectorAll('.rw-section details button[aria-pressed]')];
+  assert.ok(choices.length >= 2);
+  const first=choices[0].getAttribute("aria-label");
+  await click('.rw-section button[aria-label^="Move "][aria-label$=" later"]');
+  assert.notEqual(document.querySelector('.rw-section details button[aria-pressed]').getAttribute("aria-label"),first);
+  await click('.rw-section button[aria-label^="Move "][aria-label$=" later"]');
+  await click('.rw-section details button[aria-pressed]');
+  assert.equal(choices[0].getAttribute("aria-pressed"),"false");
+  await click('.rw-section details button[aria-pressed="false"]');
+  await click('.rw-section details button[aria-label^="Move "][aria-label$=" later"]');
   await click(".rw-show-heading button");
   assert.equal(dialog.querySelector(".rw-studios").value,"Paris Fashion Week");
   assert.equal(document.querySelector(".rw-stage").dataset.paused,"true");

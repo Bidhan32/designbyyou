@@ -28,8 +28,10 @@ function retrySheet(row) {
   return sheet && sheet.attempt < 3 && sheet.ids.includes(null) && !sheet.ids.includes("unknown") ? sheet : null;
 }
 
+const { sheetPieces } = require("../../services/sketchDetails");
 function safeJob(row) {
   const retry = retrySheet(row);
+  const count = row.provider === "fal" && row.status === "completed" ? falSketch.sheetOf(row.provider_prediction_id)?.ids?.length : 0;
   return {
     id: row.id,
     request_key: row.request_key,
@@ -39,6 +41,8 @@ function safeJob(row) {
     fabric: row.fabric,
     generation_mode: row.generation_mode,
     source_url: row.source_url || null,
+    pieces: sheetPieces(row.result_urls?.[0], count),
+    originals: sheetPieces(row.source_url, count),
     result_urls: Array.isArray(row.result_urls) ? row.result_urls : [],
     status: row.status,
     credits_used: row.credits_used,
@@ -48,7 +52,7 @@ function safeJob(row) {
     completed_at: row.completed_at,
   };
 }
-const FIELDS = `id, request_key, provider, provider_prediction_id, instruction, fabric, generation_mode, source_url,
+const FIELDS = `id, request_key, provider, model_name, provider_prediction_id, instruction, fabric, generation_mode, source_url,
   result_urls, status, credits_used, error_message, created_at,
   updated_at, completed_at`;
 
@@ -58,7 +62,9 @@ function buildInstruction(fabric, userInstructions) {
     : `Render the garment using realistic ${fabric} fabric.`;
   return [
     "Transform the UPLOADED FASHION SKETCH into a photorealistic professional studio product photograph of the GARMENT ALONE.",
-    "Match the sketch's silhouette, length, neckline, sleeve design, panel seams, construction lines and visible colors as closely as possible.",
+    "Treat the reference as a construction drawing. Before rendering inspect each panel, sleeve, shoulder, collar, center closure, cuff and hem separately. Reproduce the exact silhouette, length, proportions, straight or curved edges, color blocks and asymmetry in the same positions. Do not mirror.",
+    "Trace the visible fasteners faithfully. Crossed cords are lacing through eyelets, never a button placket. Keep rows of studs, holes, trim bands, stripes and their spacing where drawn. Never invent a chest pocket, buttons, branding, seams or embellishments. Do not add examples mentioned here unless visible.",
+    "Preserve deliberate dark fills and adjacent light panels even on pencil drawings. Keep grayscale designs achromatic. Fabric choice changes weave and drape only, never color or construction.",
     "Use a clean light neutral studio background. Keep the view and orientation shown in the sketch. Do not add a human model, visible mannequin, paper texture, extra text or branding.",
     "Preserve any logos, lettering, graphics and distinctive details already present in the sketch as closely as possible. Do not invent or remove them.",
     "Replace sketch lines with physically plausible garment fabric, natural drape and high-quality photographic lighting.",
@@ -160,10 +166,16 @@ exports.start = async (req, res) => {
           await client.query("ROLLBACK"); txOpen = false;
           return fail(res, 429, "DAILY_LIMIT_REACHED", `Daily testing limit reached (${DAILY_LIMIT} per 24 hours).`);
         }
+        // During rolling deploys an older database may still allow only Kontext.
+        const {rows:[capability]} = await client.query(`SELECT EXISTS (
+          SELECT 1 FROM pg_constraint WHERE conrelid='public.creator_sketch_to_image_jobs'::regclass
+            AND conname='creator_sketch_provider_model_check'
+            AND strpos(pg_get_constraintdef(oid),$1)>0
+        ) AS upgraded`, [falSketch.MODEL]);
         const added = await client.query(`INSERT INTO public.creator_sketch_to_image_jobs
           (creator_id, request_key, instruction, fabric, provider, model_name, generation_mode)
           VALUES ($1,$2,$3,$4,'fal',$5,'standard') RETURNING ${FIELDS}`,
-          [creatorId, requestKey, instruction, fabric, falSketch.MODEL]);
+          [creatorId, requestKey, instruction, fabric, capability.upgraded ? falSketch.MODEL : falSketch.LEGACY]);
         job = added.rows[0];
       }
     }
@@ -189,7 +201,7 @@ exports.start = async (req, res) => {
         WHERE id=$3 AND creator_id=$4`, [input.url, input.publicId, job.id, creatorId]);
 
     }
-    const predictionId = await falSketch.startSketchSheet(normalized, buildInstruction(fabric, instruction), hash, previous);
+    const predictionId = await falSketch.startSketchSheet(normalized, buildInstruction(fabric, instruction), hash, previous, job.model_name);
     const updated = await db.query(`UPDATE public.creator_sketch_to_image_jobs
       SET provider_prediction_id=$1,status='processing',updated_at=NOW()
       WHERE id=$2 AND creator_id=$3 AND status='submitting' RETURNING ${FIELDS}`,
@@ -247,7 +259,7 @@ exports.status = async (req, res) => {
       return fail(res, 503, "PREDICTION_ID_MISSING", "Waiting for provider confirmation.");
     }
     const renderer = job.provider === "fal" ? falSketch : sketch;
-    const provider = await renderer.getSketchStatus(job.provider_prediction_id);
+    const provider = await renderer.getSketchStatus(job.provider_prediction_id, job.model_name);
     if (provider.status === "failed") {
       const message = String(provider.error?.message || "The renderer could not render this sketch.").slice(0, 250);
       const failed = await db.query(`UPDATE public.creator_sketch_to_image_jobs
