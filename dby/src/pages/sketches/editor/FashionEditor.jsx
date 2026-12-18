@@ -36,6 +36,8 @@ import GarmentTextControls, { GarmentTextStyleFields } from "./GarmentTextContro
 import GarmentPatternControls from "./GarmentPatternControls";
 import TrimsDialog from "./TrimsDialog";
 import MockupStudio from "./MockupStudio";
+import {splitBoard} from "./paintSelection";
+import DesignWorkspace from "../../Creator/DesignWorkspace";
 import FashionBrushDialog from "./FashionBrushDialog";
 import { fashionPreset } from "../brushes/StampBrush";
 import ImageFabricDialog from "./ImageFabricDialog";
@@ -56,6 +58,7 @@ import {
   CLOTHING_ARTWORK_TYPES,
   createClothingTemplateFile,
   createClothingTemplatePreview,
+  createClothingTemplateSvg,
   createClothingTemplateMetadata,
   getClothingTemplateColourRegions,
   getClothingTemplateDefaultColours,
@@ -2283,6 +2286,7 @@ function FashionEditor() {
   const [garmentLibraryOpen, setGarmentLibraryOpen] = useState(false);
   const [maskImageId,setMaskImageId] = useState(null);
   const [mockup,setMockup] = useState(null);
+  const [studioFront,setStudioFront]=useState(null);
   const [trimsOpen,setTrimsOpen] = useState(false);
   const [fashionDialog, setFashionDialog] = useState(null);
   const [maskGarmentId, setMaskGarmentId] = useState(null);
@@ -2589,6 +2593,20 @@ function FashionEditor() {
       storedArtwork,
     );
   }, [selectedClothingTemplate, selectedImageObject]);
+
+  const projectedArtwork=useMemo(()=>{
+    const metadata=selectedImageObject?.metadata;
+    const sides=metadata?.paintStudio?.continuous;
+    if(!sides)return selectedClothingArtwork;
+    const projected={...selectedClothingArtwork};
+    for(const [id,entry] of Object.entries(projected)){
+      const studio=metadata.clothingArtworkLayers?.[id]?.studio;
+      const source=sides[id.startsWith("back")?"back":"front"];
+      if(studio && studio.source===entry?.source && typeof source==="string" && source.startsWith("data:image/png;base64,"))
+        projected[id]={...entry,continuous:source};
+    }
+    return projected;
+  },[selectedImageObject,selectedClothingArtwork]);
 
   // Editable 3D layers are stored separately from the flattened SVG preview.
   // Existing projects without this field are migrated on the first 3D edit.
@@ -4293,6 +4311,52 @@ function FashionEditor() {
     setDesignerBookingOpen(true);
   }, [projectLoading, projectSaving, showcaseSharing, objectCount, showToast, documentData.width, documentData.height, captureStagePngDataUrl]);
 
+  async function openImageStudio(){
+    if(!selectedImageObject || selectedImageLocked)return;
+    const item=selectedImageObject;
+    const initial=item.metadata?.paintStudio;
+    const template=selectedClothingTemplate || CLOTHING_TEMPLATES.find(t=>t.id===initial?.templateId);
+    const linked=Boolean(selectedClothingTemplate);
+    const layout=template?{id:template.id,svg:createClothingTemplateSvg(template),linked,
+      regions:getClothingTemplateArtworkRegions(template)}:null;
+    let source=initial?.kind?undefined:initial?.base || item.src || item.dataUrl || item.source || item.imageSource || item.asset?.dataUrl;
+    if(linked){
+      try{
+        const stacks=item.metadata?.clothingArtworkLayers||{};
+        const artwork={...selectedClothingArtwork};
+        const {flattenRegionArtworkStack}=await import("./Garment3DTextures");
+        // Rebuild the unpainted board from current colours and artwork. Reopening
+        // must not burn the last paint pass into the base a second time.
+        for(const {id} of layout.regions){
+          if(!stacks[id]?.studio)continue;
+          const base=await flattenRegionArtworkStack(template.id,id,{...stacks[id],studio:null});
+          if(base)artwork[id]=base;
+          else delete artwork[id];
+        }
+        layout.removed=(initial?.panelIds||[]).filter(id=>!stacks[id]?.studio);
+        source=createClothingTemplatePreview(template,selectedClothingColours,artwork);
+        if(!source)throw new Error();
+        if(useFashionEditorStore.getState().objects[item.id]!==item)return;
+      }catch{return showToast("Could not prepare the garment panels. Try again.","error");}
+    }
+    setMockup({source,layout,initial,kind:initial?.kind,placing:false,objectId:item.id});
+  }
+
+  async function openDesignWorkspace(useImage=false){
+    try{
+      if(!objectCount)return showToast("Add a garment or image first.");
+      const image=useImage?selectedImageObject:null;
+      const front=image?(image.src||image.dataUrl||image.source||image.imageSource||image.asset?.dataUrl):
+        captureStagePngDataUrl({pixelRatio:Math.min(1,1536/Math.max(documentData.width,documentData.height))});
+      if(!front)throw new Error();
+      const revision=useFashionEditorStore.getState().revision;
+      const template=image && (selectedClothingTemplate || CLOTHING_TEMPLATES.find(t=>t.id===image.metadata?.paintStudio?.templateId));
+      const views=template?await splitBoard(front,createClothingTemplateSvg(template)):{front};
+      setStudioFront({...views,designId:["editor",documentData.id,image?.id||"canvas",revision].join("-")});
+      setMobileMenuOpen(false);
+    }catch{showToast("Wait for the design to load and try again.","error");}
+  }
+
   const handleOpenCreativeTool = async (destination, sourceImage, modelBlob) => {
     if (preparingTool.current) return;
     if (projectLoading || projectSaving || saveInFlightRef.current) return showToast("Please wait for the project to finish loading or saving.");
@@ -5138,6 +5202,7 @@ function FashionEditor() {
 
               metadata: {
                 ...(currentObject.metadata || {}),
+                paintStudio: operation?.mockup || null,
 
                 originalFileName: asset.fileName,
 
@@ -5154,7 +5219,7 @@ function FashionEditor() {
 
               updatedAt: new Date().toISOString(),
             },
-            operation ? "Apply image fabric" : "Replace image",
+            operation?.mockup ? "Edit paint layers" : operation ? "Apply image fabric" : "Replace image",
           );
 
           showToast(operation?.mockup ? "Artwork applied." : operation ? "Fabric applied." : "Image replaced.");
@@ -5888,7 +5953,7 @@ function FashionEditor() {
         !selectedClothingArtworkEditable ||
         !selectedClothingTemplate ||
         !Array.isArray(requestedIds) ||
-        !["image", "pattern", "text"].includes(kind)
+        !["image", "pattern", "text", "studio"].includes(kind)
       ) return false;
 
       const validIds = new Set(selectedClothingArtworkRegions.map((item) => item.id));
@@ -5920,6 +5985,8 @@ function FashionEditor() {
           source = createTextArtwork(textContent,
             { ...(payload?.textStyle || {}), color: payload?.color || payload?.textStyle?.color || "#111111" });
           if (!source) throw new Error("Unable to generate the garment text image.");
+        } else if (kind === "studio") {
+          if(!payload?.state || !payload.panels || originalId!==payload.objectId)return false;
         } else if (kind === "pattern" && payload?.panels && payload.tile) {
           source = payload.tile;
         } else {
@@ -5949,6 +6016,13 @@ function FashionEditor() {
           const hasExistingStack = Object.prototype.hasOwnProperty.call(existingLayers, regionId);
           const stack = normalizeRegionArtworkStack(existingLayers[regionId],
             hasExistingStack ? null : existingArtwork[regionId]);
+          if(kind==="studio"){
+            if(!payload.panels[regionId] && !stack.studio)continue;
+            const next={...stack,studio:payload.panels[regionId]||null};
+            nextLayers[regionId]=next;
+            updates.push([regionId,next]);
+            continue;
+          }
           if (kind === "pattern" && getPatternLayers(stack).length >= 24) {
             throw new Error(`The ${regionId} region already has 24 patterns.`);
           }
@@ -5981,8 +6055,10 @@ function FashionEditor() {
           updates.push([regionId, next]);
         }
 
-        const flattenedEntries = await Promise.all(updates.map(async ([regionId, stack]) =>
-          [regionId, await flattenRegionArtworkStack(templateId, regionId, stack)]));
+        const flattenedEntries = [];
+        for(const [regionId,stack] of updates){
+          flattenedEntries.push([regionId,await flattenRegionArtworkStack(templateId,regionId,stack)]);
+        }
         if (!isCurrent()) return false;
         const beforeCommit = useFashionEditorStore.getState();
         if (beforeCommit.selectedObjectIds.length !== 1 ||
@@ -6010,6 +6086,7 @@ function FashionEditor() {
           mimeType: "image/svg+xml",
           metadata: {
             ...metadata, ...clothingMetadata,
+            ...(kind==="studio"?{paintStudio:payload.state}:{}),
             clothingColours: safeColours,
             clothingArtwork: nextArtwork,
             clothingArtworkLayers: nextLayers,
@@ -6018,7 +6095,7 @@ function FashionEditor() {
             clothingUpdatedAt: new Date().toISOString(),
           },
         }, `Apply ${kind === "image" ? "logo" : kind} to ${regionIds.length} garment regions`);
-        if (saved) showToast(`${kind === "image" ? "Logo" : kind === "text" ? "Text" : "Pattern"} applied to ${regionIds.length} regions. You can edit each one separately.`);
+        if (saved) showToast(kind==="studio"?"Paint saved on the garment.":`${kind === "image" ? "Logo" : kind === "text" ? "Text" : "Pattern"} applied to ${regionIds.length} regions. You can edit each one separately.`);
         return saved;
       } catch (error) {
         console.error("Multi-region garment artwork failed:", error);
@@ -11723,6 +11800,7 @@ function FashionEditor() {
           {signedInUser?.role === "creator" && <details className="relative hidden sm:block">
             <summary className="flex h-11 cursor-pointer list-none items-center rounded-md border border-line bg-subtle px-3 text-xs font-semibold text-ink">AI tools</summary>
             <div className="absolute right-0 top-full z-[90] mt-2 w-48 rounded-md border border-line bg-surface p-1 shadow-lg">
+              <button type="button" className="block min-h-11 w-full rounded-md px-3 text-left text-sm font-bold hover:bg-subtle" onClick={()=>openDesignWorkspace()}>Design workspace</button>
               {EDITOR_AI_TOOLS.map(([key, label]) =>
                 <button key={key} type="button" disabled={projectLoading || projectSaving} onClick={() => handleOpenCreativeTool(key)} className="block min-h-10 w-full rounded-md px-3 text-left text-sm text-ink hover:bg-subtle disabled:opacity-40">{label}</button>)}
             </div>
@@ -11849,6 +11927,7 @@ function FashionEditor() {
               </details>
               <button type="button" onClick={handleOpenCreatorShowcase} className="w-full rounded-md px-3 text-left text-sm hover:bg-subtle md:hidden">Showcase</button>
               {signedInUser?.role === "creator" && <div className="border-b border-line pb-1 sm:hidden">
+                <button type="button" className="min-h-11 w-full px-3 text-left text-sm font-bold" onClick={()=>openDesignWorkspace()}>Design workspace</button>
                 {EDITOR_AI_TOOLS.map(([key, label]) => <button key={key} type="button" disabled={projectLoading || projectSaving} onClick={() => { setMobileMenuOpen(false); handleOpenCreativeTool(key); }} className="w-full rounded-md px-3 text-left text-sm hover:bg-subtle">{label}</button>)}
               </div>}
               <button type="button" onClick={handleOpenProjects} disabled={projectLoading || projectSaving}
@@ -11967,12 +12046,13 @@ function FashionEditor() {
           {fashionBrush ? fashionBrush.name+" · Adjust" : "Fashion brushes"}</button>}
         {selectedStroke && <button type="button" onClick={()=>openFashionBrushes(selectedStroke)}
           className="shrink-0 rounded-lg px-2 text-xs font-semibold text-action">Edit stroke</button>}
-        {selectedImageObject && !selectedClothingTemplate && !selectedImageLocked &&
+        {selectedImageObject && !selectedImageLocked &&
           <button type="button" className="shrink-0 rounded-lg px-2 text-xs font-semibold text-action"
-            onClick={()=>setMockup({objectId:selectedImageObject.id,source:selectedImageObject.src || selectedImageObject.dataUrl ||
-              selectedImageObject.source || selectedImageObject.imageSource || selectedImageObject.asset?.dataUrl})}>
+            onClick={openImageStudio}>
             Paint &amp; Liquify
           </button>}
+        {selectedImageObject && signedInUser?.role==="creator" && <button type="button"
+          onClick={()=>openDesignWorkspace(true)} className="shrink-0 rounded-lg px-2 text-xs font-semibold text-action">Design workspace</button>}
         {activeSymmetryTool && (
           <>
             <HeaderButton
@@ -12931,12 +13011,19 @@ function FashionEditor() {
                     onExit={() => setEditorViewMode("2d")}
                     templateId={selectedClothingTemplate?.id || ""}
                     colours={selectedClothingColours}
-                    artwork={selectedClothingArtwork}
+                    artwork={projectedArtwork}
                     artworkLayers={selectedClothingArtworkLayers}
                     onColourChange={handleSelectedClothingColourChange}
                     onMultiRegionColourChange={handleMultiRegionClothingColourChange}
                     onArtworkChange={handle3DArtworkChange}
                     onArtworkUpload={handle3DArtworkUpload}
+                    onPaintStudio={openImageStudio}
+                    shape={selectedImageObject?.metadata?.meshPulls}
+                    onShapeChange={meshPulls=>{
+                      const item=useFashionEditorStore.getState().objects[selectedImageObject?.id];
+                      if(item)updateSelectedImage({metadata:{...item.metadata,meshPulls,
+                        clothingUpdatedAt:new Date().toISOString()}},meshPulls.length?"Reshape 3D garment":"Reset garment shape");
+                    }}
                     onMultiRegionArtworkApply={handleMultiRegionArtworkApply}
                     onArtworkTransfer={handleRegionArtworkTransfer}
                     onManageArtwork={handleManageGarmentArtwork}
@@ -13801,17 +13888,29 @@ function FashionEditor() {
 
       {/* Full garment picker: always mounted so it also works with Layers tab
           selected and on mobile. No duplicate garment grid in Properties. */}
-      {mockup && <MockupStudio {...mockup} onClose={()=>setMockup(null)} onApply={async file=>{
-        if(mockup.objectId) return importImageFile(file,{mode:"replace",objectId:mockup.objectId,mockup:true});
+      {studioFront && <DesignWorkspace {...studioFront} launched={!studioFront.closed}
+        onDismiss={()=>setStudioFront(old=>({...old,closed:true}))}/>}
+      {mockup && <MockupStudio {...mockup} onClose={()=>setMockup(null)} onApply={async (file,state,panels)=>{
+        if(mockup.layout?.linked){
+          const saved=await handleMultiRegionArtworkApply(mockup.layout.regions.map(r=>r.id),"studio",
+            {objectId:mockup.objectId,state,panels});
+          if(!saved)throw new Error("Unable to update this garment. Check the selected layer and try again.");
+          return;
+        }
+        if(mockup.objectId) return importImageFile(file,{mode:"replace",objectId:mockup.objectId,mockup:state});
         if(!activeLayer || activeLayer.locked || activeLayer.visible===false) throw new Error("Choose a visible, unlocked layer.");
         await importImageFile(file,{mode:"place",placement:{
+          paintStudio:state,
           placementWidth:documentData.width*.8,placementHeight:documentData.height*.8,
         }});
       }}/>}
       {maskImageId && selectedImageObject?.id === maskImageId && <ImageFabricDialog
+        placeCopy={Boolean(selectedImageObject.metadata?.paintStudio)}
         source={selectedImageObject.src || selectedImageObject.dataUrl || selectedImageObject.source || selectedImageObject.imageSource || selectedImageObject.asset?.dataUrl}
         onClose={()=>setMaskImageId(null)}
-        onApply={file=>importImageFile(file,{mode:"replace",objectId:maskImageId})}/>}
+        onApply={file=>importImageFile(file,selectedImageObject.metadata?.paintStudio?
+          {mode:"place",placement:{placementWidth:selectedImageObject.width,placementHeight:selectedImageObject.height}}:
+          {mode:"replace",objectId:maskImageId})}/>}
       {fashionDialog && <FashionBrushDialog initial={fashionDialog.initial} editing={Boolean(fashionDialog.target)}
         onTrims={()=>{setFashionDialog(null);setTrimsOpen(true);}}
         onApply={applyFashionBrush} onClose={()=>setFashionDialog(null)}/>}

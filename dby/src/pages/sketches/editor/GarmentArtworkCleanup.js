@@ -26,6 +26,7 @@ export function summarizeGarmentArtwork(stack, legacyEntry = null) {
     logos.push({ ...legacyEntry, id: "legacy-logo" });
   }
   const layers = [
+    ...(hasLayer(raw?.studio)?[{id:raw.studio.id,kind:"studio",label:"Paint & Liquify"}]:[]),
     ...patterns.map((item, i) => ({ id: item.id, kind: "pattern", label: `Fabric pattern ${i + 1}` })),
     ...logos.map((item, i) => ({ id: item.id, kind: "logo", label: `Logo ${i + 1}` })),
     ...texts.map((item, i) => ({ id: item.id, kind: "text", label: item.text ? `Text: ${item.text}` : `Text ${i + 1}` })),
@@ -62,10 +63,12 @@ export function cleanGarmentRegionStack(stack, operation, layerId = "") {
     logos = [];
     texts = [];
   }
-  const before = current.patterns.length + current.logos.length + current.texts.length;
+  const removeStudio=hasLayer(stack?.studio) && (operation==="clear-all" || operation==="reset-garment" ||
+    (operation==="remove-layer" && stack.studio.id===layerId));
+  const before = current.patterns.length + current.logos.length + current.texts.length + Number(removeStudio);
   const after = patterns.length + logos.length + texts.length;
   return {
-    stack: withPatternLayers({ ...stack, logos, texts }, patterns),
+    stack: withPatternLayers({ ...stack, ...(removeStudio?{studio:null}:{}), logos, texts }, patterns),
     removed: before - after,
     changed: before > after,
   };

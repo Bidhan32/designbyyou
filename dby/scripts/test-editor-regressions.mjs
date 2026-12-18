@@ -26,6 +26,60 @@ test("workspace keeps front and rear roles, carries fabric and leaves sizes ungu
   assert.ok(prompt.length+350<1000);
 });
 import { liquify, mockupPainter } from "../src/pages/sketches/editor/mockupPaint.js";
+import { pickArea } from "../src/pages/sketches/editor/paintSelection.js";
+import { waistSeam,refineEdges,removeFootwear } from "../src/pages/sketches/editor/outfitSelection.js";
+import { padPanel } from "../src/pages/sketches/editor/studioPanels.js";
+
+test("panel texture padding keeps clear pixels inside a panel and excludes neighbours",()=>{
+  const data=new Uint8ClampedArray([99,25,0,65,99].flatMap(x=>[x,0,0,x]));
+  const mask=new Uint8ClampedArray([0,255,255,255,0].flatMap(a=>[0,0,0,a]));
+  padPanel(data,mask,5,1);
+  assert.deepEqual([...data.filter((_,i)=>i%4===3)],[25,25,0,65,65]);
+});
+
+test("small detached footwear is excluded while two separated garments remain",()=>{
+  const mask=new Uint8ClampedArray(40*100*4);
+  mask.fill(255,40*10*4,40*30*4);mask.fill(255,40*35*4,40*80*4);
+  mask.fill(255,40*95*4,40*96*4);
+  removeFootwear(mask,40,100);
+  assert.equal(mask[40*95*4+3],0);
+  for(const y of [14,50])assert.equal(mask[40*y*4+3],255);
+});
+import { cleanGarmentRegionStack,summarizeGarmentArtwork } from "../src/pages/sketches/editor/GarmentArtworkCleanup.js";
+
+test("automatic separation follows a curved hem and leaves a single fabric intact",()=>{
+  const w=80,h=128;
+  const mask=new Uint8ClampedArray(w*h*4).fill(255);
+  const rgb=new Uint8ClampedArray(w*h*4).fill(36);
+  assert.equal(waistSeam(rgb,mask,w,h),null);
+  const hem=x=>40+Math.round(Math.sin(x/12)*4);
+  for(let x=0;x<w;x++)for(let y=hem(x);y<h;y++)rgb.fill(214,4*(y*w+x),4*(y*w+x+1));
+  const seam=waistSeam(rgb,mask,w,h);
+  assert.ok(seam.every((value,x)=>Math.abs(value-hem(x))<=1));
+  const edge=(40*w+1)*4+3;
+  mask[edge]=120;
+  refineEdges(rgb,mask,w,h);
+  assert.ok(mask[edge]>200);
+});
+
+test("clearing logos preserves studio paint and resetting the garment removes it",()=>{
+  const studio={id:"studio-cuff",source:"data:image/png;base64,AAAA"};
+  const stack={studio,logos:[{...studio,id:"print"}],texts:[]};
+  assert.equal(summarizeGarmentArtwork(stack).total,2);
+  const cleared=cleanGarmentRegionStack(stack,"clear-logos");
+  assert.deepEqual(cleared.stack.studio,studio);
+  assert.equal(cleanGarmentRegionStack(cleared.stack,"reset-garment").stack.studio,null);
+  assert.equal(stack.studio,studio);
+});
+
+test("a clothing pick stays on connected colours and respects excluded skin",()=>{
+  const source={width:6,height:1,data:new Uint8ClampedArray([40,48,46,45,170,46].flatMap(x=>[x,x,x,255]))};
+  const mask={data:new Uint8ClampedArray(24).fill(255)};
+  mask.data[11]=0;
+  assert.equal(pickArea(source,mask,2,0,20),false);
+  assert.ok(pickArea(source,mask,0,0,20));
+  assert.deepEqual([...mask.data.filter((_,i)=>i%4===3)],[255,255,0,0,0,0]);
+});
 
 test("Liquify affects only the footprint and Restore recovers the original paint", async () => {
   const {createCanvas}=await import("canvas");
@@ -66,6 +120,24 @@ test("Mockup paint respects transparency, comparison and undo/redo", async () =>
     assert.deepEqual(pixel(40),[192,192,192,255]);
     studio.history(false);studio.render(opt);
     assert.deepEqual(pixel(40),red);
+    studio.layer("add");studio.setArea("Empty");
+    studio.begin(false,"area");
+    studio.paint({...opt,masking:true,tool:"Add",size:20},{x:40,y:40},{x:45,y:40});
+    studio.begin();studio.paint({...opt,color:"#0000ff"});studio.render(opt);
+    const blue=pixel(40);
+    assert.ok(blue[2]>250 && blue[0]<3);
+    assert.deepEqual(pixel(22),red);
+    studio.layer("toggle");studio.render(opt);
+    assert.deepEqual(pixel(40),red);
+    studio.history(true);studio.render(opt);
+    assert.deepEqual(pixel(40),blue);
+    const {loadImage}=await import("canvas");
+    const layers=await Promise.all(studio.serialize().map(async layer=>({...layer,
+      paint:await loadImage(layer.paint),selection:await loadImage(layer.selection)})));
+    const reopened=mockupPainter(out,blank,"hoodie",{layers});
+    reopened.render(opt);
+    assert.deepEqual(pixel(40),blue);
+    assert.deepEqual(pixel(22),red);
   }finally{
     if(previous===undefined)delete globalThis.document;
     else globalThis.document=previous;
@@ -256,14 +328,16 @@ test("fashion drawing tools commit editable objects and preserve garment artwork
     }
   }
   const asset = { fileName: "garment.png", naturalWidth: 100, naturalHeight: 150, dataUrl: "data:image/png;base64,AAAA" };
-  let shapeId;
+  const paintStudio={kind:"hoodie",layers:[{name:"Cuffs",paint:asset.dataUrl,selection:asset.dataUrl}]};
+  let shapeId,paintedId;
   for (const name of ["Pencil", "Brush", "Line", "Shape", "Text", "Clothing", "Image", "Pattern"]) {
-    if (mod.exports[name].queueAsset) await mod.exports[name].queueAsset(asset);
+    if (mod.exports[name].queueAsset) await mod.exports[name].queueAsset(name==="Image"?{...asset,paintStudio}:asset);
     const before = new Set(Object.keys(store.getState().objects));
     await draw(name);
     const created = Object.keys(store.getState().objects).filter(id => !before.has(id));
     assert.equal(created.length, 1, name);
     if (name === "Shape") shapeId = created[0];
+    if (name === "Image") paintedId = created[0];
   }
   store.getState().setFillSettings({ color: "#337799", opacity: 0.4 });
   await draw("Fill", shapeId);
@@ -313,6 +387,7 @@ test("fashion drawing tools commit editable objects and preserve garment artwork
   store.getState().undo();
   assert.deepEqual(JSON.parse(JSON.stringify(store.getState().objects)), saved.objects);
   store.getState().loadProject(saved);
+  assert.deepEqual(store.getState().objects[paintedId].metadata.paintStudio,paintStudio);
   assert.deepEqual(store.getState().objects, saved.objects);
   const fashion = {id:"pearl",name:"Pearls",spacing:1.2,straight:false};
   store.getState().setPrimaryColor("#efefef");

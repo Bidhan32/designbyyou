@@ -273,6 +273,8 @@ export function normalizeRegionArtworkStack(value, legacyEntry = null) {
       };
     };
     return withPatternLayers({
+      ...(validPanelBox(value.studio?.panelBox) && /^data:image\/png;base64,/.test(value.studio?.source)
+        ? {studio:{...sanitise(value.studio,"studio"),panelBox:value.studio.panelBox}} : {}),
       logos: (Array.isArray(value.logos) ? value.logos : []).slice(0, MAX_LAYERS)
         .map((item) => sanitise(item, "logo")).filter(Boolean),
       texts: (Array.isArray(value.texts) ? value.texts : []).slice(0, MAX_LAYERS)
@@ -296,15 +298,15 @@ export async function flattenRegionArtworkStack(templateId, regionId, input) {
   if (!isGarmentRegion(regionId, templateId)) return null;
   const stack = normalizeRegionArtworkStack(input);
   const patterns = getPatternLayers(stack);
-  const panelBox = patterns.find(item => item.panelBox)?.panelBox;
+  const panelBox = stack.studio?.panelBox || patterns.find(item => item.panelBox)?.panelBox;
   const box = panelBox || getClothingTemplateArtworkBox(templateId, regionId);
   if (!box) return null;
   const entries = [...patterns, ...stack.logos, ...stack.texts];
-  if (!entries.length) return null;
+  if (!entries.length) return stack.studio || null;
   // Keep a simple repeat as one portable tile instead of embedding a large
   // rasterized copy for every panel in a whole-garment edit.
   const single = patterns[0];
-  if (panelBox && entries.length === 1 && !single.outline && single.layout === "grid" &&
+  if (!stack.studio && panelBox && entries.length === 1 && !single.outline && single.layout === "grid" &&
       !single.spacingX && !single.spacingY && single.alignment === "top-left") return single;
   const unitW = Math.max(1, box.width);
   const unitH = Math.max(1, box.height);
@@ -323,6 +325,7 @@ export async function flattenRegionArtworkStack(templateId, regionId, input) {
     paintGraphic(ctx, await loadLocalImage(item.source), item, unitW, unitH,
       canvas.width / unitW, canvas.height / unitH);
   }
+  if(stack.studio)ctx.drawImage(await loadLocalImage(stack.studio.source),0,0,canvas.width,canvas.height);
   return {
     type: "image", source: canvas.toDataURL("image/png"),
     ...(panelBox ? { panelBox } : {}),

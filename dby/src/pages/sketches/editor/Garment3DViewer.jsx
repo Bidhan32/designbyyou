@@ -13,6 +13,7 @@ import React, {
 } from "react";
 import { Canvas, useThree, useFrame } from "@react-three/fiber";
 import { Html, OrbitControls, useGLTF } from "@react-three/drei";
+import { bindMesh, validPulls, attachBrush, MAX_PULLS } from "./meshLiquify.js";
 import * as THREE from "three";
 import { Palette, ImagePlus, Layers3, Wrench, MousePointer2, ChevronDown, Search, Undo2, Redo2 } from "lucide-react";
 import { getClothingTemplate, getClothingTemplateArtworkBox, getClothingTemplateColourRegions } from "../templates/ClothingTemplates";
@@ -130,7 +131,7 @@ function replaceArtworkLayer(stack, layerId, kind, updates) {
   return stack;
 }
 
-function Model({ fittedSize, onSnapshot, exportModel = false, modelUrl, templateId, regions, colours, artwork, wireframe, selectedRegions,
+function Model({ shape, brush, fittedSize, onSnapshot, exportModel = false, modelUrl, templateId, regions, colours, artwork, wireframe, selectedRegions,
   onRegionClick, onRegionPointerDown, placementMode, placementRegionId, onPlacementStart, onPlacementMove,
   onPlacementEnd, onPlacementCancel, onError,
   onModelAudit = null, highlightSelection = false, transformMode = false, transformEntry = null, onTransformStart = null,
@@ -157,6 +158,7 @@ function Model({ fittedSize, onSnapshot, exportModel = false, modelUrl, template
     const visit = (node, inheritedRegion = null) => {
       const regionId = isGarmentRegion(node.name, templateId) ? node.name : inheritedRegion;
       if (node.isMesh) {
+        if (!regionId) ownedGeometries.push(node.geometry=node.geometry.clone());
         if (regionId) {
           const meshes = meshesByRegion.get(regionId) || [];
           meshes.push(node);
@@ -204,10 +206,40 @@ function Model({ fittedSize, onSnapshot, exportModel = false, modelUrl, template
     const size = bounds.getSize(new THREE.Vector3());
     const center = bounds.getCenter(new THREE.Vector3());
     const scale = 2.65 / Math.max(size.x, size.y, size.z, 0.001);
+    // Keep a second UV set for full-garment prints. Adjacent panels sample
+    // identical texels at the same position, even after the mesh is pulled.
+    for(const [id,meshes] of meshesByRegion)for(const mesh of meshes){
+      const pos=mesh.geometry.attributes.position;
+      const uv=new Float32Array(pos.count*2),v=new THREE.Vector3();
+      for(let i=0;i<pos.count;i++){
+        v.fromBufferAttribute(pos,i).applyMatrix4(mesh.matrixWorld).sub(bounds.min);
+        const u=v.x/Math.max(.00001,size.x);
+        uv[i*2]=id.startsWith("back")?1-u:u;
+        uv[i*2+1]=v.y/Math.max(.00001,size.y);
+      }
+      mesh.geometry.setAttribute("uv1",new THREE.BufferAttribute(uv,2));
+    }
     instance.position.sub(center);
     return { instance, size, scale, meshesByRegion, materialsByRegion, ownedGeometries,
       ownedMaterials, initialEmissive, originalShading, activeTextures, appliedConfig };
   }, [scene, templateId]);
+
+  const binding = useMemo(() => {
+    let bound;
+    return ()=>bound??=bindMesh(prepared.instance,2.65/prepared.scale);
+  },[prepared]);
+  const activeShape=Boolean(shape?.length || brush);
+  useEffect(()=>{
+    if(!activeShape)return;
+    const pulls=validPulls(shape);
+    binding().restore(pulls);
+    invalidate();
+  },[binding,shape,invalidate,activeShape]);
+  useEffect(()=>()=>{if(activeShape){binding().restore([]);invalidate();}},[binding,activeShape,invalidate]);
+  useEffect(()=>{
+    if(brush)return attachBrush(gl.domElement,camera,prepared.instance,binding(),
+      2.65/prepared.scale,validPulls(shape),brush.radius,brush.save,invalidate);
+  },[brush,binding,gl,camera,prepared,shape,invalidate]);
 
   // Alert the editor if a newly registered model is missing expected region meshes.
   // This does not change saved colours or artwork.
@@ -225,9 +257,10 @@ function Model({ fittedSize, onSnapshot, exportModel = false, modelUrl, template
       const materials = prepared.materialsByRegion.get(id) || [];
       if (!materials.length) return;
       const colour = safeColour(colours?.[id]);
-      const entry = artwork?.[id];
+      const raw=artwork?.[id];
+      const entry=raw?.continuous?{...raw,source:raw.continuous}:raw;
       const config = {
-        colour, source: entry?.source || "", type: entry?.type || "",
+        continuous:!!entry?.continuous, colour, source: entry?.source || "", type: entry?.type || "",
         scale: entry?.scale, rotation: entry?.rotation,
         offsetX: entry?.offsetX, offsetY: entry?.offsetY,
         opacity: entry?.opacity, fit: entry?.fit,
@@ -237,7 +270,7 @@ function Model({ fittedSize, onSnapshot, exportModel = false, modelUrl, template
       if (previous && Object.keys(config).every((key) => Object.is(previous[key], config[key]))) return;
       let nextMap = null;
       if (entry?.source) {
-        try { nextMap = await createRegionTexture(templateId, id, colour, entry); }
+        try { nextMap = await createRegionTexture(templateId, id, colour, entry); if(nextMap && entry.continuous)nextMap.channel=1; }
         catch (error) { textureFailed = true; onErrorRef.current?.(error); }
       }
       if (cancelled) { nextMap?.dispose(); return; }
@@ -411,7 +444,7 @@ function Model({ fittedSize, onSnapshot, exportModel = false, modelUrl, template
   const gizmoSize = clamp(110 * (Number(transformEntry?.scale) || 0.45), 42, 205);
   return <group ref={modelRootRef} scale={fittedSize ? fittedSize.map((v,i)=>v/Math.max(.001,prepared.size.getComponent(i))) : prepared.scale}>
     <primitive object={prepared.instance} dispose={null}
-      onClick={handleClick} onPointerDown={handlePointerDown}
+      onClick={brush?undefined:handleClick} onPointerDown={brush?undefined:handlePointerDown}
       onPointerMove={handlePointerMove} onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}/>
     {transformMode && handlePosition && transformEntry && <Html
@@ -489,7 +522,7 @@ export function WornEditorGarment({ garment, fittedSize }) {
     templateId={templateId} regions={regions} colours={garment.colours} artwork={garment.artwork}/>;
 }
 
-export function GarmentFrontSnapshot({ modelUrl, templateId, colours, artwork, ready, failed, background, exportModel = false }) {
+export function GarmentFrontSnapshot({ shape, modelUrl, templateId, colours, artwork, ready, failed, background, exportModel = false }) {
   const regions = useMemo(() => getClothingTemplateColourRegions(templateId), [templateId]);
   return (
           <ViewerErrorBoundary onError={failed}>
@@ -497,7 +530,7 @@ export function GarmentFrontSnapshot({ modelUrl, templateId, colours, artwork, r
               {background && <color attach="background" args={[background]} />}
               <ambientLight intensity={1.4}/><hemisphereLight args={["#ffffff", "#475569", 1.4]}/>
               <directionalLight position={[4, 6, 6]} intensity={2.5}/><directionalLight position={[-5, 2, -4]} intensity={1.5}/>
-              <Suspense fallback={null}><Model modelUrl={modelUrl} templateId={templateId} regions={regions}
+              <Suspense fallback={null}><Model shape={shape} modelUrl={modelUrl} templateId={templateId} regions={regions}
                 colours={colours} artwork={artwork} wireframe={false} selectedRegions={[]} onSnapshot={ready} onError={failed} exportModel={exportModel}/></Suspense>
             </Canvas>
           </ViewerErrorBoundary>
@@ -507,7 +540,7 @@ export function GarmentFrontSnapshot({ modelUrl, templateId, colours, artwork, r
 export default function Garment3DViewer({
   templateId = "tshirt", colours = {}, artwork = {}, artworkLayers = {},
   onColourChange = null, onMultiRegionColourChange = null,
-  onArtworkChange = null, onArtworkUpload = null, onMultiRegionArtworkApply = null,
+  onArtworkChange = null, onArtworkUpload = null, onMultiRegionArtworkApply = null, onPaintStudio = null, shape = null, onShapeChange = null,
   onArtworkTransfer = null, onManageArtwork = null, garmentObjectId = "",
   canTryOn = false, disabled = false, onUndo, onRedo, canUndo = false, canRedo = false,
   cameraMemory = null, modelUrl = null, className = "", onError = null, onExit = null, onOpenCreativeTool = null,
@@ -1129,11 +1162,18 @@ export default function Garment3DViewer({
       window.requestAnimationFrame(() => controlsRef.current?.scrollIntoView({ block: "start" }));
     }
   };
+  const [brushKey,setBrushKey]=useState(null);
+  const [radius,setRadius]=useState(.18);
   const historyBusy = busy || cleanupBusy || placementSaving || placementMode || transformMode;
+  const sculpt=brushKey===garmentKey && editable && !historyBusy && !!onShapeChange;
+  // Autosave and parent rerenders should not cancel an active touch.
+  const shapeCallback=useRef(onShapeChange);
+  useEffect(()=>{shapeCallback.current=onShapeChange;},[onShapeChange]);
+  const brush=useMemo(()=>sculpt?{radius,save:next=>shapeCallback.current?.(next)}:null,[sculpt,radius]);
   const scrollToArtwork = () => changeStudioTab("add");
 
   return <section className={`garment-studio flex h-full min-h-0 w-full flex-col overflow-hidden bg-surface text-ink ${className}`} aria-label="DesignByYou 3D garment studio">
-    {toolDestination && <div aria-hidden="true" className="pointer-events-none absolute left-0 top-0 h-px w-px overflow-hidden opacity-0"><div className="h-[960px] w-[768px]"><GarmentFrontSnapshot modelUrl={resolvedModelUrl} templateId={templateId} colours={resolvedColours} artwork={artwork} ready={handleToolSnapshot} failed={handleToolSnapshotFailed} background="#fafafa" exportModel={["image-to-3d", "virtual-try-on"].includes(toolDestination)} /></div></div>}
+    {toolDestination && <div aria-hidden="true" className="pointer-events-none absolute left-0 top-0 h-px w-px overflow-hidden opacity-0"><div className="h-[960px] w-[768px]"><GarmentFrontSnapshot shape={shape} modelUrl={resolvedModelUrl} templateId={templateId} colours={resolvedColours} artwork={artwork} ready={handleToolSnapshot} failed={handleToolSnapshotFailed} background="#fafafa" exportModel={["image-to-3d", "virtual-try-on"].includes(toolDestination)} /></div></div>}
     <div className="grid shrink-0 grid-cols-3 gap-1 border-b border-line bg-surface px-1 py-1 lg:hidden [&_button]:min-h-11 [&_button]:px-1">
       {onExit && <button type="button" className={BTN} onClick={onExit}>Back to 2D</button>}
       {supported && <div className="contents">
@@ -1150,7 +1190,7 @@ export default function Garment3DViewer({
         {onUndo && <button type="button" aria-label="Undo" title="Undo" className={BTN} disabled={!canUndo || historyBusy} onClick={onUndo}><Undo2 size={16}/></button>}
         {onRedo && <button type="button" aria-label="Redo" title="Redo" className={BTN} disabled={!canRedo || historyBusy} onClick={onRedo}><Redo2 size={16}/></button>}
         {canTryOn && supported && <TryOnButton categoryHint={templateId} className={BTN} renderSnapshot={(ready, failed) => (
-          <GarmentFrontSnapshot modelUrl={resolvedModelUrl} templateId={templateId} colours={resolvedColours} artwork={artwork} ready={ready} failed={failed} background="#fafafa" exportModel />
+          <GarmentFrontSnapshot shape={shape} modelUrl={resolvedModelUrl} templateId={templateId} colours={resolvedColours} artwork={artwork} ready={ready} failed={failed} background="#fafafa" exportModel />
         )} />}
         {onOpenCreativeTool && <details className="relative"><summary className={BTN}>AI tools</summary><div className="absolute right-0 z-50 mt-1 w-44 rounded-md border border-line bg-surface p-1 shadow-lg">{[["virtual-try-on","Virtual Try-On"],["sketch-to-image","Sketch to Image"],["image-to-3d","Image to 3D"]].map(([key,label]) => <button key={key} type="button" disabled={!!toolDestination} className="block w-full px-3 py-2 text-left text-xs hover:bg-subtle disabled:opacity-50" onClick={() => { setToolCaptureError(""); toolDestinationRef.current = key; setToolDestination(key); }}>{label}</button>)}</div></details>}
         <button type="button" className={BTN} onClick={scrollToArtwork}>Add artwork</button>
@@ -1511,7 +1551,7 @@ export default function Garment3DViewer({
         </div>
       </aside>
 
-      <div className="garment-studio-preview relative order-1 flex h-[clamp(255px,44dvh,520px)] shrink-0 flex-col bg-surface lg:order-2 lg:h-auto lg:min-h-0 lg:min-w-0 lg:flex-1">
+      <div style={editable && !sculpt && (onShapeChange || onPaintStudio)?{minHeight:"min(390px, 60dvh)"}:undefined} className="garment-studio-preview relative order-1 flex h-[clamp(255px,44dvh,520px)] shrink-0 flex-col bg-surface lg:order-2 lg:h-auto lg:min-h-0 lg:min-w-0 lg:flex-1">
         <div className="relative min-h-0 flex-1"
           // Capture the original DOM pointer gesture before OrbitControls handles it.
           // We track motion even when a raycast moves off a mesh mid-orbit.
@@ -1529,7 +1569,7 @@ export default function Garment3DViewer({
               <directionalLight position={[4, 6, 6]} intensity={2.5}/>
               <directionalLight position={[-5, 2, -4]} intensity={1.5}/>
               <Suspense fallback={<Html center><div className="rounded bg-surface px-4 py-3 text-xs">Loading garment…</div></Html>}>
-                <Model modelUrl={resolvedModelUrl} templateId={templateId} regions={regions} colours={resolvedColours} artwork={artworkForModel}
+                <Model shape={shape} brush={brush} modelUrl={resolvedModelUrl} templateId={templateId} regions={regions} colours={resolvedColours} artwork={artworkForModel}
                    wireframe={wireframe} selectedRegions={selectedRegions} highlightSelection={highlightSelection}
                    onRegionPointerDown={handleRegionPointerDown} onRegionClick={handleModelRegionClick} onError={onError}
                   onModelAudit={onModelAudit}
@@ -1540,7 +1580,7 @@ export default function Garment3DViewer({
                   onTransformStart={startTransform} onTransformMove={moveTransform}
                   onTransformEnd={finishTransform} onTransformCancel={cancelTransform}/>
               </Suspense>
-              <CameraControls cameraMemory={cameraMemory} garmentKey={garmentKey} view={view} revision={revision} placementMode={placementMode && canPlaceArtwork}
+              <CameraControls cameraMemory={cameraMemory} garmentKey={garmentKey} view={view} revision={revision} placementMode={sculpt || (placementMode && canPlaceArtwork)}
                 transformMode={transformMode && canPlaceArtwork} onCameraChange={handleCameraChange}/>
             </Canvas>
           </ViewerErrorBoundary>
@@ -1548,15 +1588,26 @@ export default function Garment3DViewer({
             <div className="font-semibold">{selectedRegions.length === 1
               ? `Selected: ${regions.find((r) => r.id === selectedRegions[0])?.label || "1 region"}`
               : `${selectedRegions.length} areas selected`}</div>
-            <div className="mt-1 text-muted">{placementMode ? "Click or drag: place logo/text · Orbit paused" : transformMode ? "Drag cyan handles to resize or rotate · Orbit paused" : "Click: select · Drag: orbit · Scroll: zoom"}</div>
+            <div className="mt-1 text-muted">{sculpt ? (shape?.length>=MAX_PULLS?"Shape limit reached. Undo or reset.":"Drag fabric to reshape. Done resumes orbit.") : placementMode ? "Click or drag: place logo/text · Orbit paused" : transformMode ? "Drag cyan handles to resize or rotate · Orbit paused" : "Click: select · Drag: orbit · Scroll: zoom"}</div>
             {placementDraft && <div className="mt-1 font-mono text-action">X {placementDraft.offsetX.toFixed(0)} · Y {placementDraft.offsetY.toFixed(0)}</div>}
             {transformDraft && <div className="mt-1 font-mono text-action">Size {transformDraft.scale.toFixed(2)}× · Angle {transformDraft.rotation.toFixed(0)}°</div>}
           </div>
-          <span className="pointer-events-none absolute bottom-2 right-2 rounded-md bg-subtle px-2 py-1 text-[10px] text-muted">
+          <span className="pointer-events-none absolute bottom-2 right-2 hidden lg:block rounded-md bg-subtle px-2 py-1 text-[10px] text-muted">
             {placementMode || transformMode ? "Release handle to save as one Undo action" : "Select only · Apply to save fabric colors"}
           </span>
         </div>
-        <nav className="flex shrink-0 flex-wrap justify-center gap-1 border-t border-line bg-subtle p-2" aria-label="3D camera views">
+          {editable && (onShapeChange || onPaintStudio) && <div className="flex shrink-0 justify-center bg-surface p-1 flex-wrap items-center gap-1 text-xs">
+            {!sculpt && onPaintStudio && <button type="button" disabled={historyBusy} className={BTN}
+              onClick={onPaintStudio}>Paint &amp; Liquify</button>}
+            {onShapeChange && <button type="button" className="min-h-11 touch-manipulation rounded-lg bg-action px-3 font-bold text-on-action shadow"
+              aria-pressed={sculpt} disabled={historyBusy} onClick={()=>setBrushKey(sculpt?null:garmentKey)}>
+              {sculpt?"Done":"Reshape 3D"}</button>}
+            {sculpt && <><label className="flex min-h-11 items-center gap-1 rounded bg-surface px-2 text-ink">Radius
+              <input className="h-11 w-20 touch-none" type="range" min="6" max="40" value={Math.round(radius*100)}
+                onChange={e=>setRadius(Number(e.target.value)/100)}/>{Math.round(radius*100)}%</label>
+              <button type="button" className={BTN} disabled={!shape?.length} onClick={()=>onShapeChange([])}>Reset shape</button></>}
+          </div>}
+        <nav hidden={sculpt} className={sculpt?"hidden":"flex shrink-0 flex-wrap justify-center gap-1 border-t border-line bg-subtle p-2"} aria-label="3D camera views">
           {VIEWS.map(({ id, label }) => <button type="button" key={id} aria-pressed={view === id} onClick={() => chooseView(id)} className={`${BTN} ${view === id ? "border-line bg-action text-on-action" : ""}`}>{label}</button>)}
         </nav>
       </div>

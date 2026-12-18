@@ -1,3 +1,6 @@
+import { pickArea } from "./paintSelection.js";
+import { panelGeometry, extractPaint } from "./studioPanels.js";
+import { waistSeam } from "./outfitSelection.js";
 import { silhouette } from "./imageFabric.js";
 
 // Coordinates belong to the two 768 x 1024 studio photographs.
@@ -80,59 +83,135 @@ export function liquify(ctx,mode,x,y,dx,dy,radius,strength,original) {
   ctx.putImageData(pixels,left,top);
 }
 
-export function mockupPainter(canvas,image,kind) {
+export function mockupPainter(canvas,image,kind,config={}) {
   const ratio=Math.min(1,1536/Math.max(image.naturalWidth,image.naturalHeight));
   const w=canvas.width=Math.max(1,Math.round(image.naturalWidth*ratio));
   const h=canvas.height=Math.max(1,Math.round(image.naturalHeight*ratio));
   const out=canvas.getContext("2d");
-  const art=surface(w,h), ctx=art.getContext("2d",{willReadFrequently:true});
   const composite=surface(w,h).getContext("2d");
-  const mask=kind?image:silhouette(image);
+  const stack=surface(w,h).getContext("2d");
+  const scratch=surface(w,h).getContext("2d");
+  const mask=surface(w,h);
+  const layout=config.layout;
+  const panels=layout?panelGeometry(layout.svg,layout.regions,w,h):[];
+  const paths=Object.fromEntries(panels.map(panel=>[panel.label,panel.path]));
+  const parts=[...Object.keys(mockups[kind]?.parts||{}),...Object.keys(paths)];
+  const base=mask.getContext("2d",{willReadFrequently:true});
+  if(Object.keys(paths).length){
+    for(const panel of panels)base.fill(panel.path,panel.rule);
+  }else base.drawImage(config.mask || (kind?image:silhouette(image)),0,0,w,h);
   const light=surface(w,h), shade=light.getContext("2d");
   shade.drawImage(image,0,0,w,h);
   const pixels=shade.getImageData(0,0,w,h), data=pixels.data;
-  // Neutralise the existing dye, retaining local luminance, seams and folds.
+  const seam=config.mask?waistSeam(data,base.getImageData(0,0,w,h).data,w,h):null;
+  if(seam)parts.push("Upper garment","Lower garment");
+  function garmentArea(ctx,lower){
+    ctx.save();ctx.beginPath();ctx.moveTo(0,lower?h:0);
+    for(let x=0;x<w;x++)ctx.lineTo(x,seam[x]);
+    ctx.lineTo(w,seam[w-1]);ctx.lineTo(w,lower?h:0);ctx.closePath();ctx.clip();
+    ctx.drawImage(mask,0,0);ctx.restore();
+  }
+  let neutral=192;
+  if(!kind){
+    // Estimate the dye tone on fabric only, so colour on dark cloth stays legible.
+    const coverage=base.getImageData(0,0,w,h).data;
+    let sum=0,count=0;
+    for(let i=0;i<data.length;i+=16)if(coverage[i+3]>160){
+      sum+=.2126*data[i]+.7152*data[i+1]+.0722*data[i+2];count++;
+    }
+    if(count)neutral=sum/count;
+  }
   for(let i=0;i<data.length;i+=4){
     const luma=.2126*data[i]+.7152*data[i+1]+.0722*data[i+2];
-    data[i]=data[i+1]=data[i+2]=Math.min(255,Math.max(0,128+(luma-(kind?192:135))*.96));
+    data[i]=data[i+1]=data[i+2]=Math.min(255,Math.max(0,128+(luma-neutral)*(kind ? .96 : .62)));
   }
   shade.putImageData(pixels,0,0);
+  const fresh=(name,paint,selection,hidden=false)=>{
+    const art=surface(w,h).getContext("2d",{willReadFrequently:true});
+    if(paint)art.drawImage(paint,0,0,w,h);
+    const area=surface(w,h).getContext("2d",{willReadFrequently:true});
+    if(!selection && seam)garmentArea(area,false);
+    else area.drawImage(selection||mask,0,0,w,h);
+    if(paint && config.removed?.length){
+      art.globalCompositeOperation="destination-out";
+      for(const panel of panels)if(config.removed.includes(panel.id))art.fill(panel.path,panel.rule);
+      art.globalCompositeOperation="source-over";
+    }
+    return {art,area,name,hidden,painted:!!paint};
+  };
+  const maxLayers=Math.max(3,Math.min(8,Math.floor(64000000/(w*h*8))));
+  let layers=config.layers?.length?config.layers.slice(0,maxLayers).map(l=>fresh(l.name,l.paint,l.selection,l.hidden)):[fresh("Artwork 1")];
+  let index=0,baseline=null;
   const undo=[],redo=[];
   const limit=Math.max(3,Math.min(14,Math.floor(32000000/(w*h*4))));
-  const snap=()=>ctx.getImageData(0,0,w,h);
-  let baseline=null;
-  function begin(warp=false){
-    const before=snap();
-    undo.push({pixels:before,baseline});if(undo.length>limit)undo.shift();
+  function snapshot(channel){
+    return {layers:layers.map(l=>({...l})),index,baseline,channel,
+      pixels:channel?layers[index][channel].getImageData(0,0,w,h):null};
+  }
+  function begin(warp=false,channel="art"){
+    const before=snapshot(channel);
+    undo.push(before);if(undo.length>limit)undo.shift();
     redo.length=0;
-    if(!warp)baseline=null;
-    else baseline ||= before;
+    if(!warp)baseline=null;else baseline ||= before.pixels;
   }
   function history(back){
     const [source,target]=back?[undo,redo]:[redo,undo];
     if(!source.length)return;
-    target.push({pixels:snap(),baseline});
-    const previous=source.pop();
-    ctx.putImageData(previous.pixels,0,0);baseline=previous.baseline;
+    const prev=source.pop();
+    const current=index;
+    index=prev.index;
+    const next=snapshot(prev.channel);
+    next.index=current;
+    target.push(next);
+    layers=prev.layers;baseline=prev.baseline;
+    if(prev.channel)layers[index][prev.channel].putImageData(prev.pixels,0,0);
   }
-  function clip(part){
-    const path=mockups[kind]?.parts[part];
-    if(path)ctx.clip(new Path2D(path));
+  function layer(action,value){
+    if(action==="select"){index=value;baseline=null;return;}
+    if(action==="name"){layers[index].name=value;return;}
+    if(action==="add" && layers.length<maxLayers){
+      begin(false,null);layers.push(fresh("Artwork "+(layers.length+1)));index=layers.length-1;
+    }else if(action==="remove" && layers.length>1){
+      begin(false,null);layers.splice(index,1);index=Math.min(index,layers.length-1);
+    }else if(action==="toggle"){
+      begin(false,null);layers[index].hidden=!layers[index].hidden;
+    }else if(action==="clear"){
+      begin();layers[index].art.clearRect(0,0,w,h);layers[index].painted=false;
+    }
+  }
+  function setArea(value){
+    begin(false,"area");
+    const area=layers[index].area;
+    area.clearRect(0,0,w,h);
+    if(value==="Entire image")area.drawImage(image,0,0,w,h);
+    else if(value==="Detected")area.drawImage(mask,0,0);
+    else if(seam && ["Upper garment","Lower garment"].includes(value))garmentArea(area,value==="Lower garment");
+    else if(paths[value])area.fill(paths[value]);
+    else if(mockups[kind]?.parts[value])area.fill(new Path2D(mockups[kind].parts[value]));
   }
   function paint(opt,from,to){
-    const {tool,color,size,part,strength}=opt;
+    const {tool,color,size,strength}=opt;
+    const active=layers[index];
+    const ctx=opt.masking?active.area:active.art;
     const radius=size*Math.max(w,h)/200;
     const pad=Math.ceil(radius)+2;
     const dirty=()=>[Math.floor(Math.min(from.x,to.x))-pad,Math.floor(Math.min(from.y,to.y))-pad,
       Math.ceil(Math.abs(from.x-to.x))+2*pad,Math.ceil(Math.abs(from.y-to.y))+2*pad];
+    if(tool==="Pick"){
+      scratch.clearRect(0,0,w,h);scratch.drawImage(image,0,0,w,h);
+      const allowed=base.getImageData(0,0,w,h);
+      if(pickArea(scratch.getImageData(0,0,w,h),allowed,to.x,to.y,opt.tolerance))ctx.putImageData(allowed,0,0);
+      return;
+    }
     if(opt.warp){
       const dx=to.x-from.x,dy=to.y-from.y;
       const steps=Math.max(1,Math.ceil(Math.hypot(dx,dy)/Math.max(3,radius*.35)));
       for(let i=1;i<=steps;i++)liquify(ctx,tool,from.x+i*dx/steps,from.y+i*dy/steps,dx/steps,dy/steps,radius,strength/100,baseline);
       return dirty();
     }
-    ctx.save();clip(part);
-    ctx.fillStyle=ctx.strokeStyle=color;
+    if(!opt.masking && tool!=="Erase")active.painted=true;
+    ctx.save();
+    ctx.fillStyle=ctx.strokeStyle=opt.masking?"#000":color;
     ctx.lineWidth=radius*2;
     ctx.lineCap="round";
     if(tool==="Fill")ctx.fillRect(0,0,w,h);
@@ -141,33 +220,86 @@ export function mockupPainter(canvas,image,kind) {
       const length=Math.hypot(w,h);
       for(let x=-length;x<length;x+=radius*2+opt.gap*Math.max(w,h)/100)ctx.fillRect(-length,x,length*2,radius*2);
     }else{
-      if(tool==="Erase")ctx.globalCompositeOperation="destination-out";
+      if(tool==="Erase" || tool==="Subtract")ctx.globalCompositeOperation="destination-out";
       ctx.beginPath();ctx.moveTo(from.x,from.y);ctx.lineTo(to.x+.01,to.y);ctx.stroke();
     }
     ctx.restore();
-    if(tool==="Brush" || tool==="Erase")return dirty();
+    if(tool!=="Fill" && tool!=="Stripes")return dirty();
   }
-  function render({texture,opacity,detect},compare=false,dirty=null){
-    // Restrict compositing to the swept brush area on drag frames.
-    if(dirty && !compare)for(const layer of [out,composite]){
+  function render({texture,opacity,masking},compare=false,dirty=null){
+    out.save();
+    if(dirty)for(const layer of [out,composite,stack,scratch]){
       layer.save();layer.beginPath();layer.rect(...dirty);layer.clip();
     }
     out.clearRect(0,0,w,h);out.drawImage(image,0,0,w,h);
-    if(compare)return;
-    composite.clearRect(0,0,w,h);
-    composite.drawImage(art,0,0);
-    composite.globalCompositeOperation="hard-light";
-    composite.globalAlpha=texture/100;
-    composite.drawImage(light,0,0);
-    composite.globalAlpha=1;
-    composite.globalCompositeOperation="destination-in";
-    composite.drawImage(art,0,0);
-    composite.drawImage(detect?mask:image,0,0,w,h);
-    composite.globalCompositeOperation="source-over";
-    out.globalAlpha=opacity/100;out.globalCompositeOperation="source-atop";
-    out.drawImage(composite.canvas,0,0);
-    out.globalCompositeOperation="source-over";out.globalAlpha=1;
-    if(dirty){out.restore();composite.restore();}
+    if(!compare){
+      stack.clearRect(0,0,w,h);
+      for(const l of layers){
+        if(l.hidden || !l.painted)continue;
+        scratch.clearRect(0,0,w,h);
+        scratch.drawImage(l.art.canvas,0,0);
+        scratch.globalCompositeOperation="destination-in";
+        scratch.drawImage(l.area.canvas,0,0);
+        scratch.globalCompositeOperation="source-over";
+        stack.drawImage(scratch.canvas,0,0);
+      }
+      composite.clearRect(0,0,w,h);
+      composite.drawImage(stack.canvas,0,0);
+      composite.globalCompositeOperation="hard-light";
+      composite.globalAlpha=texture/100;
+      composite.drawImage(light,0,0);
+      composite.globalAlpha=1;
+      composite.globalCompositeOperation="destination-in";
+      composite.drawImage(stack.canvas,0,0);
+      composite.globalCompositeOperation="source-over";
+      out.globalAlpha=opacity/100;out.globalCompositeOperation="source-atop";
+      out.drawImage(composite.canvas,0,0);
+      if(masking){
+        scratch.clearRect(0,0,w,h);
+        scratch.fillStyle="#00e7b2";scratch.fillRect(0,0,w,h);
+        scratch.globalCompositeOperation="destination-in";
+        scratch.drawImage(layers[index].area.canvas,0,0);
+        scratch.globalCompositeOperation="source-over";
+        out.globalAlpha=.48;out.drawImage(scratch.canvas,0,0);
+      }
+    }
+    if(dirty)for(const layer of [out,composite,stack,scratch])layer.restore();
+    out.restore();
   }
-  return {begin,paint,render,history,counts:()=>[undo.length,redo.length]};
+  function serialize(){
+    return layers.map(l=>({name:l.name,hidden:l.hidden,
+      paint:l.painted?l.art.canvas.toDataURL("image/png"):null,selection:l.area.canvas.toDataURL("image/png")}));
+  }
+  function info(){
+    return {index,maxLayers,parts,split:!!seam,names:layers.map(l=>l.name),hidden:layers[index].hidden,painted:layers[index].painted};
+  }
+  const detected=()=>config.mask?mask.toDataURL("image/png"):null;
+  // Only share the print when every visible layer covers the complete
+  // template. A custom mask must never spread onto another panel.
+  function continuous(opacity){
+    if(!panels.length || config.removed?.length)return;
+    const visible=layers.filter(l=>l.painted&&!l.hidden);
+    if(!visible.length)return;
+    const area=base.getImageData(0,0,w,h).data;
+    const print=surface(w,h),ctx=print.getContext("2d");
+    for(const l of visible){
+      const selected=l.area.getImageData(0,0,w,h).data;
+      for(let k=3;k<area.length;k+=4)if(Math.abs(area[k]-selected[k])>1)return;
+      ctx.drawImage(l.art.canvas,0,0);
+    }
+    const sides={};
+    for(const side of new Set(panels.map(p=>p.side))){
+      const points=panels.filter(p=>p.side===side).flatMap(({transform:m,box:b})=>[
+        m.transformPoint({x:b.x,y:b.y}),m.transformPoint({x:b.x+b.width,y:b.y+b.height})]);
+      const xs=points.map(p=>p.x),ys=points.map(p=>p.y);
+      const x=Math.min(...xs),y=Math.min(...ys);
+      const crop=surface(Math.ceil(Math.max(...xs)-x),Math.ceil(Math.max(...ys)-y));
+      const c=crop.getContext("2d");
+      c.globalAlpha=opacity/100;c.drawImage(print,-x,-y);
+      sides[side]=crop.toDataURL("image/png");
+    }
+    return sides;
+  }
+  const project=opacity=>extractPaint(stack.canvas,panels,opacity);
+  return {begin,paint,render,history,counts:()=>[undo.length,redo.length],info,serialize,layer,setArea,detected,continuous,project};
 }

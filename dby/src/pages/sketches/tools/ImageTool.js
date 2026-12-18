@@ -2327,6 +2327,7 @@ export function createImageObject({
         },
 
         metadata: {
+            ...(asset.paintStudio ? {paintStudio:asset.paintStudio} : {}),
             tool:
                 EDITOR_TOOLS.IMAGE,
 

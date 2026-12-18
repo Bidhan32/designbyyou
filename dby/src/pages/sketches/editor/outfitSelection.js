@@ -1,0 +1,116 @@
+// Refine soft segmentation edges from nearby confident samples of the same
+// colour. Work at model resolution and leave confident interiors alone.
+export function refineEdges(rgb,mask,w,h){
+  const alpha=mask.slice();
+  const radius=Math.max(2,Math.round(Math.max(w,h)*.007));
+  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
+    const k=(y*w+x)*4;
+    const a=alpha[k+3];
+    if(a===0)continue;
+    if(a===255 && alpha[k-1]===255 && alpha[k+7]===255 &&
+      alpha[k-w*4+3]===255 && alpha[k+w*4+3]===255)continue;
+    let weight=.01,sum=.01*a;
+    for(let dy=-radius;dy<=radius;dy++)for(let dx=-radius;dx<=radius;dx++){
+      if(x+dx<0||x+dx>=w||y+dy<0||y+dy>=h||(!dx&&!dy))continue;
+      const p=k+4*(dy*w+dx);
+      if(alpha[p+3]!==255 && alpha[p+3]!==0)continue;
+      const distance=(rgb[p]-rgb[k])**2+(rgb[p+1]-rgb[k+1])**2+(rgb[p+2]-rgb[k+2])**2;
+      const similarity=1/((1+distance/500)*(1+dx*dx+dy*dy));
+      sum+=similarity*alpha[p+3];weight+=similarity;
+    }
+    mask[k+3]=sum/weight;
+  }
+}
+
+// Drop small, detached predictions below the main garment (e.g. shoes).
+// Do not discard a separated skirt or trousers of substantial size.
+export function removeFootwear(alpha,w,h){
+  const queue=new Int32Array(w*h),seen=new Uint8Array(w*h);
+  let total=0,first=h,last=0;
+  for(let i=0;i<w*h;i++)if(alpha[i*4+3]>100){
+    total++;first=Math.min(first,Math.floor(i/w));last=Math.floor(i/w);
+  }
+  let head,tail;
+  function visit(i){
+    if(seen[i]||alpha[4*i+3]<10)return;
+    queue[tail++]=i;seen[i]=1;
+  }
+  for(let i=0;i<w*h;i++){
+    if(seen[i]||alpha[4*i+3]<10)continue;
+    head=tail=0;visit(i);
+    while(head<tail){
+      const k=queue[head++];
+      if(k%w)visit(k-1);
+      if(k%w<w-1)visit(k+1);
+      if(k>=w)visit(k-w);
+      if(k<w*h-w)visit(k+w);
+    }
+    if(tail<total*.06 && Math.floor(i/w)>first+.78*(last-first)){
+      for(let j=0;j<tail;j++)alpha[4*queue[j]+3]=0;
+    }
+  }
+}
+
+// Only split when two substantial colour fields meet along a coherent seam.
+// A one-piece dress, striped top or ambiguous junction keeps its whole mask.
+export function waistSeam(rgb,alpha,w,h){
+  const rows=[],minPixels=Math.max(4,w*.035);
+  for(let y=0;y<h;y++){
+    const mean=[0,0,0];let n=0;
+    for(let i=y*w*4,end=i+w*4;i<end;i+=4){
+      if(alpha[i+3]<160)continue;
+      for(let c=0;c<3;c++)mean[c]+=rgb[i+c];
+      n++;
+    }
+    if(n>=minPixels)rows.push({y,colour:mean.map(v=>v/n)});
+  }
+  const n=rows.length;
+  if(n<50)return null;
+  const distance=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));
+  const average=(lo,hi)=>[0,1,2].map(c=>{
+    let sum=0;
+    for(let i=lo;i<hi;i++)sum+=rows[i].colour[c];
+    return sum/(hi-lo);
+  });
+  const band=Math.max(3,Math.floor(n*.06));
+  let best=0,mid;
+  for(let i=Math.floor(n*.2);i<=n*.64;i++){
+    const contrast=distance(average(i-band,i),average(i,i+band));
+    if(contrast>best){best=contrast;mid=i;}
+  }
+  if(best<78)return null;
+  const upper=average(band,mid-band),lower=average(mid+band,n-band);
+  const gap=distance(upper,lower);
+  if(gap<82 || gap<best*.55)return null;
+  let consistent=0;
+  for(let i=0;i<n;i++)if(distance(rows[i].colour,i<mid?upper:lower)<gap*.45)consistent++;
+  if(consistent<n*.8)return null;
+
+  // Find a continuous minimum-cost cut through the waist band. Match each
+  // column against both materials, allowing curved hems and tilted waists.
+  const centre=rows[mid].y;
+  const top=Math.max(1,centre-band*2),bottom=Math.min(h-1,centre+band*2);
+  const len=bottom-top+1,path=new Int8Array(w*len);
+  let prev=new Float32Array(len);
+  const cost=(i,colour)=>Math.min(1,Math.hypot(rgb[i]-colour[0],rgb[i+1]-colour[1],rgb[i+2]-colour[2])/gap);
+  for(let x=0;x<w;x++){
+    const next=new Float32Array(len);
+    let delta=0;
+    for(let j=0;j<len;j++){
+      let k=j;
+      if(j>0 && prev[j-1]+.12<prev[k])k=j-1;
+      if(j+1<len && prev[j+1]+.12<prev[k]+(j!==k ? .12 : 0))k=j+1;
+      path[x*len+j]=k-j;
+      next[j]=prev[k]+delta+Math.abs(k-j)*.12+.12*Math.abs(top+j-centre)/band;
+      const p=((top+j)*w+x)*4;
+      if(alpha[p+3]>80)delta+=cost(p,upper)-cost(p,lower);
+    }
+    prev=next;
+  }
+  const seam=new Uint16Array(w);
+  let j=prev.indexOf(Math.min(...prev));
+  for(let x=w-1;x>=0;x--){
+    seam[x]=top+j;j+=path[x*len+j];
+  }
+  return seam;
+}

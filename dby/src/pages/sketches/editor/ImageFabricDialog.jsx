@@ -12,7 +12,7 @@ async function decode(src){
   await img.decode();
   return img;
 }
-export default function ImageFabricDialog({source,onClose,onApply}){
+export default function ImageFabricDialog({source,onClose,onApply,placeCopy=false}){
   const canvas=useRef(null), pen=useRef(null), library=useRef(null);
   const [image,setImage]=useState(null);
   const [marks,setMarks]=useState([]);
@@ -123,13 +123,13 @@ export default function ImageFabricDialog({source,onClose,onApply}){
           }}/></div>
           <label className="flex items-center gap-2"><input type="checkbox" checked={settings.shade} onChange={e=>change({shade:e.target.checked})}/>Keep outlines and shadows</label>
           {[["opacity","Opacity",5,100],...(settings.tile ? [["scale","Repeat size",3,100],["angle","Rotation",-180,180],["x","Horizontal offset",-100,100],["y","Vertical offset",-100,100]] : [])].map(([key,label,min,max])=><label className="block" key={key}>{label} · {settings[key]}{key==="angle"?"°":"%"}<input type="range" min={min} max={max} value={settings[key]} className="block h-8 w-full" onChange={e=>change({[key]:+e.target.value})}/></label>)}
-          <p className="text-xs text-muted">Apply updates this image. Undo in the editor restores the previous version.</p>
+          <p className="text-xs text-muted">{placeCopy?"Place a fabric copy to keep the original paint layers editable.":"Apply updates this image. Undo in the editor restores the previous version."}</p>
         </fieldset>
       </div>
       <div className="grid grid-cols-2 gap-2 border-t border-line p-2 pb-[max(.5rem,env(safe-area-inset-bottom))]">
         {error && <p role="alert" className="col-span-2 text-sm text-red-600">{error}</p>}
         <label className={control+" flex cursor-pointer items-center justify-center focus-within:ring-2"}>{settings.tile?"Change fabric":"Choose fabric"}<input type="file" className="sr-only" disabled={busy} accept={IMAGE_FILE_ACCEPT} onChange={e=>{choose(e.target.files?.[0]);e.target.value="";}}/></label>
-        <button type="button" className={control+" bg-action text-on-action"} disabled={busy || !image || !marks.length || incomplete} onClick={apply}>{busy?"Working…":"Apply"}</button>
+        <button type="button" className={control+" bg-action text-on-action"} disabled={busy || !image || !marks.length || incomplete} onClick={apply}>{busy?"Working…":placeCopy?"Place copy":"Apply"}</button>
       </div>
     </section>
   </div>;

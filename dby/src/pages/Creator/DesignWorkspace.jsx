@@ -23,8 +23,10 @@ export default function DesignWorkspace(props){
   return <Studio key={storageKey} {...props} storageKey={storageKey}/>;
 }
 
-function Studio({front,side,back,sketch,fabric,storageKey,viewId}){
-  const [open,setOpen]=useState(false);
+function Studio({front,side,back,sketch,fabric,storageKey,viewId,launched,onDismiss,rearGuide}){
+  const [opened,setOpen]=useState(false);
+  const open=onDismiss?launched:opened;
+  const close=()=>{setOpen(false);onDismiss?.();};
   const [tab,choose]=useState(tabs[0]);
   // Remember the private job ID in this tab, never signed image links or pixels.
   const viewKey=storageKey+":views";
@@ -56,11 +58,11 @@ function Studio({front,side,back,sketch,fabric,storageKey,viewId}){
     catch{return newPack(fabric);}
   });
   const key=useRef(null),lock=useRef(false);
-  const panel=useModalFocus(open,()=>setOpen(false),!busy);
+  const panel=useModalFocus(open,close,!busy);
   const scroll=useRef(null);
   const waiting=active(job);
   const jobId=job?.id;
-  const images={Front:front,Side:job?.views?.side?.image_url||side,Back:job?.views?.back?.image_url||back,Sketch:sketch};
+  const images={Front:front,Side:job?.views?.side?.image_url||side,Back:job?.views?.back?.image_url||back||rearGuide,Sketch:sketch};
   const look=gallery[selected];
   useEffect(()=>{
     if(!waiting)return;
@@ -97,7 +99,8 @@ function Studio({front,side,back,sketch,fabric,storageKey,viewId}){
   async function views(){
     if(!consent || waiting)return;
     key.current ||= crypto.randomUUID();
-    const form=viewForm(await convertHandoff(front),reference,notes,key.current);
+    const rear=reference || (rearGuide && new File([await convertHandoff(rearGuide)],"back.png",{type:"image/png"}));
+    const form=viewForm(await convertHandoff(front),rear,notes,key.current);
     let result;
     try{result=(await API.post(endpoint,form)).data?.data;}
     catch(err){
@@ -128,16 +131,16 @@ function Studio({front,side,back,sketch,fabric,storageKey,viewId}){
     setTimeout(()=>URL.revokeObjectURL(link.href),30000);
   }
   return <>
-    <button type="button" onClick={()=>setOpen(true)} className="my-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-action px-3 text-sm font-bold text-on-action">
+    {!onDismiss && <button type="button" onClick={()=>setOpen(true)} className="my-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-action px-3 text-sm font-bold text-on-action">
       <Layers size={18}/>Design workspace · Views, campaign &amp; tech pack
-    </button>
+    </button>}
     {open && createPortal(<div className="fixed inset-0 z-[220] grid place-items-center bg-black/60 sm:p-3">
       <section role="dialog" aria-modal="true" aria-label="Design workspace" tabIndex={-1} ref={panel}
         className="dby-studio flex h-dvh w-full min-w-0 max-w-6xl flex-col overflow-hidden bg-surface text-ink sm:h-[94dvh] sm:rounded-2xl">
         <header className="flex shrink-0 items-center justify-between border-b border-line px-4 py-2">
           <div><p className="text-[10px] font-bold uppercase tracking-[.2em] text-muted">DesignByYou</p>
             <h2 className="font-serif text-xl">{pack.style||"Design workspace"}</h2></div>
-          <button type="button" aria-label="Close workspace" className="grid size-11 shrink-0 place-items-center" disabled={!!busy} onClick={()=>setOpen(false)}><X size={20}/></button>
+          <button type="button" aria-label="Close workspace" className="grid size-11 shrink-0 place-items-center" disabled={!!busy} onClick={close}><X size={20}/></button>
         </header>
         <nav className="flex shrink-0 border-b border-line px-1" aria-label="Design stages">
           {tabs.map(t=><button type="button" key={t} aria-pressed={tab===t} disabled={!!busy}
@@ -156,7 +159,7 @@ function Studio({front,side,back,sketch,fabric,storageKey,viewId}){
             {!viewId && !side && !back && job?.status!=="completed" && <fieldset disabled={!!busy||waiting} className="mt-3 min-w-0 space-y-3">
               <h3 className="font-serif text-xl">Keep this front</h3>
               <p className="text-sm text-muted">Use a front-facing garment. Add a rear sketch or photo to guide placement. Check inferred details before production.</p>
-              <label>Back reference (optional)<input type="file" accept="image/*" onChange={e=>{
+              <label>{rearGuide?"Using the template back. Upload a different reference (optional)":"Back reference (optional)"}<input type="file" accept="image/*" onChange={e=>{
                 const file=e.target.files[0];key.current=null;setReference(null);
                 if(file)run("Preparing image",async()=>setReference(await previewableImage(file)));
               }}/></label>

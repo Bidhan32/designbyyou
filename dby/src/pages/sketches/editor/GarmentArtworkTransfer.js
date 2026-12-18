@@ -87,6 +87,7 @@ export function applyGarmentArtworkTransfer({
     texts: (source.texts || []).map(project),
   }, getPatternLayers(source).map(project));
   const next = operation === "sync" ? copied : withPatternLayers({
+    ...(target.studio?{studio:target.studio}:{}),
     logos: [...(target.logos || []), ...copied.logos],
     texts: [...(target.texts || []), ...copied.texts],
   }, [...getPatternLayers(target), ...getPatternLayers(copied)]);
