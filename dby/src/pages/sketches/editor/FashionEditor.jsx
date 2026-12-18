@@ -1,4 +1,5 @@
 import { useConfirmation } from "../../../components/ConfirmationProvider";
+import { fashionPreviewForm, previewPng } from "../../../components/fashionPreview";
 import { prepareHandoff, prepareModelHandoff, toolPath, useToolHandoff } from "../../../components/toolHandoff";
 import ToolBookingAction from "../../../components/ToolBookingAction";
 import CreatorCreditBalance from "../../../components/CreatorCreditBalance";
@@ -82,6 +83,7 @@ import {
 
 import {
   BLEND_MODES,
+  compactImageObjects,
   EDITOR_TOOLS,
   OBJECT_TYPES,
   useFashionEditorStore,
@@ -830,7 +832,7 @@ function downloadDataUrl(filename, dataUrl) {
   anchor.remove();
 }
 
-function rasterizeImageSourceToPngDataUrl(
+function rasterizeImageSourceToPng(
   source,
   {
     maxDimension = AI_FASHION_CAPTURE_MAX_DIMENSION,
@@ -896,7 +898,7 @@ function rasterizeImageSourceToPngDataUrl(
 
         context.drawImage(image, 0, 0, outputWidth, outputHeight);
 
-        resolve(canvas.toDataURL("image/png", 1));
+        resolve(previewPng(canvas));
       } catch (error) {
         reject(error);
       }
@@ -3185,7 +3187,9 @@ function FashionEditor() {
         projectOverride.layers;
 
       const savedRevision = useFashionEditorStore.getState().revision;
-      const project = isProjectData ? projectOverride : getProjectData();
+      const project = isProjectData
+        ? { ...projectOverride, objects: compactImageObjects(projectOverride.objects) }
+        : getProjectData({ compact: true });
       if (options.bookingPreview) project.bookingPreview = options.bookingPreview;
 
       const title = String(
@@ -3305,10 +3309,10 @@ function FashionEditor() {
 
         return savedRecord;
       } catch (error) {
-        const message = getApiErrorMessage(
-          error,
-          "The Fashion Editor project could not be saved.",
-        );
+        const detail = getApiErrorMessage(error, "The Fashion Editor project could not be saved.");
+        const message = error?.response?.status === 413 || String(detail).includes("25 MB storage limit")
+          ? "Cloud save failed. Reduce or remove large image layers to fit the 25 MB project limit."
+          : detail;
 
         if (!message) {
           return null;
@@ -3386,7 +3390,8 @@ function FashionEditor() {
     if (useFashionEditorStore.getState().persistence.dirty) {
       const saved = await handleSaveProject(null, { silent: true });
       if (!saved || useFashionEditorStore.getState().persistence.dirty) {
-        showToast("Your latest changes aren't saved yet. Retry or download a copy before leaving.", "error");
+        showToast(useFashionEditorStore.getState().persistence.error ||
+          "Your latest changes aren't saved yet. Retry or download a copy before leaving.", "error");
         return;
       }
     }
@@ -3424,7 +3429,7 @@ function FashionEditor() {
     setMobileMenuOpen(false);
 
     try {
-      const project = getProjectData();
+      const project = getProjectData({ compact: true });
 
       const filename = `${createSafeFilename(
         project.document?.name,
@@ -3583,7 +3588,7 @@ function FashionEditor() {
     =====================================================*/
 
   const captureStagePngDataUrl = useCallback(
-    ({ pixelRatio = 1 } = {}) => {
+    ({ pixelRatio = 1, asBlob = false } = {}) => {
       const stage = stageRef.current;
 
       if (!stage) {
@@ -3662,15 +3667,15 @@ function FashionEditor() {
 
         stage.batchDraw();
 
-        return stage.toDataURL({
+        const bounds = {
           x: 0,
           y: 0,
           width: documentData.width,
           height: documentData.height,
           pixelRatio,
-          mimeType: "image/png",
-          quality: 1,
-        });
+        };
+        if (asBlob) return previewPng(stage.toCanvas(bounds));
+        return stage.toDataURL({ ...bounds, mimeType: "image/png", quality: 1 });
       } finally {
         if (originalBackgroundTransform) {
           backgroundGroup?.setAttrs(originalBackgroundTransform);
@@ -4305,7 +4310,8 @@ function FashionEditor() {
       if (useFashionEditorStore.getState().persistence.dirty) {
         const saved = await handleSaveProject(null, { silent: true });
         if (!saved || useFashionEditorStore.getState().persistence.dirty) {
-          showToast("Your latest changes aren't saved yet. Retry saving before opening a tool.", "error");
+          showToast(useFashionEditorStore.getState().persistence.error ||
+            "Your latest changes aren't saved yet. Retry saving before opening a tool.", "error");
           return;
         }
       }
@@ -4351,7 +4357,7 @@ function FashionEditor() {
     try {
       // Garment-only uses the template board. Full sketch includes visible drawing layers.
 
-      let imageDataUrl = "";
+      let previewImage;
 
       let inputMode = "canvas";
 
@@ -4363,7 +4369,7 @@ function FashionEditor() {
         );
 
         if (cleanClothingSource) {
-          imageDataUrl = await rasterizeImageSourceToPngDataUrl(
+          previewImage = await rasterizeImageSourceToPng(
             cleanClothingSource,
             {
               maxDimension: AI_FASHION_CAPTURE_MAX_DIMENSION,
@@ -4375,20 +4381,15 @@ function FashionEditor() {
         }
       }
 
-      if (!imageDataUrl) {
+      if (!previewImage) {
         const largestDocumentDimension = Math.max(
           numberOr(documentData.width, 1),
           numberOr(documentData.height, 1),
         );
 
-        const capturePixelRatio = clamp(
-          AI_FASHION_CAPTURE_MAX_DIMENSION / largestDocumentDimension,
-          0.1,
-          1,
-        );
-
-        imageDataUrl = captureStagePngDataUrl({
-          pixelRatio: capturePixelRatio,
+        previewImage = await captureStagePngDataUrl({
+          pixelRatio: Math.min(1, AI_FASHION_CAPTURE_MAX_DIMENSION / largestDocumentDimension),
+          asBlob: true,
         });
       }
 
@@ -4405,8 +4406,7 @@ function FashionEditor() {
 
       const response = await API.post(
         AI_FASHION_ENDPOINT,
-        {
-          imageDataUrl,
+        fashionPreviewForm(previewImage, {
           garmentType,
           material: "",
           style: AI_FASHION_DEFAULT_STYLE,
@@ -4418,7 +4418,7 @@ function FashionEditor() {
           preserveText: true,
           aspectRatio: "1:1",
           outputFormat: "png",
-        },
+        }),
         {
           signal: abortController.signal,
           timeout: 90000,
@@ -4455,10 +4455,9 @@ function FashionEditor() {
           : "AI realistic fashion preview generated.",
       );
     } catch (error) {
-      const message = getApiErrorMessage(
-        error,
-        "The AI fashion preview could not be generated.",
-      );
+      const message = error?.response?.status === 413
+        ? "AI Preview could not upload this image. Try a smaller canvas or the garment-only view."
+        : getApiErrorMessage(error, "The AI fashion preview could not be generated.");
 
       if (!message) {
         return;

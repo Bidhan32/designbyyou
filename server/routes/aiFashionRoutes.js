@@ -7,6 +7,7 @@ Version 1.0.0
 */
 
 const express = require("express");
+const { generationUpload } = require("../middlewares/generationUpload");
 
 const {
   generateFashionPreview,
@@ -44,7 +45,7 @@ Generate Realistic Fashion Preview
 POST /api/v1/ai-fashion/render
 
 Accepts:
-- imageSource / imageDataUrl / imageUrl
+- multipart image file or legacy JSON imageSource / imageDataUrl / imageUrl
 - garmentType
 - material
 - style
@@ -65,8 +66,26 @@ Returns:
 - selected generation options
 */
 
+const parsePreview = generationUpload(
+  { files: 1, fields: 11, parts: 13, fieldSize: 16 * 1024 },
+  "single", "image",
+);
+
+function readPreview(req, res, next) {
+  if (!req.is("multipart/form-data")) return next();
+  return parsePreview(req, res, error => {
+    if (error || !req.file) {
+      return res.status(400).json({ message: "Upload one image with your fashion preview settings." });
+    }
+    // Only encode after decoding and bounding the image, for the existing provider API.
+    req.body.imageSource = "data:image/webp;base64," + req.file.buffer.toString("base64");
+    next();
+  });
+}
+
 router.post(
   "/render",
+  readPreview,
   generateFashionPreview,
 );
 

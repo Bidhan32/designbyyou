@@ -1,5 +1,24 @@
 import test from "node:test";
+import { useFashionEditorStore } from "../src/pages/sketches/useFashionEditorStore.js";
 import assert from "node:assert/strict";
+
+test("large legacy images save once and reopen with their original editable sources", () => {
+  const src = "data:image/png;base64," + "a".repeat(4 * 1024 * 1024);
+  const layer = { id: "layer", objectIds: ["a", "b"] };
+  const image = { id: "a", type: "image", layerId: layer.id, src, source: src, dataUrl: src, imageSource: src };
+  const project = { layers: [layer], objects: [image, { ...image, id: "b", source: "original" }] };
+  assert.ok(JSON.stringify(project).length > 28 * 1024 * 1024);
+  const store = useFashionEditorStore.getState();
+  store.loadProject(project);
+  const saved = store.getProjectData({ compact: true });
+  assert.ok(JSON.stringify(saved).length < 9 * 1024 * 1024);
+  assert.equal(saved.objects.a.source, undefined);
+  assert.equal(useFashionEditorStore.getState().objects.a.source, src);
+  store.loadProject(saved);
+  const { a, b } = useFashionEditorStore.getState().objects;
+  for (const key of ["src", "dataUrl", "source", "imageSource"]) assert.ok(a[key] === src);
+  assert.equal(b.source, "original");
+});
 import { fileURLToPath } from "node:url";
 import { screenPointToDocumentPoint } from "../src/pages/sketches/editor/EditorCanvas.helpers.js";
 import { projectedUvToArtworkOffset } from "../src/pages/sketches/editor/Garment3DViewer.helpers.js";

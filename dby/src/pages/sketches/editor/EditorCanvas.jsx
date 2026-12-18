@@ -2092,7 +2092,7 @@ function EditorCanvas(
         event.preventDefault();
 
         onSaveRequestedRef.current?.(
-          useFashionEditorStore.getState().getProjectData(),
+          useFashionEditorStore.getState().getProjectData({ compact: true }),
         );
 
         return;

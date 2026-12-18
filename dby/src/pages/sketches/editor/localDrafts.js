@@ -1,3 +1,5 @@
+import { compactImageObjects } from "../useFashionEditorStore.js";
+
 let connection;
 function open() {
   connection ||= new Promise((resolve, reject) => {
@@ -38,7 +40,7 @@ export function createDraftWriter({ owner, instance, storage = draftStorage, onE
       if (!owner || !state.persistence.dirty) return;
       const id = state.document.id;
       const row = { key: JSON.stringify([owner,instance,id]), owner, revision: state.revision, updatedAt: Date.now(),
-        project: { schemaVersion: 2, document: state.document, layers: state.layers, objects: state.objects,
+        project: { schemaVersion: 2, document: state.document, layers: state.layers, objects: compactImageObjects(state.objects),
           activeLayerId: state.activeLayerId, symmetry: state.symmetry } };
       latest.set(id,row);
       // IndexedDB clones the immutable store snapshot inside the queued write.

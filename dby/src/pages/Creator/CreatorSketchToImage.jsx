@@ -240,7 +240,9 @@ export default function CreatorSketchToImage() {
       requestKey.current = null;
       await refreshHistory().catch(() => {});
     } catch (err) {
-      setError(errorText(err, "Could not start sketch generation."));
+      setError(err?.response?.status === 413
+        ? "The sketch upload was too large. Your selection is still here. Try a smaller copy of the largest image."
+        : errorText(err, "Could not start sketch generation."));
       if (err?.response?.data?.code === "SKETCH_SUBMISSION_FAILED") requestKey.current = null;
     } finally { sending.current = false; setGenerating(false); }
   }

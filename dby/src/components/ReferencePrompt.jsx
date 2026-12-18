@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import API from "../api/axios";
+import { fashionPreviewForm } from "./fashionPreview";
 import ToolBookingAction from "./ToolBookingAction";
 import CreatorCreditBalance from "./CreatorCreditBalance";
 
@@ -10,18 +11,19 @@ export default function ReferencePrompt({ file, onClear }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    const reader = new FileReader();
-    reader.onload = () => { setSrc(reader.result); setOutput(""); setError(""); };
-    reader.onerror = () => setError("Could not read this image.");
-    reader.readAsDataURL(file);
-    return () => reader.abort();
+    const url = URL.createObjectURL(file);
+    setSrc(url);
+    setOutput("");
+    setError("");
+    return () => URL.revokeObjectURL(url);
   }, [file]);
   async function submit(e) {
     e.preventDefault();
     if (busy || !prompt.trim() || !src) return;
     setBusy(true); setError("");
     try {
-      const { data } = await API.post("/ai-fashion/render", { imageSource: src, creatorInstructions: prompt.trim() }, { timeout: 150000 });
+      const form = fashionPreviewForm(file, { creatorInstructions: prompt.trim() });
+      const { data } = await API.post("/ai-fashion/render", form, { timeout: 150000 });
       if (!data.data?.image?.url) throw new Error();
       setOutput(data.data.image.url);
     } catch (err) { setError(err.response?.data?.message || "Could not generate the image."); }

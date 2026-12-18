@@ -32,9 +32,8 @@ export async function prepareHandoff(src, owner, destination, modelBlob = null) 
   image.crossOrigin = "anonymous";
   image.src = src;
   await image.decode();
-  // Reference prompts travel as base64 in a 2 MB JSON request. Other tools
-  // receive multipart files. Preserve alpha and use the largest size that fits.
-  const limit = destination === "text-to-image" ? 1400000 : 5000000;
+  // All image tools accept multipart files. Preserve alpha and fine details.
+  const limit = 5000000;
   const canvas = document.createElement("canvas");
   let blob;
   for (const side of [2048, 1440, 1024, 768, 512]) {

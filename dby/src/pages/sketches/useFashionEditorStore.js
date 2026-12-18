@@ -1209,6 +1209,23 @@ function createInitialContent(
     };
 }
 
+// Keep one copy of embedded pixels on disk. Older tools still access all four
+// names in memory. Distinct values (e.g. the original before editing) survive.
+const imageAliases = ["source", "dataUrl", "imageSource"];
+
+export function compactImageObjects(objects) {
+    function compact(object) {
+        if (object?.type !== "image" || !object.src?.startsWith?.("data:image/")) return object;
+        const copy = { ...object };
+        for (const key of imageAliases) {
+            if (copy[key] === copy.src) delete copy[key];
+        }
+        return copy;
+    }
+    if (Array.isArray(objects)) return objects.map(compact);
+    return Object.fromEntries(Object.entries(objects || {}).map(([id, object]) => [id, compact(object)]));
+}
+
 export function normalizeProjectData(
     project = {}
 ) {
@@ -1303,6 +1320,12 @@ export function normalizeProjectData(
                     rawObject,
                     layerId
                 );
+
+            if (normalizedObject.type === "image" && normalizedObject.src?.startsWith?.("data:image/")) {
+                for (const key of imageAliases) {
+                    if (!(key in normalizedObject)) normalizedObject[key] = normalizedObject.src;
+                }
+            }
 
             objects[
                 normalizedObject.id
@@ -5946,7 +5969,7 @@ export const useFashionEditorStore =
                 =========================================*/
 
                 getProjectData:
-                    () => {
+                    ({ compact = false } = {}) => {
                         const state =
                             get();
 
@@ -5961,7 +5984,7 @@ export const useFashionEditorStore =
                                 state.layers,
 
                             objects:
-                                state.objects,
+                                compact ? compactImageObjects(state.objects) : state.objects,
 
                             activeLayerId:
                                 state.activeLayerId,
