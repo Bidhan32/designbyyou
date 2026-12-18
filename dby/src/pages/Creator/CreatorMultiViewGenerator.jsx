@@ -1,3 +1,4 @@
+import { ImagePicker } from "./MyImages";
 import ExpandResult from "../../components/ExpandResult";
 import DesignWorkspace from "./DesignWorkspace";
 import SavedToolResults from "./SavedToolResults";
@@ -56,6 +57,7 @@ function UploadBox({ id, label, help, file, preview, disabled, inputRef, onChang
           </div>
         )}
       </label>
+      <ImagePicker disabled={disabled} choose={onChange}/>
       <input id={id} ref={inputRef} type="file" accept="image/*,.heic,.heif,.tif,.tiff,.avif,.bmp"
         className="sr-only" disabled={disabled}
         onChange={(event) => onChange(event.target.files?.[0] || null)} />
@@ -403,8 +405,8 @@ export default function CreatorMultiViewGenerator() {
                 {job.subject_type==="garment" && job.front?.image_url && ["completed","partial"].includes(job.status) &&
                   <DesignWorkspace key={"views-"+job.id} designId={"views-"+job.id} viewId={job.id} front={job.front.image_url}
                     side={job.views?.side?.image_url} back={job.views?.back?.image_url}/>}
-                {["completed", "partial"].includes(job.status) && <ToolBookingAction key={job.id} tool="Multi-View Generator" views={[
-                  { label: job.front_generated ? "Front" : "Front (original)", src: job.front?.image_url },
+                {["completed", "partial"].includes(job.status) && <ToolBookingAction key={job.id} tool="Multi-View Generator" generatedAt={job.created_at} views={[
+                  { original: !job.front_generated, label: job.front_generated ? "Front" : "Front (original)", src: job.front?.image_url },
                   { label: "Right Side", src: job.views?.side?.image_url },
                   { label: "Back", src: job.views?.back?.image_url },
                 ]} />}

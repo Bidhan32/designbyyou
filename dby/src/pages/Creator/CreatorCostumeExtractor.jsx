@@ -1,3 +1,4 @@
+import { ImagePicker } from "./MyImages";
 import ExpandResult from "../../components/ExpandResult";
 import { useConfirmation } from "../../components/ConfirmationProvider";
 import { useGenerationSelection } from "../../components/generationImage";
@@ -1225,6 +1226,7 @@ export default function CreatorCostumeExtractor() {
             <h2 className="font-serif text-xl">Source Costume</h2>
           </div>
 
+          <ImagePicker choose={handleFile} disabled={busy||restoring||!!unresolvedJobId||!!job?.views?.some(view=>BLOCK_RESET_STATES.has(view.status))}/>
           <input
             ref={fileInputRef}
             type="file"
@@ -1583,8 +1585,7 @@ export default function CreatorCostumeExtractor() {
               className="mt-0.5 shrink-0 text-action"
               aria-hidden="true"
             />
-            Generated images are temporarily available from the AI provider. Download them
-            promptly; they are not saved to My Creations.
+            Results are temporary. Choose Save to My Images or download the views you want to keep.
           </p>
         </section>
 
@@ -1665,7 +1666,7 @@ export default function CreatorCostumeExtractor() {
               RESULT CARDS
               =================================== */}
 
-          <ToolBookingAction key={job?.id} tool="Costume Extractor" views={displayViews.map(view => ({ label: view.label, src: results[view.key] }))} />
+          <ToolBookingAction key={job?.id} tool="Costume Extractor" generatedAt={job?.created_at} views={displayViews.map(view => ({ label: view.label, src: results[view.key] }))} />
           {displayViews.length ? (
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
               {displayViews.map((view) => (

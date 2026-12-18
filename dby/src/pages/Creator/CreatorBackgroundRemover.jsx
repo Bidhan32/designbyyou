@@ -1,3 +1,4 @@
+import { ImagePicker } from "./MyImages";
 import ExpandResult from "../../components/ExpandResult";
 import { useGenerationSelection } from "../../components/generationImage";
 import { backgroundRemovalPricing } from "../../components/backgroundRemovalPricing";
@@ -318,6 +319,7 @@ export default function CreatorBackgroundRemover() {
               aria-hidden="true"
             />
           </div>
+          <ImagePicker choose={chooseFile} disabled={processing}/>
           <input
             ref={inputRef}
             className="sr-only"
@@ -652,8 +654,7 @@ export default function CreatorBackgroundRemover() {
       <section className="mx-auto mt-8 max-w-7xl px-5 sm:px-8">
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-subtle px-5 py-4">
           <p className="text-xs leading-6 text-muted">
-            Your generated image is temporary. Download the PNG before leaving
-            this page.
+            Save to My Images or download the PNG before leaving to keep a copy.
           </p>
           <Link
             to="/creator/tools"

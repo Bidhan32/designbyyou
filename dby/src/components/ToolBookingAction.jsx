@@ -1,3 +1,4 @@
+import SaveImage from "./SaveImage";
 import ToolHandoffAction from "./ToolHandoffAction";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -6,7 +7,7 @@ import { useAuth } from "../context/AuthContext.helpers.js";
 
 import { bookingPreview } from "./bookingReference";
 
-export default function ToolBookingAction({ tool, src, views, bookingUrl, bookingId, onSaved, destinationSources, destinationModels, blockedDestinations }) {
+export default function ToolBookingAction({ tool, generatedAt, src, views, bookingUrl, bookingId, onSaved, destinationSources, destinationModels, blockedDestinations }) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [excluded, setExcluded] = useState([]);
@@ -43,7 +44,9 @@ export default function ToolBookingAction({ tool, src, views, bookingUrl, bookin
     } finally { setBusy(false); }
   }
   return <div className="my-3 space-y-2 text-sm">
-    {user.role === "creator" && <ToolHandoffAction options={options} owner={user.id} currentTool={tool} destinationSources={destinationSources} destinationModels={destinationModels} blockedDestinations={blockedDestinations} />}
+    {user.role === "creator" && <ToolHandoffAction options={options} owner={user.id} currentTool={tool} renderSave={tool==="Uploaded design"||tool==="Sketch to Image"?null:selected=>
+        <SaveImage tool={tool} src={selected.src} label={selected.label} generatedAt={generatedAt}
+          all={options.filter(option=>option.original!==true)}/>} destinationSources={destinationSources} destinationModels={destinationModels} blockedDestinations={blockedDestinations} />}
     {views && <fieldset><legend className="text-xs font-semibold">Views to share with the designer</legend>
       <div className="flex flex-wrap gap-3">{options.map(({ label }) => <label key={label}>
         <input type="checkbox" checked={!excluded.includes(label)} onChange={e => setExcluded(e.target.checked ? excluded.filter(v => v !== label) : [...excluded, label])} /> {label}

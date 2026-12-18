@@ -1,3 +1,5 @@
+import { ImagePicker } from "./MyImages";
+import SaveImage from "../../components/SaveImage";
 import { RunwayAdd, SketchCompare } from "./SketchReview";
 import DesignWorkspace from "./DesignWorkspace";
 import ExpandResult from "../../components/ExpandResult";
@@ -338,6 +340,7 @@ export default function CreatorSketchToImage() {
               <span className="mt-2 text-sm font-semibold">{preparing ? "Preparing sketches..." : sketches.length === 5 ? "All five sketches selected" : sketch ? "Add sketches" : "Choose sketches"}</span>
               <span className="mt-1 text-xs text-muted">Large images are optimized automatically</span>
             </label>
+            <ImagePicker disabled={busy||sketches.length===5} choose={file=>addFiles([file])}/>
             <input id="sketch-upload" ref={fileInputRef} type="file" accept="image/*,.heic,.heif,.tif,.tiff,.avif,.bmp" multiple disabled={busy || sketches.length === 5}
               onChange={event => { const files = Array.from(event.target.files); event.target.value = ""; addFiles(files); }} className="sr-only" />
             {sketch && <div className="mt-3 flex gap-2 overflow-x-auto pb-1 sm:grid sm:grid-cols-5">
@@ -423,6 +426,9 @@ export default function CreatorSketchToImage() {
             {output && (!pieces.length || individual) && <DesignWorkspace key={output}
               designId={"sketch-"+job.id+"-"+index} front={output} sketch={original} fabric={job.fabric}/>}
             {output && (!pieces.length || individual) && <RunwayAdd key={output} src={output}/>}
+            {output&&<SaveImage key={job.id} tool="Sketch to Image" generatedAt={job.created_at} src={output}
+              label={individual?"Garment "+(index+1):pieces.length?"Combined image":"Result"}
+              all={pieces.length?[{src:outputUrl(job),label:"Combined image"},...pieces.map((url,i)=>({src:validImageUrl(url),label:"Garment "+(i+1)}))]:[]}/>}
             <ToolBookingAction key={"tools-"+output} tool="Sketch to Image" src={output} />
             {output && <div className="mt-4 grid gap-3 sm:grid-cols-2">
               <button type="button" onClick={() => downloadImage(individual ? {...job,result_urls:[individual]} : job)} disabled={downloadingId === job.id}

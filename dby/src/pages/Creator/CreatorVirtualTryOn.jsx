@@ -1,3 +1,4 @@
+import { ImagePicker } from "./MyImages";
 import ExpandResult from "../../components/ExpandResult";
 import SavedToolResults from "./SavedToolResults";
 import TryOnPhotoHint from "./TryOnPhotoHint";
@@ -65,6 +66,7 @@ function UploadField({ id, label, help, file, preview, disabled, onChange, input
           </div>
         )}
       </label>
+      <ImagePicker disabled={disabled} choose={onChange}/>
       <TryOnPhotoHint src={preview}/>
       <input
         ref={inputRef}
@@ -427,7 +429,7 @@ export default function CreatorVirtualTryOn({ categoryHint, flatLay=false, initi
             </div>
             {job?.created_at && <p className="mt-3 text-xs text-muted">{dateLabel(job.created_at)} · {job.category} · {job.mode}</p>}
               {job?.status === "completed" && <>
-                <ToolBookingAction key={job.id} tool="Virtual Try-On" src={job.image_url} bookingUrl={bookingUrl}
+                <ToolBookingAction key={job.id} tool="Virtual Try-On" generatedAt={job.created_at} src={job.image_url} bookingUrl={bookingUrl}
                   destinationSources={submittedGarmentUrl?.id === job.id ? {"image-to-3d": submittedGarmentUrl.url} : {}}
                   destinationModels={submittedGarment?.id === job.id && submittedGarment.model ? {"image-to-3d": submittedGarment.model} : {}}
                   blockedDestinations={submittedGarmentUrl?.id === job.id ? [] : ["image-to-3d"]} />

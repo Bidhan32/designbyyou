@@ -1,3 +1,4 @@
+import SaveImage from "../../components/SaveImage";
 import {useState,useEffect,useRef} from "react";
 import {createPortal} from "react-dom";
 import {Download, X, Layers} from "lucide-react";
@@ -177,7 +178,8 @@ function Studio({front,side,back,sketch,fabric,storageKey,viewId,launched,onDism
             <div>
               <img className="max-h-[40dvh] w-full rounded-xl bg-subtle object-contain md:max-h-[56dvh]" src={look?.src||front} alt={look?"Campaign result":"Original front"}/>
               {look?<><div className="flex items-center justify-between gap-2 py-2 text-sm">
-                <span>{look.scene} · {look.pose}</span><button className="flex min-h-11 items-center gap-2 font-bold" type="button" disabled={!!busy} onClick={()=>run("Preparing download",download)}><Download size={16}/>Save image</button></div>
+                <span>{look.scene} · {look.pose}</span><button className="flex min-h-11 items-center gap-2 font-bold" type="button" disabled={!!busy} onClick={()=>run("Preparing download",download)}><Download size={16}/>Download</button></div>
+                <SaveImage tool="AI Campaign Studio" src={look.src} label={look.scene} all={gallery.map(item=>({src:item.src,label:item.scene}))}/>
                 <div className="flex gap-2 overflow-x-auto p-1">{gallery.map((item,i)=>
                   <button key={i} aria-pressed={selected===i} type="button" className="w-16 shrink-0 rounded-md aria-pressed:ring-2 aria-pressed:ring-action" onClick={()=>select(i)}>
                     <img className="h-20 w-16 rounded-md object-cover" src={item.src} alt={item.scene+" "+(i+1)}/></button>)}</div>

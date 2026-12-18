@@ -196,6 +196,7 @@ Creator Showcase publishing remains separate.
 =========================================================*/
 
 const CreatorProjects = lazy(() => import("./pages/Creator/CreatorProjects"));
+const MyImages = lazy(() => import("./pages/Creator/MyImages"));
 const ProjectFolders = lazy(() => import("./pages/Creator/ProjectFolders"));
 const UploadedDesigns = lazy(() => import("./pages/Creator/UploadedDesigns"));
 const FashionEditor = lazy(() => import("./pages/sketches/editor/FashionEditor"));
@@ -650,6 +651,7 @@ Normal admins, creators and designers cannot enter.
                   <Route path="avatar-studio" element={<AvatarStudio />} />
 
                   <Route path="projects" element={<ProjectFolders />} />
+                  <Route path="projects/images" element={<MyImages />} />
                   <Route path="projects/editor" element={<CreatorProjects />} />
                   <Route path="projects/uploads" element={<UploadedDesigns />} />
                   <Route path="bookings" element={<CreatorBookings />} />

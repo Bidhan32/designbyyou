@@ -1,3 +1,5 @@
+import { ImagePicker } from "./MyImages";
+import SaveImage from "../../components/SaveImage";
 import ProjectFronts from "./ProjectFronts";
 import { useConfirmation } from "../../components/ConfirmationProvider";
 import { previewableImage } from "../../components/generationImage";
@@ -158,9 +160,12 @@ export default function MyRunway() {
   const [confirmedFor,setConfirmedFor]=useState(null);
   const [tick,setTick]=useState(0);
 
-  async function uploadGarments(event){
+  function uploadGarments(event){
     const files=Array.from(event.target.files);
     event.target.value="";
+    return addGarments(files);
+  }
+  async function addGarments(files){
     if(!files.length)return;
     setRackError("");
     if(files.length>10-uploadCount){
@@ -395,6 +400,7 @@ export default function MyRunway() {
             </dialog>
           </div>
           <section className="rw-closet">
+            {current?.url && <SaveImage tool="Runway" src={current.url} generatedAt={looks.find(l=>l.id===current.lookId)?.completed_at}/>}
             <div className="rw-line">
               <h2>Your <em>wardrobe</em></h2>
               <button className="rw-link" disabled={busy || !ready} onClick={()=>{setEditingRack(!editingRack);selectLook(null);}}>{editingRack?"Done":"Manage"}</button>
@@ -423,6 +429,7 @@ export default function MyRunway() {
               </div>}
               {!ready && !photoLoadError && !rackLoadError && <p role="status">Loading wardrobe…</p>}
             </div>
+            <ImagePicker choose={file=>addGarments([file])} disabled={busy||!ready||uploadCount>=10}/>
             <div className="rw-line">
               <label className="rw-pill"><Upload size={15}/>Upload garments
                 <input type="file" multiple accept="image/*,.heic,.heif,.tif,.tiff,.avif,.bmp" aria-label="Upload garments" disabled={busy || !ready || uploadCount>=10} onChange={uploadGarments}/>

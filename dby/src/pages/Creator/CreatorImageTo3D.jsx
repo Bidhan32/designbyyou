@@ -1,3 +1,4 @@
+import { ImagePicker } from "./MyImages";
 import { useGenerationSelection } from "../../components/generationImage";
 import { Component, Suspense, useEffect, useRef, useState } from "react";
 import { Canvas, useThree } from "@react-three/fiber";
@@ -79,7 +80,7 @@ function ModelResult({ job }) {
           if (!captureRef.current) throw new Error();
           setImage(captureRef.current()); setNotice("");
         } catch { setNotice("Wait for the model to load before capturing a view."); }
-      }}>Use this angle in another tool</button>
+      }}>Capture this angle to save or reuse</button>
       <a className="underline" href={localUrl || job.download_url} download="designbyyou-model.glb">Download GLB</a>
     </div>
     {notice && <p role="status">{notice}</p>}
@@ -178,6 +179,7 @@ export default function CreatorImageTo3D() {
         <label className="studio-picker">{preview ? <img className="source-preview h-28" src={preview} alt="Selected source"/> : <ImagePlus size={28}/>}
           <strong>{preview?"Change image":"Choose an image"}</strong><small>Large images are optimized automatically</small>
           <input type="file" aria-label="Source image" disabled={busy} accept="image/*,.heic,.heif,.tif,.tiff,.avif,.bmp" onChange={e => choose(e.target.files?.[0])}/></label>
+        <ImagePicker choose={choose} disabled={busy}/>
         {file && <p className="studio-note">{file.name}</p>}
         <p className="studio-note">Use a clear, unobstructed view. The model estimates surfaces hidden in the photo.</p>
         <CreatorCreditBalance refreshKey={jobs[0]?.status} costLabel="30 credits per model · 4 submissions per 24 hours"/>

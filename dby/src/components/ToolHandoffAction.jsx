@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { destinations, prepareHandoff, prepareModelHandoff, toolPath } from "./toolHandoff";
 
-export default function ToolHandoffAction({ options, owner, aiOnly = false, currentTool, destinationSources = {}, destinationModels = {}, blockedDestinations = [] }) {
+export default function ToolHandoffAction({ options, renderSave, owner, aiOnly = false, currentTool, destinationSources = {}, destinationModels = {}, blockedDestinations = [] }) {
   const navigate = useNavigate();
   const [view, setView] = useState("");
   const [destination, setDestination] = useState("");
@@ -30,6 +30,7 @@ export default function ToolHandoffAction({ options, owner, aiOnly = false, curr
       {options.length > 1 && <select aria-label="Result to use" className="bg-surface p-2" value={selected.label} onChange={e => setView(e.target.value)}>{options.map(v => <option key={v.label}>{v.label}</option>)}</select>}
       {quickTools.map(([key, label]) => <button key={key} type="button" disabled={busy} onClick={() => openTarget(key)} className="min-h-9 rounded-md border border-line bg-surface px-3 py-2 text-sm font-semibold hover:bg-subtle disabled:opacity-50">{busy ? "Preparing…" : label}</button>)}
     </div>}
+    {selected && renderSave?.(selected)}
     {error && <p role="alert">{error}</p>}
     <details className="rounded-md border border-line p-3">
     <summary className="cursor-pointer font-semibold">{aiOnly ? "Open in AI Tools" : "Use in another tool"}</summary>

@@ -1,3 +1,4 @@
+import { ImagePicker } from "./MyImages";
 import ExpandResult from "../../components/ExpandResult";
 import SavedToolResults from "./SavedToolResults";
 "use strict";
@@ -785,6 +786,8 @@ export default function CreatorTextToImage() {
             onSubmit={submit}
             className="rounded-md border border-line bg-surface p-4"
           >
+            <p className="text-sm font-semibold">Use a reference image (optional)</p>
+            <ImagePicker choose={setReference} disabled={busy}/>
             <div className="flex items-center gap-2">
               <Sparkles
                 size={18}
@@ -1059,7 +1062,7 @@ export default function CreatorTextToImage() {
               </p>
             )}
 
-            <ToolBookingAction tool="Text to Image" src={resultUrl} />
+            <ToolBookingAction tool="Text to Image" generatedAt={job?.created_at} src={resultUrl} />
             {/* Download and View Buttons */}
 
             {resultUrl && (

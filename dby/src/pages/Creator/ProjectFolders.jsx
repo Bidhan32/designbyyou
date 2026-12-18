@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 const folders = [
   { path: "editor", title: "Fashion Editor projects", description: "Reopen a cloud-saved design in Fashion Editor." },
   { path: "uploads", title: "Uploaded designs", description: "View public and private designs from Upload Your Creation." },
+  { path: "images", title: "My Images", description: "View and reuse images you chose to save from creative tools." },
 ];
 
 export default function ProjectFolders({ role = "creator" }) {
@@ -11,7 +12,7 @@ export default function ProjectFolders({ role = "creator" }) {
   return (
     <main className="mx-auto max-w-6xl p-4 text-ink">
       <h1 className="mb-6 text-2xl font-semibold">My Projects</h1>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {visibleFolders.map(({ path, title, description }) => (
           <Link key={path} to={path} className="flex items-center gap-4 rounded-md border border-line bg-surface p-5 hover:bg-subtle focus-visible:outline-2 focus-visible:outline-offset-4">
             <Folder size={28} className="shrink-0 text-muted" aria-hidden="true" />

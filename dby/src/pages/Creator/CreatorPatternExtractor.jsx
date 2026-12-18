@@ -1,3 +1,4 @@
+import { ImagePicker } from "./MyImages";
 import ExpandResult from "../../components/ExpandResult";
 import { useConfirmation } from "../../components/ConfirmationProvider";
 import { useGenerationSelection } from "../../components/generationImage";
@@ -449,6 +450,7 @@ export default function CreatorPatternExtractor() {
       <div className="mx-auto grid max-w-7xl gap-6 px-5 pt-7 sm:px-8 lg:grid-cols-[350px_minmax(0,1fr)] lg:px-10">
         <section className="h-fit rounded-md border border-line bg-surface p-4">
           <h2 className="flex items-center gap-2 font-serif text-xl"><ImagePlus size={18} className="text-action"/> Source Fabric</h2>
+          <ImagePicker choose={acceptFile} disabled={busy||restoring||!!pendingAttempt}/>
           <input ref={inputRef} type="file" accept="image/*,.heic,.heif,.tif,.tiff,.avif,.bmp" className="sr-only" aria-label="Upload fabric photo" onChange={(e) => acceptFile(e.target.files?.[0])}/>
           <div className={`mt-4 overflow-hidden rounded-md border-2 border-dashed ${draggingFile ? "border-line bg-subtle" : "border-line bg-canvas dark:bg-subtle"}`}
             onDragOver={(e) => {e.preventDefault(); setDraggingFile(true);}}
@@ -558,7 +560,7 @@ export default function CreatorPatternExtractor() {
               <button type="button" onClick={() => confirmAction({ title:"Clear the preview?", label:"Clear preview", description:"This clears the preview from this browser. Your extraction job stays available." }, clearImage)} className="inline-flex min-h-9 items-center gap-2 rounded-md border border-line px-3 text-xs font-semibold text-action"><Trash2 size={14}/> Clear</button>
             </div>}
           </div>
-          <ToolBookingAction tool="Pattern Extractor" src={image} />
+          <ToolBookingAction tool="Pattern Extractor" generatedAt={job?.created_at} src={image} />
           {notice && <div role="status" className="mb-4 flex items-center gap-2 rounded-md border border-line bg-subtle p-3 text-xs"><CheckCircle2 size={16}/><span>{notice}</span></div>}
           <div className="overflow-hidden rounded-md border border-line bg-surface">
             <div className="flex items-center justify-between border-b border-line px-4 py-3">
