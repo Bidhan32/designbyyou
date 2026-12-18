@@ -35,7 +35,7 @@ export default function ReferencePrompt({ file, onClear }) {
       <img src={src || undefined} alt="Reference for your prompt" className="h-28 max-w-full rounded-md object-contain" />
       <button type="button" disabled={busy} onClick={onClear} className="underline">Remove reference and use text only</button>
       <label className="block">Describe your changes<textarea className="block w-full rounded-md border border-line bg-surface p-3" required maxLength={1000} value={prompt} onChange={e => setPrompt(e.target.value)} /></label>
-      <CreatorCreditBalance refreshKey={output} costLabel="10 credits per new image" />
+      <CreatorCreditBalance refreshKey={busy} costLabel="10 credits per new image. Failed previews are refunded." />
       <button disabled={busy || !src || !prompt.trim()} className="rounded-md bg-action p-3 text-on-action">{busy ? "Generating…" : "Generate with reference"}</button>
     </form>
     {error && <p role="alert">{error}</p>}

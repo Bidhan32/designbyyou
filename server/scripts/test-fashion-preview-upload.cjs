@@ -4,6 +4,23 @@ const express = require("express");
 const sharp = require("sharp");
 const { randomBytes } = require("node:crypto");
 
+test("preview provider rejections allow a retry but ambiguous responses do not", async t => {
+  const previous = process.env.FAL_KEY;
+  process.env.FAL_KEY = "local-test";
+  t.after(() => {
+    if (previous === undefined) delete process.env.FAL_KEY;
+    else process.env.FAL_KEY = previous;
+  });
+  const { generateFashionImage } = require("../services/ai/falFashionService");
+  let status = 422;
+  const submit = t.mock.method(globalThis, "fetch", async () => new Response("", {status}));
+  const run = () => generateFashionImage({imageSource:"data:image/png;base64,AAAA",prompt:"shirt"});
+  await assert.rejects(run(), {code:"PREVIEW_REJECTED"});
+  status = 503;
+  await assert.rejects(run(), /could not be confirmed/);
+  assert.equal(submit.mock.callCount(),2);
+});
+
 test("large fashion previews bypass the JSON cap and still go through admission", async t => {
   const { fashionPreviewForm } = await import("../../dby/src/components/fashionPreview.js");
   const inputs = [];

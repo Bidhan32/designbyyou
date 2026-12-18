@@ -197,7 +197,7 @@ exports.generateFashionPreview = async (
     };
     const admission = await renderOnce(req.user.id, input, generateFashionImage);
     if (admission.status) {
-      return res.status(admission.status).json({ success: false, message: admission.message });
+      return res.status(admission.status).json({ success: false, code: admission.code, message: admission.message });
     }
     const generation = admission.result;
 
@@ -242,7 +242,16 @@ exports.generateFashionPreview = async (
       },
     });
   } catch (error) {
-    if (error.code === "DB402") return res.status(402).json({ success: false, code: "INSUFFICIENT_AI_CREDITS", message: error.message });
+    if (error.code === "DB402") return res.status(402).json({ success: false, code: "INSUFFICIENT_AI_CREDITS",
+      message: "You need 10 available AI credits for a new preview. Check your balance or add credits." });
+    if (error.code === "PREVIEW_REJECTED") return res.status(502).json({
+      success: false, code: error.code,
+      message: "The provider could not generate this preview. No credits were charged. Check your image and instructions or retry later.",
+    });
+    if (error.code === "PREVIEW_UNCONFIRMED") return res.status(502).json({
+      success: false, code: error.code,
+      message: "The provider did not confirm this preview. Your credits were released. Try a different design or retry this one after 24 hours.",
+    });
     console.error(
       "[AI Fashion] Generation failed:",
       error,

@@ -4424,7 +4424,7 @@ function FashionEditor() {
         }),
         {
           signal: abortController.signal,
-          timeout: 90000,
+          timeout: 150000,
         },
       );
 
@@ -13652,7 +13652,9 @@ function FashionEditor() {
                   className="min-h-9 rounded-md bg-action px-4 text-sm font-semibold text-on-action disabled:opacity-50">
                   {aiFashionGenerating ? "Generating…" : aiFashionResult ? "Generate again" : "Generate preview"}
                 </button>
-                <p className="text-xs text-muted">{objectCount <= 0 ? "Add a sketch or garment to generate a preview." : "New previews count toward your preview limit."}</p>
+                <p className="text-xs text-muted">{objectCount <= 0 ? "Add a sketch or garment to generate a preview." :
+                  signedInUser?.role === "creator" ? "Credits are reserved while processing. Failed previews are refunded. Reuse the same result within 24 hours at no extra cost." :
+                  "New previews count toward your account’s 24-hour allowance."}</p>
               </div>
               {aiFashionGenerating ? (
                 <div className="flex min-h-[420px] flex-col items-center justify-center rounded-md border border-line bg-subtle p-4 text-center">

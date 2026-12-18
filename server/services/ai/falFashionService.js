@@ -81,6 +81,10 @@ function validatePrompt(prompt) {
 Generate Fashion Image
 =========================================================*/
 
+function rejectedPreview() {
+  return Object.assign(new Error("The provider declined this preview."), { code: "PREVIEW_REJECTED" });
+}
+
 async function generateFashionImage({
   imageSource,
   prompt,
@@ -118,11 +122,20 @@ async function generateFashionImage({
       safety_tolerance: "2",
     }),
   });
+  if ([400, 401, 402, 403, 404, 413, 415, 422, 429].includes(submission.status)) {
+    throw rejectedPreview();
+  }
   if (!submission.ok) throw new Error("Preview submission could not be confirmed.");
   const { request_id: requestId } = await submission.json();
   if (!requestId) throw new Error("Preview submission returned no request ID.");
   await fal.queue.subscribeToStatus(DEFAULT_MODEL, { requestId, logs: false, abortSignal: signal });
-  const result = await fal.queue.result(DEFAULT_MODEL, { requestId, abortSignal: signal });
+  let result;
+  try {
+    result = await fal.queue.result(DEFAULT_MODEL, { requestId, abortSignal: signal });
+  } catch (error) {
+    if (error.status === 422) throw rejectedPreview();
+    throw error;
+  }
 
   const images = Array.isArray(result?.data?.images)
     ? result.data.images
@@ -131,9 +144,7 @@ async function generateFashionImage({
   const image = images[0];
 
   if (!image?.url) {
-    throw new Error(
-      "fal.ai completed the request but did not return a generated image.",
-    );
+    throw rejectedPreview();
   }
 
   return {
