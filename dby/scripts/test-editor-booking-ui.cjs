@@ -36,7 +36,7 @@ window.Stripe = () => ({
   confirmPayment: async () => { confirmations++; return { paymentIntent: { status: "succeeded" } }; },
 });
 async function load(relative) {
-  const result = await esbuild.build({ entryPoints: [path.resolve(__dirname, relative)], bundle: true, write: false, platform: "node", format: "cjs", packages: "external", jsx: "automatic",
+  const result = await esbuild.build({ entryPoints: [path.resolve(__dirname, relative)], bundle: true, write: false, outdir: 'test-output', platform: "node", format: "cjs", packages: "external", jsx: "automatic",
     define: { "import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY": '"pk_test_mock"', "import.meta.env.VITE_STRIPE_PUBLIC_KEY": '""', "import.meta.env.DEV": "true" },
     plugins: [{ name: "api-stub", setup(build) {
       build.onResolve({ filter: /api\/axios$/ }, () => ({ path: "api", namespace: "stub" }));

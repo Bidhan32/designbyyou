@@ -1,0 +1,73 @@
+"use strict";
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const {randomUUID}=require("node:crypto");
+const {once}=require("node:events");
+const express=require("express");
+const sharp=require("sharp");
+const {isolatedServer}=require("./support/isolated-app.cjs");
+const {sandboxDatabase}=require("./support/sandbox-database.cjs");
+const {sanitizeReference}=require("../services/bookingToolReference");
+const ai=require("../services/technicalPackAI");
+
+test("private technical packs, version checks, booking copies and paid drafts",async t=>{
+  require("dotenv").config({quiet:true});
+  process.env.FAL_KEY="local-test";
+  const sandbox=await sandboxDatabase(),db=sandbox.pool;
+  t.after(()=>sandbox.dispose());
+  const owner=randomUUID(),other=randomUUID();
+  for(const id of [owner,other])await db.query("INSERT INTO users(id,role,full_name,email,password_hash) VALUES($1,'creator','Test',$2,'test')",[id,id+"@example.invalid"]);
+  const balance=async()=>Number((await db.query("SELECT available FROM ai_image_balance($1,false)",[owner])).rows[0].available);
+  const before=await balance();
+  const pack={style:"Shirt",season:"Spring",code:"A01",version:"01",units:"cm",notes:"Check topstitching",verified:false,
+    measurements:[["Chest","50","52","54","1"]],materials:[["Shell","Linen","Blue","2m"]]};
+  const calls=[];
+  const loader=isolatedServer({db,overrides:{"services/technicalPackAI.js":{...ai,generatePack:async input=>{
+    calls.push(input);
+    if(input.payload.num_images)return {url:"https://example.invalid/sheet.png"};
+    return {suggestions:ai.parseSuggestions(JSON.stringify(pack))};
+  }}}});
+  const app=express();
+  app.use(express.json({limit:"2mb"}),(req,res,next)=>{req.user={id:req.get("owner")||owner};next();},loader.load("routes/technicalPacks.js"));
+  const server=app.listen(0,"127.0.0.1");
+  await once(server,"listening");
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const api=(path,opts={})=>fetch("http://127.0.0.1:"+server.address().port+path,opts);
+  const png=await sharp({create:{width:500,height:450,channels:3,background:"blue"}}).png().toBuffer();
+  const src="data:image/png;base64,"+png.toString("base64");
+  const document={tool:"Technical pack",pack,images:["Front","Side","Back","Sketch","Front flat","Back flat","Detail","Campaign reference"].map(label=>({label,src}))};
+  const save=(args={},user=owner)=>api("/",{method:"POST",headers:{owner:user,"Content-Type":"application/json"},body:JSON.stringify({document,...args})});
+  const row=await (await save()).json();
+  assert.ok(row.id);
+  const path="/"+row.id;
+  const foreign={headers:{owner:other}};
+  assert.deepEqual(await (await api("/",foreign)).json(),[]);
+  assert.equal((await api(path,foreign)).status,404);
+  assert.equal((await api(path,{...foreign,method:"DELETE"})).status,404);
+  assert.equal((await save(row,other)).status,409);
+  const saved=await (await api(path)).json();
+  assert.equal(saved.document.images.length,8);
+  const booking=await sanitizeReference(saved.document,{allowUpload:true});
+  assert.equal(booking.pack.style,"Shirt");
+  assert.equal(await sanitizeReference({...document,pack:{...pack,verified:"yes"}},{allowUpload:true}),false);
+  assert.equal(await sanitizeReference(document),false);
+  assert.throws(()=>ai.parseSuggestions("{}"));
+  pack.style="Jacket";
+  assert.equal((await save(row)).status,200);
+  assert.equal((await save(row)).status,409);
+  assert.equal((await api(path,{method:"DELETE"})).status,204);
+  assert.equal((await api(path)).status,404);
+  assert.equal(booking.pack.style,"Shirt");
+  assert.equal(await balance(),before);
+  const form=new FormData();
+  form.append("front",new Blob([png]),"front.png");
+  form.append("back",new Blob([png]),"back.png");
+  for(const action of ["specs","specs","drawings"]){
+    const response=await api("/ai/"+action,{method:"POST",body:form});
+    assert.equal(response.status,200,await response.text());
+  }
+  assert.equal(calls.length,2);
+  assert.equal(calls[0].payload.image_urls.length,2);
+  assert.equal(calls[1].payload.num_images,1);
+  assert.equal(await balance(),before-20);
+});

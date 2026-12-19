@@ -1,4 +1,4 @@
-export async function bookingPreview(src) {
+export async function bookingPreview(src, maxLength = 380000) {
   const image = new Image();
   image.crossOrigin = "anonymous";
   image.src = src;
@@ -11,7 +11,7 @@ export async function bookingPreview(src) {
     canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
     const data = canvas.toDataURL("image/webp", 0.88);
     // Browsers without a WebP canvas encoder return PNG, including its transparency.
-    if (/^data:image\/(webp|png);base64,/.test(data) && data.length <= 380000) return data;
+    if (/^data:image\/(webp|png);base64,/.test(data) && data.length <= maxLength) return data;
   }
   throw new Error("Preview unavailable");
 }
@@ -21,7 +21,7 @@ export async function attachBookingImage(existing, file) {
   const url = URL.createObjectURL(file);
   try {
     const src = await bookingPreview(url);
-    return { tool: existing?.tool || "Uploaded design", images: [
+    return { ...existing, tool: existing?.tool || "Uploaded design", images: [
       ...(existing?.images || []), { label: "Uploaded reference", src },
     ] };
   } catch {

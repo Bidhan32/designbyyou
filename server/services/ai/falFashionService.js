@@ -87,6 +87,7 @@ function rejectedPreview() {
 
 async function generateFashionImage({
   imageSource,
+  personSource,
   prompt,
   aspectRatio = "1:1",
   outputFormat = "png",
@@ -100,12 +101,21 @@ async function generateFashionImage({
 
   // Submit exactly once. The SDK's queue.submit automatically retries POSTs.
   const signal = AbortSignal.timeout(120000);
-  const submission = await fetch(`https://queue.fal.run/${DEFAULT_MODEL}`, {
+  const model = personSource ? "fal-ai/nano-banana-2/edit" : DEFAULT_MODEL;
+  const submission = await fetch(`https://queue.fal.run/${model}`, {
     method: "POST",
     redirect: "error",
     signal,
     headers: { Authorization: `Key ${process.env.FAL_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
+    body: JSON.stringify(personSource ? {
+      image_urls: [source, validateImageSource(personSource)],
+      prompt: safePrompt,
+      aspect_ratio: aspectRatio,
+      output_format: outputFormat,
+      resolution: "1K",
+      num_images: 1,
+      limit_generations: true,
+    } : {
       image_url: source,
       prompt: safePrompt,
 
@@ -128,10 +138,10 @@ async function generateFashionImage({
   if (!submission.ok) throw new Error("Preview submission could not be confirmed.");
   const { request_id: requestId } = await submission.json();
   if (!requestId) throw new Error("Preview submission returned no request ID.");
-  await fal.queue.subscribeToStatus(DEFAULT_MODEL, { requestId, logs: false, abortSignal: signal });
+  await fal.queue.subscribeToStatus(model, { requestId, logs: false, abortSignal: signal });
   let result;
   try {
-    result = await fal.queue.result(DEFAULT_MODEL, { requestId, abortSignal: signal });
+    result = await fal.queue.result(model, { requestId, abortSignal: signal });
   } catch (error) {
     if (error.status === 422) throw rejectedPreview();
     throw error;
@@ -153,7 +163,7 @@ async function generateFashionImage({
       result?.request_id ||
       null,
 
-    model: DEFAULT_MODEL,
+    model,
 
     image: {
       url: image.url,

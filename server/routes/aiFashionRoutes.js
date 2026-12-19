@@ -89,6 +89,32 @@ router.post(
   generateFashionPreview,
 );
 
+// Keep ordinary editor uploads single-image. Both references here must be
+// decoded uploads, never extra URLs supplied in the request body.
+const parseCampaign = generationUpload(
+  { files: 2, fields: 3, parts: 6, fieldSize: 8192 },
+  "fields", [{ name: "image", maxCount: 1 }, { name: "person", maxCount: 1 }],
+);
+router.post("/campaign", (req, res, next) => {
+  if (req.user?.role !== "creator") return res.sendStatus(403);
+  if (!req.is("multipart/form-data")) return res.sendStatus(400);
+  parseCampaign(req, res, error => {
+    const garment = req.files?.image?.[0];
+    const person = req.files?.person?.[0];
+    const { creatorInstructions, aspectRatio, mode } = req.body || {};
+    if (error || !garment || !["reference", "product"].includes(mode) ||
+        (mode === "reference") !== Boolean(person) ||
+        !["3:4","1:1","9:16","16:9"].includes(aspectRatio) ||
+        typeof creatorInstructions !== "string" || !creatorInstructions.trim()) {
+      return res.status(400).json({ message: "Check the garment, model and campaign settings." });
+    }
+    const uri = file => "data:image/webp;base64," + file.buffer.toString("base64");
+    req.body = { imageSource: uri(garment), creatorInstructions, aspectRatio };
+    req.campaign = { mode, person: person && uri(person) };
+    next();
+  });
+}, generateFashionPreview);
+
 /*=========================================================
 Exports
 =========================================================*/

@@ -48,6 +48,7 @@ IMPORTANT SECURITY / FINANCIAL RULES
 */
 
 import BookingReferenceInput from "../../components/BookingReferenceInput";
+import PackAttachment from "../../components/PackAttachment";
 import { attachBookingImage } from "../../components/bookingReference";
 import React, {
   useCallback,
@@ -1436,6 +1437,7 @@ export default function CreatorCreateBooking() {
             {designIdFromUrl && designerError && !selectedDesigner && <button type="button" className="mt-2 h-8 rounded-md border border-line px-3 text-sm" onClick={() => setDesignerRefreshKey(value => value + 1)}>Retry designer lookup</button>}
             {!directMode && <p className="mt-1 text-sm text-muted">Choose a designer, then enter your project details.</p>}
             {toolReference && <section className="mt-4"><h2 className="text-sm font-semibold">{toolReference.tool} reference for your designer</h2>
+              {toolReference.pack && <PackAttachment reference={toolReference}/>}
               <div className="mt-2 flex flex-wrap gap-2">{toolReference.images.map(image => <figure key={image.label}>
                 <img src={image.src} alt={image.label} className="h-24 max-w-36 rounded object-contain" /><figcaption className="text-xs">{image.label}</figcaption>
               </figure>)}</div></section>}

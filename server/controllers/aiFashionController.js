@@ -165,8 +165,16 @@ exports.generateFashionPreview = async (
     Build AI Prompt
     =====================================================*/
 
-    const prompt =
-      buildFashionPrompt({
+    const campaign = req.campaign;
+    const prompt = campaign ? [
+      "Image 1 is the exact garment reference. Preserve its construction and artwork. Output one photograph, never a collage.",
+      campaign.mode === "product" ? "Show the garment alone, with no person." :
+        [
+          "Dress the adult from image 2 in the garment from image 1. Ignore clothing and background from image 2.",
+          "Maintain the same face, hair, skin tone, age and body proportions as image 2 across styling and pose changes."
+        ].join(" "),
+      creatorInstructions,
+    ].join(" ") : buildFashionPrompt({
         garmentType,
         material,
         style,
@@ -190,6 +198,7 @@ exports.generateFashionPreview = async (
     }
     const input = {
       imageSource,
+      ...(campaign?.person ? { personSource: campaign.person } : {}),
       prompt,
       ...(creatorInstructions.trim() ? { enhancePrompt: false } : {}),
       aspectRatio: cleanString(body.aspectRatio) || "1:1",

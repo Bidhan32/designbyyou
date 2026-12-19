@@ -57,7 +57,7 @@ globalThis.__checkout = {
 };
 (async () => {
   const built = await esbuild.build({ entryPoints: [path.resolve(__dirname, '../src/pages/Creator/CreatorCreateBooking.jsx')],
-    bundle: true, write: false, platform: 'node', format: 'cjs', packages: 'external', jsx: 'automatic',
+    bundle: true, write: false, outdir: 'test-output', platform: 'node', format: 'cjs', packages: 'external', jsx: 'automatic',
     define: { 'import.meta.env': JSON.stringify({ VITE_STRIPE_PUBLISHABLE_KEY: 'pk_test_mock', DEV: false }) },
     plugins: [{ name: 'checkout-services', setup(build) {
       build.onResolve({ filter: /api\/axios$|AuthContext.helpers.js$|^@stripe\// }, args => ({ path: args.path, namespace: 'mock' }));

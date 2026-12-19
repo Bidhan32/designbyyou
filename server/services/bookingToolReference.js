@@ -3,6 +3,7 @@
 const sharp = require("sharp");
 
 const views = {
+  "Technical pack": ["Front","Side","Back","Sketch","Front flat","Back flat","Detail","Campaign reference"],
   "Image to 3D": ["Result"],
   "Text to Image": ["Result"],
   "Sketch to Image": ["Result"],
@@ -18,7 +19,9 @@ const views = {
 async function sanitizeReference(reference, { allowUpload = false } = {}) {
   if (!reference || typeof reference.tool !== "string" || !Object.hasOwn(views, reference.tool)) return false;
   const { images } = reference;
-  if (!Array.isArray(images) || !images.length || images.length > (allowUpload ? 5 : 4)) return false;
+  const technical = reference.tool === "Technical pack";
+  if (technical && (!allowUpload || !validSpecs(reference.pack) || Object.keys(reference).length !== 3)) return false;
+  if (!Array.isArray(images) || !images.length || images.length > (technical ? 9 : allowUpload ? 5 : 4)) return false;
   const labels = new Set();
   const cleanImages = [];
   for (const image of images) {
@@ -50,7 +53,20 @@ async function sanitizeReference(reference, { allowUpload = false } = {}) {
     } catch { return false; }
     if (Object.keys(image).length !== 2) return false;
   }
+  if (technical) {
+    if (!labels.has("Front")) return false;
+    return { tool:reference.tool, images:cleanImages, pack:reference.pack };
+  }
   return Object.keys(reference).length === 2 && { tool: reference.tool, images: cleanImages };
 }
 
-module.exports = { sanitizeReference };
+function validSpecs(pack) {
+  const text = (v,n) => typeof v === "string" && v.length <= n && !v.includes("\0");
+  const rows = (v,n) => Array.isArray(v) && v.length <= 50 &&
+    v.every(row=>Array.isArray(row) && row.length===n && row.every(cell=>text(cell,100)));
+  return !!pack && Object.keys(pack).length===9 &&
+    ["style","season","code","version"].every(k=>text(pack[k],64)) &&
+    ["cm","in"].includes(pack.units) && text(pack.notes,3000) &&
+    typeof pack.verified==="boolean" && rows(pack.materials,4) && rows(pack.measurements,5);
+}
+module.exports = { sanitizeReference, validSpecs };

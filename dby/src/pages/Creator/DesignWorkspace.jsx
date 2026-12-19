@@ -1,4 +1,5 @@
 import SaveImage from "../../components/SaveImage";
+import CampaignCasting from "./CampaignCasting";
 import {useState,useEffect,useRef} from "react";
 import {createPortal} from "react-dom";
 import {Download, X, Layers} from "lucide-react";
@@ -43,6 +44,12 @@ function Studio({front,side,back,sketch,fabric,storageKey,viewId,launched,onDism
   const [consent,allow]=useState(false);
   const [scene,setScene]=useState("Studio");
   const [pose,setPose]=useState("Facing camera");
+  const [model,setModel]=useState({mode:"empty"});
+  const [castingBusy,setCastingBusy]=useState(false);
+  const [cloud,setCloud]=useState(null);
+  const [includeLook,include]=useState(true);
+  const [sourceTab,setSourceTab]=useState("Upload photo");
+  const readyToShoot=sourceTab===model.source && (model.mode==="product" || !!model.file);
   const [brief,setBrief]=useState("");
   const [ratio,setRatio]=useState("3:4");
   const [gallery,setGallery]=useState([]);
@@ -59,7 +66,7 @@ function Studio({front,side,back,sketch,fabric,storageKey,viewId,launched,onDism
     catch{return newPack(fabric);}
   });
   const key=useRef(null),lock=useRef(false);
-  const panel=useModalFocus(open,close,!busy);
+  const panel=useModalFocus(open,close,!busy&&!castingBusy);
   const scroll=useRef(null);
   const waiting=active(job);
   const jobId=job?.id;
@@ -113,15 +120,18 @@ function Studio({front,side,back,sketch,fabric,storageKey,viewId,launched,onDism
     try{sessionStorage.setItem(viewKey,result.id);}catch{/* Multi-View history still holds the job. */}
   }
   async function campaign(){
+    if(!readyToShoot)return;
     const source=viewId?(await API.get(endpoint+"/"+encodeURIComponent(viewId),{params:{asset:"front"},responseType:"blob"})).data:front;
     const file=await convertHandoff(source);
     const form=fashionPreviewForm(new File([file],"front."+file.type.split("/")[1],{type:file.type}),{
-      creatorInstructions:campaignPrompt(scene,pose,brief),aspectRatio:ratio
+      creatorInstructions:campaignPrompt(scene,model.mode==="product"?"Product only":pose,brief),aspectRatio:ratio,
+      mode:model.mode
     });
-    const {data}=await API.post("/ai-fashion/render",form,{timeout:150000});
+    if(model.mode==="reference") form.append("person",model.file,"model.webp");
+    const {data}=await API.post("/ai-fashion/campaign",form,{timeout:150000});
     const src=data?.data?.image?.url;
     if(!src || !/^https:\/\//i.test(src))throw new Error("Campaign image was unavailable.");
-    setGallery(old=>[{src,scene,pose},...old]);select(0);
+    setGallery(old=>[{src,scene,pose:model.mode==="product"?"Product only":pose,model:model.name},...old]);select(0);
     scroll.current?.scrollTo(0,0);
   }
   async function download(){
@@ -141,10 +151,10 @@ function Studio({front,side,back,sketch,fabric,storageKey,viewId,launched,onDism
         <header className="flex shrink-0 items-center justify-between border-b border-line px-4 py-2">
           <div><p className="text-[10px] font-bold uppercase tracking-[.2em] text-muted">DesignByYou</p>
             <h2 className="font-serif text-xl">{pack.style||"Design workspace"}</h2></div>
-          <button type="button" aria-label="Close workspace" className="grid size-11 shrink-0 place-items-center" disabled={!!busy} onClick={close}><X size={20}/></button>
+          <button type="button" aria-label="Close workspace" className="grid size-11 shrink-0 place-items-center" disabled={!!busy||castingBusy} onClick={close}><X size={20}/></button>
         </header>
         <nav className="flex shrink-0 border-b border-line px-1" aria-label="Design stages">
-          {tabs.map(t=><button type="button" key={t} aria-pressed={tab===t} disabled={!!busy}
+          {tabs.map(t=><button type="button" key={t} aria-pressed={tab===t} disabled={!!busy||castingBusy}
             className="min-h-12 flex-1 border-b-2 border-transparent px-1 text-xs font-bold text-muted aria-pressed:border-action aria-pressed:text-ink sm:text-sm"
             onClick={()=>{choose(t);setError("");scroll.current.scrollTop=0;}}>{t}</button>)}
         </nav>
@@ -175,10 +185,10 @@ function Studio({front,side,back,sketch,fabric,storageKey,viewId,launched,onDism
             {["failed","partial"].includes(job?.status) && <p role="alert">Some views failed. Check Multi-View history before starting another paid set.</p>}
           </>}
           {tab===tabs[1] && <div className="grid gap-5 md:grid-cols-2">
-            <div>
+            <div className="min-w-0">
               <img className="max-h-[40dvh] w-full rounded-xl bg-subtle object-contain md:max-h-[56dvh]" src={look?.src||front} alt={look?"Campaign result":"Original front"}/>
               {look?<><div className="flex items-center justify-between gap-2 py-2 text-sm">
-                <span>{look.scene} · {look.pose}</span><button className="flex min-h-11 items-center gap-2 font-bold" type="button" disabled={!!busy} onClick={()=>run("Preparing download",download)}><Download size={16}/>Download</button></div>
+                <span>{look.scene} · {look.pose}{look.model!=="Product only" && " · "+look.model}</span><button className="flex min-h-11 items-center gap-2 font-bold" type="button" disabled={!!busy} onClick={()=>run("Preparing download",download)}><Download size={16}/>Download</button></div>
                 <SaveImage tool="AI Campaign Studio" src={look.src} label={look.scene} all={gallery.map(item=>({src:item.src,label:item.scene}))}/>
                 <div className="flex gap-2 overflow-x-auto p-1">{gallery.map((item,i)=>
                   <button key={i} aria-pressed={selected===i} type="button" className="w-16 shrink-0 rounded-md aria-pressed:ring-2 aria-pressed:ring-action" onClick={()=>select(i)}>
@@ -187,20 +197,22 @@ function Studio({front,side,back,sketch,fabric,storageKey,viewId,launched,onDism
               </>:<p className="mt-2 text-sm text-muted">Each shot uses the original front as its reference.</p>}
             </div>
             <fieldset disabled={!!busy} className="min-w-0 space-y-4">
+              <CampaignCasting source={sourceTab} show={setSourceTab} {...{model,setModel,castingBusy,setCastingBusy}}/>
               <h3 className="font-serif text-2xl">Art direction</h3>
               <div className="grid grid-cols-2 gap-2">
                 {Object.keys(scenes).map((name,i)=><button type="button" key={name} className="scene" aria-pressed={name===scene} onClick={()=>setScene(name)}>
                   <span className={"swatch s"+i}/>{name}</button>)}
               </div>
-              <label>Pose<select value={pose} onChange={e=>setPose(e.target.value)}>{Object.keys(poses).map(p=><option key={p}>{p}</option>)}</select></label>
+              {model.mode!=="product" && <label>Pose<select value={pose} onChange={e=>setPose(e.target.value)}>{Object.keys(poses).filter(p=>p!=="Product only").map(p=><option key={p}>{p}</option>)}</select></label>}
               <label>Format<select value={ratio} onChange={e=>setRatio(e.target.value)}>
                 {["3:4","1:1","9:16","16:9"].map(r=><option key={r}>{r}</option>)}</select></label>
               <label>Creative brief (optional)<textarea rows={3} maxLength={350} value={brief} onChange={e=>setBrief(e.target.value)} placeholder="Model styling, lighting, location…"/></label>
               <CreatorCreditBalance refreshKey={busy} costLabel="10 credits per new image"/>
-              <button type="button" className="studio-primary" onClick={()=>run("Generating campaign",campaign)}>Generate campaign image</button>
+              {!readyToShoot&&<p className="text-sm">Upload a model photo or select a saved one before generating.</p>}
+              <button type="button" disabled={castingBusy||!readyToShoot} className="studio-primary" onClick={()=>run("Generating campaign",campaign)}>Generate campaign image</button>
             </fieldset>
           </div>}
-          {tab===tabs[2] && <TechnicalPack {...{pack,update,storageKey,images,look,flats,setFlats}}/>}
+          {tab===tabs[2] && <TechnicalPack onBusy={setCastingBusy} {...{pack,update,storageKey,images,look,flats,setFlats,cloud,setCloud,includeLook,include}}/>}
         </div>
         {(error||busy) && <p className="shrink-0 border-t border-line p-3 text-sm" role={error?"alert":"status"}>{error||busy+"…"}</p>}
       </section>

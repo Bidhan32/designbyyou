@@ -22,12 +22,21 @@
 .dby-studio .pack-sheet figure {break-inside:avoid}
 @media print {
   @page {margin:14mm;size:A4}
-  body:has(.pack-print) > :not(:has(.pack-print)) {display:none!important}
+  body:has(.pack-print) > :not(:has(.pack-print)),
+  body :has(.pack-print) > :not(.pack-print):not(:has(.pack-print)) {display:none!important}
   body:has(.pack-print),body:has(.pack-print) :has(.pack-print) {display:block!important;position:static!important;height:auto!important;max-height:none!important;overflow:visible!important;background:white!important;color:black!important;padding:0!important;margin:0!important}
   .dby-studio:has(.pack-print) :is(header,nav,.no-print,[role=status],[role=alert]){display:none!important}
-  .dby-studio .pack-print{color:#111;font-size:10pt}
+  .dby-studio .pack-print{color:#111;font-size:10pt;line-height:1.4}
+  .dby-studio .pack-print th {background:#e9e7f1;print-color-adjust:exact}
+  .dby-studio .pack-print :is(td,th){padding:2.5mm;overflow-wrap:anywhere}
+  .dby-studio .pack-print figure{padding:1mm}
+  dialog.dby-studio:has(.pack-print)::backdrop{background:transparent}
   .pack-print .specs{break-before:page}
   .pack-print tr,.pack-print figure{break-inside:avoid}
   .pack-print h3 {break-after:avoid}
   .pack-print img{max-height:68mm!important}
+  .dby-studio .pack-figures:is([data-count="2"],[data-count="3"],[data-count="4"]){grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dby-studio .pack-figures:is([data-count="3"],[data-count="4"]) img{height:80mm;max-height:80mm!important}
+  .dby-studio .pack-figures[data-count="1"]{grid-template-columns:1fr}
+  .dby-studio .pack-figures:is([data-count="1"],[data-count="2"]) img{height:157mm;max-height:157mm!important}
 }
