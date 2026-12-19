@@ -1,5 +1,5 @@
 import BookingPriceLines from "../../../components/BookingPriceLines";
-import useDraftAppointment from "../../../components/useDraftAppointment";
+import useDraftAppointment, { refreshProjectFee } from "../../../components/useDraftAppointment";
 import AppointmentPicker from "../../../components/AppointmentPicker";
 /*
  * DesignByYou — Phase 5.1B: Fashion Editor -> Private Commission Booking
@@ -85,8 +85,8 @@ export default function FashionEditorBookingModal({
   const [cancelUnconfirmed, setCancelUnconfirmed] = useState(false);
   const cancelling = useRef(false);
   const [booking, setBooking] = useState(null);
-  const appointment = useDraftAppointment(booking, setBooking);
   const [paymentSummary, setPaymentSummary] = useState(null);
+  const appointment = useDraftAppointment(booking, setBooking, setPaymentSummary);
   const [clientSecret, setClientSecret] = useState("");
   const [stripeReady, setStripeReady] = useState(false);
   const [paymentReady, setPaymentReady] = useState(false);
@@ -177,7 +177,7 @@ export default function FashionEditorBookingModal({
       elementsRef.current = null;
       paymentElementRef.current = null;
     };
-  }, [open, phase, clientSecret]);
+  }, [open, phase, clientSecret, paymentSummary?.totalCharged]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -259,7 +259,8 @@ export default function FashionEditorBookingModal({
     }
     setBusy(true);
     try {
-      const { data } = await API.post(`${BASE}/create`, preparedRequestRef.current);
+      const response = await API.post(`${BASE}/create`, preparedRequestRef.current);
+      const data = await refreshProjectFee(response.data);
       if (!data?.booking?.id || !data?.clientSecret) throw new Error("Booking response has no Stripe checkout details.");
       setBooking(data.booking);
       setStripePaymentSucceeded(["succeeded", "processing"].includes(data.paymentIntentStatus));
@@ -283,7 +284,9 @@ export default function FashionEditorBookingModal({
     setError("");
     try {
       if (!stripePaymentSucceeded) {
-        await API.post(`${BASE}/${encodeURIComponent(booking.id)}/check-payment`);
+        await API.post(`${BASE}/${encodeURIComponent(booking.id)}/check-payment`, {
+          expected_total_cents:Math.round(paymentSummary.totalCharged*100),
+        });
         const returnUrl = new URL(window.location.href);
         returnUrl.searchParams.set("editor_booking_id", booking.id);
         const result = await stripeRef.current.confirmPayment({
@@ -316,7 +319,7 @@ export default function FashionEditorBookingModal({
     } finally {
       setBusy(false);
     }
-  }, [busy, booking, paymentReady, onComplete, stripePaymentSucceeded, appointment]);
+  }, [busy, booking, paymentReady, onComplete, stripePaymentSucceeded, appointment, paymentSummary]);
 
   if (!open) return null;
   async function cancelCheckout() {
@@ -390,9 +393,10 @@ export default function FashionEditorBookingModal({
                 <div><label htmlFor="booking-deadline" className={LABEL}>Project deadline *</label><input id="booking-deadline" required type="date" value={deadline} onChange={(event) => setDeadline(event.target.value)} disabled={busy || !!preparedRequestRef.current} className={INPUT} /></div>
               </div>
               <AppointmentPicker designerId={designerId} value={scheduledAt} onChange={setScheduledAt} deadline={deadline}
+                onExtend={(slot,date)=>{setDeadline(date);setScheduledAt(slot);}}
                 disabled={busy || !!preparedRequestRef.current} revision={availabilityRevision} />
               {Number(price) > 0 && <p className="text-sm text-muted">{bookingRewardEstimate(price)}</p>}
-              {selectedDesigner && <DesignerAccess id={designerId} />}
+              {selectedDesigner && <DesignerAccess id={designerId} projectOnly={scheduledAt==="none"} />}
               {selectedDesigner && <p className="text-xs text-muted">Selected: <span className="font-semibold text-ink">{selectedDesigner.full_name}</span>. Your booking price and deadline must already be agreed.</p>}
               <p className="rounded-md border border-line bg-subtle p-3 text-xs leading-5 text-action">Your draft is private. An appointment is only reserved after payment.</p>
               {preparedRequestRef.current && <p className="text-xs text-action">Retrying the same booking request and saved design version. Do not open another booking for this request.</p>}

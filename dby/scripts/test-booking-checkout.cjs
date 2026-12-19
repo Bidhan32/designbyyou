@@ -15,8 +15,10 @@ const { MemoryRouter } = require('react-router-dom');
 const id = '00000000-0000-4000-8000-000000000001';
 const now = new Date();
 const slot = new Date(now.getFullYear(),now.getMonth()+1,12,10,0);
-const deadline = new Date(+slot + 30*60000).toISOString();
+let deadline = new Date(+slot + 30*60000).toISOString();
+const later = new Date(now.getFullYear(),now.getMonth()+1,13,10,0);
 let scheduled = null;
+const quote=()=>({baseAmount:100,connectionFee:scheduled?5:0,totalCharged:scheduled?105:100,currency:"usd"});
 let rejectSlot = false;
 let cancellations = 0, finishCancel;
 let root, finishPayment, confirms = 0, verifies = 0, failVerify = true, status = 'requires_payment_method';
@@ -26,18 +28,20 @@ globalThis.__checkout = {
   api: {
     get: async url => ({ data: url.endsWith('/appointments') ? { slots: [
       {start:slot.toISOString(),available:true},
-      {start:new Date(+slot+1800000).toISOString(),available:true}
+      {start:new Date(+slot+1800000).toISOString(),available:true},
+      {start:later.toISOString(),available:true}
     ] } : url.endsWith('/payment') ? {
       booking: { id, deadline, scheduled_at:scheduled, designer_id: 'designer', agreed_price: 100, brief_text: 'Test brief', status: 'pending' },
       designerName: 'Designer', clientSecret: 'pi_test_secret', paymentIntentStatus: status,
-      payment: { baseAmount: 100, connectionFee: 5, totalCharged: 105, currency: 'usd' },
+      payment: quote(),
     } : { data: url.endsWith('/designers') ? [{ id: 'designer', full_name: 'Linen Studio' }] : [] } }),
     post: async (url, body) => {
       if (url === '/p2p-bookings/'+id+'/appointment') {
         assert.equal(body.draft_only, true);
         if (rejectSlot) throw {response:{data:{message:'Slot just taken'}}};
         scheduled = body.scheduled_at;
-        return {data:{status:'success'}};
+        if(body.extend_deadline) deadline=body.extend_deadline;
+        return {data:{status:'success',payment:quote(),deadline}};
       }
       if (url === `/p2p-bookings/${id}/cancel-checkout`) {
         cancellations++;
@@ -114,6 +118,7 @@ globalThis.__checkout = {
   rejectSlot=false;
   await act(async()=>times()[0].click());
   assert.equal(scheduled,slot.toISOString());
+  assert.ok(button('Pay $105.00'));
   await click('Pay Later');
   assert.ok(choice('Designer Appointment').checked);
   assert.equal(times()[0].getAttribute('aria-pressed'),'true');
@@ -122,6 +127,16 @@ globalThis.__checkout = {
   assert.equal(times()[0].getAttribute('aria-pressed'),'true');
   await pick('Project Only');
   assert.equal(scheduled,null);
+  assert.ok(button('Pay $100.00'));
+  await pick('Designer Appointment');
+  await click('13');
+  assert.equal(scheduled,null);
+  await act(async()=>document.querySelector('button[aria-label^="Extend deadline"]').click());
+  assert.equal(scheduled,later.toISOString());
+  assert.equal(deadline,new Date(now.getFullYear(),now.getMonth()+1,13,23,59,59,999).toISOString());
+  assert.ok(button('Pay $105.00'));
+  await pick('Project Only');
+  assert.ok(button('Pay $100.00'));
   await click('Pay Later');
   assert.ok(choice('Project Only').checked);
   assert.ok(choice('Designer Appointment'));
@@ -146,10 +161,10 @@ globalThis.__checkout = {
   assert.equal(document.querySelector('[role="dialog"]'), null);
   assert.equal(confirms, 0);
   await mount();
-  assert.match(document.querySelector('[role="dialog"]').textContent, /Total to pay[\s\S]*\$105\.00/);
+  assert.match(document.querySelector('[role="dialog"]').textContent, /Total to pay[\s\S]*\$100\.00/);
   const prices = document.querySelector('[role="dialog"] dl');
-  assert.deepEqual([...prices.querySelectorAll("dt")].map(n=>n.textContent), ["Agreed price","Booking fee"]);
-  assert.equal(prices.querySelectorAll("dd")[1].textContent, "$5.00");
+  assert.deepEqual([...prices.querySelectorAll("dt")].map(n=>n.textContent), ["Agreed price"]);
+  assert.equal(prices.querySelectorAll("dd").length,1);
   await submit();
   assert.equal(confirms, 1);
   assert.equal(document.querySelector('[aria-label="Close checkout"]').disabled, true);

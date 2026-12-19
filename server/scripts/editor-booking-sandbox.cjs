@@ -11,6 +11,13 @@ const intents = new Map();
 const stripe = { paymentIntents: {
   async create(options) { const pi = { ...options, id: `pi_mock_${++created}`, client_secret: "mock_secret", status: "requires_payment_method" }; intents.set(pi.id, pi); return pi; },
   async retrieve(id) { return intents.get(id); },
+  async update(id, patch) {
+    const pi=intents.get(id);
+    assert.equal(pi.status,"requires_payment_method");
+    pi.amount=patch.amount;
+    Object.assign(pi.metadata,patch.metadata);
+    return pi;
+  },
   async cancel(id) { const pi = intents.get(id); pi.status = "canceled"; return pi; },
 } };
 const refunds = new Map();
@@ -113,8 +120,8 @@ async function fixture(role) {
     expect(await api("/p2p-bookings/verify-escrow", creator.token, { bookingId: booking.id }), 400);
     expect(await api(`/p2p-bookings/${booking.id}/check-payment`, creator.token, {}), 200);
     const pi = intents.get(booking.stripe_payment_intent_id); pi.status = "succeeded"; pi.amount_received = pi.amount;
-    assert.equal(result.payment.totalCharged, 105);
-    assert.equal(pi.amount, 10500);
+    assert.equal(result.payment.totalCharged, 100);
+    assert.equal(pi.amount, 10000);
     expect(await api("/p2p-bookings/verify-escrow", outsider.token, { bookingId: booking.id }), 403);
     expect(await api("/p2p-bookings/verify-escrow", creator.token, { bookingId: booking.id }), 200);
     expect(await api("/p2p-bookings/verify-escrow", creator.token, { bookingId: booking.id }), 200);
@@ -168,8 +175,8 @@ async function fixture(role) {
     const unpaid = expect(await api('/p2p-bookings/create', creator.token, { ...body, client_request_id: crypto.randomUUID(), editor_project_id: undefined, editor_project_version: undefined }), 201).booking;
     const resumed = expect(await api(`/p2p-bookings/${unpaid.id}/payment`, creator.token), 200);
     assert.equal(unpaid.membership_terms.discount_percent, 1);
-    assert.equal(resumed.payment.totalCharged, 104);
-    assert.equal(intents.get(unpaid.stripe_payment_intent_id).amount, 10400);
+    assert.equal(resumed.payment.totalCharged, 99);
+    assert.equal(intents.get(unpaid.stripe_payment_intent_id).amount, 9900);
     assert.equal(resumed.booking.id, unpaid.id);
     assert.equal(resumed.clientSecret, 'mock_secret');
     expect(await api(`/p2p-bookings/${unpaid.id}/payment`, outsider.token), 404);
@@ -203,14 +210,14 @@ async function fixture(role) {
     // An upgrade affects the next quote, never a previously issued one.
     await isolated.pool.query("UPDATE users SET subscription_tier='free', subscription_status='free' WHERE id=$1",[creator.id]);
     const freeQuote = expect(await api("/p2p-bookings/create", creator.token, { ...designBooking, client_request_id: crypto.randomUUID(), receiver_id: otherDesigner.id }),201);
-    assert.equal(freeQuote.payment.totalCharged,105);
+    assert.equal(freeQuote.payment.totalCharged,100);
     assert.equal(freeQuote.booking.membership_terms.alterations,1);
     expect(await api(`/p2p-bookings/${freeQuote.booking.id}/cancel`,creator.token,{reason:"Changed requirements"}),200);
     process.env.CREATOR_SUBSCRIPTION_PRO_TEST_PRICE_ID="price_pro_fixture";
     await isolated.pool.query("UPDATE users SET subscription_tier='monthly', subscription_status='active',stripe_subscription_price_id='price_pro_fixture' WHERE id=$1",[creator.id]);
     const booked = expect(await api("/p2p-bookings/create", creator.token, { ...designBooking, receiver_id: otherDesigner.id }), 201).booking;
     const checkout = expect(await api(`/p2p-bookings/${booked.id}/payment`, creator.token), 200);
-    assert.equal(checkout.payment.totalCharged,103);
+    assert.equal(checkout.payment.totalCharged,98);
     assert.equal(booked.membership_terms.alterations,3);
     assert.equal(checkout.booking.designer_id, otherDesigner.id);
     assert.equal(booked.design_id, designId);
@@ -219,6 +226,38 @@ async function fixture(role) {
     const start = new Date(Date.now()+5*86400000);
     start.setUTCHours(10,0,0,0);
     await isolated.pool.query("INSERT INTO designer_hours VALUES($1,'UTC','{1,2,3,4,5,6,7}','09:00','15:00','{}')",[otherDesigner.id]);
+    const changePath="/p2p-bookings/"+booked.id+"/appointment";
+    const resumePath="/p2p-bookings/"+booked.id+"/payment";
+    const oldIntent=intents.get(booked.stripe_payment_intent_id);
+    const nextMonth=new Date();
+    nextMonth.setUTCDate(12);
+    nextMonth.setUTCMonth(nextMonth.getUTCMonth()+1);
+    nextMonth.setUTCHours(10,0,0,0);
+    const deadline=new Date(+nextMonth+86400000);
+    const first=new Date(Date.UTC(nextMonth.getUTCFullYear(),nextMonth.getUTCMonth(),-1)).toISOString().slice(0,10);
+    const calendar=expect(await api("/p2p-bookings/designers/"+otherDesigner.id+"/appointments?first="+first,creator.token),200);
+    assert.ok(calendar.slots.some(s=>s.start===nextMonth.toISOString()&&s.available));
+    const edit=async data=>expect(await api(changePath,creator.token,{draft_only:true,...data}),200);
+    const change={scheduled_at:nextMonth, ...(+deadline > +new Date(booked.deadline) ? {extend_deadline:deadline} : {})};
+    const appointment=await edit(change);
+    assert.equal(appointment.payment.totalCharged,103);
+    assert.equal(oldIntent.amount,10300);
+    assert.equal(oldIntent.metadata.connection_fee_cents,"500");
+    assert.equal(expect(await api(resumePath,creator.token),200).payment.connectionFee,5);
+    expect(await api("/p2p-bookings/"+booked.id+"/check-payment",creator.token,{expected_total_cents:9800}),409);
+    expect(await api("/p2p-bookings/"+booked.id+"/check-payment",creator.token,{expected_total_cents:10300}),200);
+    const projectQuote=await edit({scheduled_at:null});
+    assert.equal(projectQuote.payment.totalCharged,98);
+    assert.equal(oldIntent.amount,9800);
+    assert.equal(oldIntent.metadata.connection_fee_cents,"0");
+    assert.equal(oldIntent.metadata.total_charge_cents,"9800");
+    assert.equal(expect(await api(resumePath,creator.token),200).payment.totalCharged,98);
+    await isolated.pool.query("UPDATE bookings SET membership_terms=jsonb_set(membership_terms,'{fee_cents}','500') WHERE id=$1",[booked.id]);
+    await stripe.paymentIntents.update(oldIntent.id,{amount:10300,metadata:{connection_fee_cents:"500",total_charge_cents:"10300"}});
+    assert.equal(expect(await api(resumePath,creator.token),200).refreshProjectFee,true);
+    assert.equal((await edit({scheduled_at:null,refresh_only:true})).payment.totalCharged,98);
+    assert.equal(oldIntent.amount,9800);
+    console.log("PASS next-month availability, schedule switching, stale checkout and legacy Project Only repricing");
     const players = [await fixture("creator"), await fixture("creator")];
     const drafts = [];
     for (const player of players) {

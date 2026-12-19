@@ -22,7 +22,7 @@ globalThis.__booking = { API: {
     if (url.endsWith("/check-payment") || url.endsWith("/cancel-checkout")) return { data: { status: "success" } };
     if (url.endsWith("/create")) {
       if (posts.filter(p => p.url.endsWith("/create")).length === 1) throw new Error("Temporary network failure");
-      return { data: { booking: { id: "booking-1" }, clientSecret: "test_secret", payment: { baseAmount: 100, connectionFee: 5, totalCharged: 105 } } };
+      return { data: { booking: { id: "booking-1" }, clientSecret: "test_secret", payment: { baseAmount: 100, connectionFee: 0, totalCharged: 100 } } };
     }
     if (++verificationAttempts === 1) throw new Error("Temporary verification failure");
     return { data: { status: "success" } };
@@ -82,7 +82,7 @@ async function click(text) { const node = [...host.querySelectorAll("button")].f
   console.log("PASS Escape respects the pending-payment close warning");
   await click("Cancel Booking");
   assert.equal(posts.length, 2);
-  await click("Pay $105.00"); assert.equal(confirmations, 1); assert.equal(verificationAttempts, 1);
+  await click("Pay $100.00"); assert.equal(confirmations, 1); assert.equal(verificationAttempts, 1);
   assert.doesNotMatch(host.textContent, /Cancel Booking/);
   await click("Retry payment verification"); assert.equal(confirmations, 1); assert.equal(verificationAttempts, 2);
   assert.equal(host.querySelector("a").getAttribute("href"), "/creator/bookings/booking-1");

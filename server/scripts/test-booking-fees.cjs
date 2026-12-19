@@ -37,7 +37,7 @@ test("checkout, escrow, designer views and settlement agree across a tier upgrad
   }
   await db.query("INSERT INTO designer_profiles(user_id,portfolio_url,total_completed_bookings) VALUES($1,'fixture',20)",[designer]);
   let intent;
-  const stripe = {paymentIntents:{create:async input => {
+  const stripe = {paymentIntents:{retrieve:async()=>intent,create:async input => {
     intent = {...input,id:"pi_offline",status:"requires_payment_method",client_secret:"fixture"};
     return intent;
   }}};
@@ -58,9 +58,9 @@ test("checkout, escrow, designer views and settlement agree across a tier upgrad
     brief_text:"Fixture with a sufficiently detailed brief.",deadline:new Date(Date.now()+7*86400000).toISOString(),
   });
   const id=checkout.booking.id;
-  assert.equal(intent.amount,110500);
+  assert.equal(intent.amount,110000);
   assert.equal(checkout.payment.accessFee,100);
-  assert.equal(checkout.payment.connectionFee,5);
+  assert.equal(checkout.payment.connectionFee,0);
   assert.equal((await call(controller.getUnifiedPeerPipeline,designer)).data.length,0);
   assert.equal((await call(controller.getUnifiedPeerPipeline,creator)).data.length,1);
   assert.equal((await db.query("SELECT * FROM booking_emails")).rowCount,0);
@@ -106,7 +106,7 @@ test("checkout, escrow, designer views and settlement agree across a tier upgrad
   assert.equal(Number(profile.commission_rate),30);
 });
 
-test("all plans and preview quotes have one flat five dollar fee", async () => {
+test("all plans advertise the same five dollar appointment fee", async () => {
   const previous = { ...process.env };
   process.env.STRIPE_SECRET_KEY = "sk_test_fixture";
   process.env.CREATOR_SUBSCRIPTION_BASIC_TEST_PRICE_ID = "price_basic_fixture";

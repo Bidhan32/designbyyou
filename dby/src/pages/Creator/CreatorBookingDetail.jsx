@@ -1220,7 +1220,7 @@ export default function CreatorBookingDetail() {
           <details key={booking.id} open className="mb-4 rounded-md border border-line bg-surface p-4">
             <summary className="cursor-pointer font-semibold">Choose another time for your paid booking</summary>
             <div className="mt-3">
-              <AppointmentPicker designerId={booking.designer_id} value={newSlot} onChange={setNewSlot}
+              <AppointmentPicker paid designerId={booking.designer_id} value={newSlot} onChange={setNewSlot}
                 deadline={booking.deadline} disabled={Boolean(actionName)} />
               <button type="button" disabled={!newSlot || Boolean(actionName)}
                 className="mt-3 rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-action disabled:opacity-50"

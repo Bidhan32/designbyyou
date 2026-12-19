@@ -1,5 +1,6 @@
 const { membershipTier, stripeMode } = require("./membershipInvoiceCredits");
 const BOOKING_FEE_CENTS = 500;
+const appointmentFee = scheduledAt => scheduledAt ? BOOKING_FEE_CENTS : 0;
 
 async function bookingTerms(db, creator, hasSubscription, baseCents) {
   if (!Number.isSafeInteger(baseCents) || baseCents < 0) throw Error("Invalid booking price.");
@@ -27,4 +28,4 @@ async function bookingTerms(db, creator, hasSubscription, baseCents) {
   };
 }
 
-module.exports = { bookingTerms, BOOKING_FEE_CENTS };
+module.exports = { bookingTerms, BOOKING_FEE_CENTS, appointmentFee };

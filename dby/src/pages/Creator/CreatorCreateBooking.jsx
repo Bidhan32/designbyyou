@@ -1,5 +1,5 @@
 import BookingPriceLines from "../../components/BookingPriceLines";
-import useDraftAppointment from "../../components/useDraftAppointment";
+import useDraftAppointment, { refreshProjectFee } from "../../components/useDraftAppointment";
 import AppointmentPicker from "../../components/AppointmentPicker";
 "use strict";
 
@@ -478,7 +478,9 @@ function CheckoutForm({
         await onPaymentSuccess();
         return;
       }
-      await API.post(`/p2p-bookings/${encodeURIComponent(bookingId)}/check-payment`);
+      await API.post(`/p2p-bookings/${encodeURIComponent(bookingId)}/check-payment`, {
+        expected_total_cents: Math.round(payment.totalCharged * 100),
+      });
       const result = await stripe.confirmCardPayment(clientSecret, {
         payment_method: {
           card,
@@ -769,7 +771,7 @@ export default function CreatorCreateBooking() {
   const [cancelError, setCancelError] = useState("");
   const cancelLock = useRef(false);
   const cancelTrigger = useRef(null);
-  const appointment = useDraftAppointment(createdBooking, setCreatedBooking);
+  const appointment = useDraftAppointment(createdBooking, setCreatedBooking, setPayment);
   const checkoutBusy = appointment.saving || verifying || paymentProcessing || cancelling;
   const canCancelCheckout = !paymentNeedsVerification &&
     !createdBooking?.escrow_locked && ["pending", "awaiting_payment"].includes(createdBooking?.status);
@@ -810,9 +812,10 @@ export default function CreatorCreateBooking() {
   useEffect(() => {
     if (!resumeBookingId || createdBooking?.id === resumeBookingId) return;
     const controller = new AbortController();
-    API.get(`/p2p-bookings/${encodeURIComponent(resumeBookingId)}/payment`, { signal: controller.signal }).then(response => {
+    API.get(`/p2p-bookings/${encodeURIComponent(resumeBookingId)}/payment`, { signal: controller.signal }).then(async response => {
       if (controller.signal.aborted) return;
-      const data = response.data;
+      const data = await refreshProjectFee(response.data,controller.signal);
+      if (controller.signal.aborted) return;
       setCreatedBooking(data.booking);
       setCheckoutKey(data.publishableKey ?? STRIPE_PUBLISHABLE_KEY);
       setClientSecret(data.clientSecret || "");
@@ -1157,11 +1160,12 @@ export default function CreatorCreateBooking() {
         booking_type: designIdFromUrl ? "marketplace" : "commission",
       });
 
-      const booking = response?.data?.booking;
+      const checkout = await refreshProjectFee(response?.data);
+      const booking = checkout?.booking;
 
       const secret = response?.data?.clientSecret;
 
-      const authoritativePayment = response?.data?.payment;
+      const authoritativePayment = checkout?.payment;
 
       if (!booking?.id || !secret || !authoritativePayment) {
         throw new Error(
@@ -1930,7 +1934,7 @@ export default function CreatorCreateBooking() {
                     <p className="mt-4 text-sm leading-6 text-muted">Contact options appear in your booking after the designer accepts, when they have enabled contact sharing.</p>
                   )}
 
-                  {selectedDesigner && !createdBooking && <DesignerAccess id={designerId(selectedDesigner)} />}
+                  {selectedDesigner && !createdBooking && <DesignerAccess id={designerId(selectedDesigner)} projectOnly={scheduledAt==="none"} />}
 
                   <div
                     className="grid gap-5 md:grid-cols-2"
@@ -2013,6 +2017,7 @@ export default function CreatorCreateBooking() {
 
                   {!createdBooking ? <AppointmentPicker key={designerId(selectedDesigner)} designerId={designerId(selectedDesigner)}
                     value={scheduledAt} onChange={setScheduledAt} deadline={deadline}
+                    onExtend={(slot,date)=>{setDeadline(date);setScheduledAt(slot);}}
                     disabled={submitting || !selectedDesigner} revision={availabilityRevision} />
                     : !checkoutOpen && !paymentNeedsVerification && <AppointmentPicker {...appointment.picker} disabled={checkoutBusy} />}
 

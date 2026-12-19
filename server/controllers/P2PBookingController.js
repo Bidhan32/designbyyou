@@ -10,7 +10,7 @@ const stripe = process.env.STRIPE_SECRET_KEY
 
 const { designerTerms } = require("../services/designerAccess");
 const { tierForCount, lockEarnings, payoutFor, designerBooking } = require("../services/bookingEarnings");
-const { bookingTerms } = require("../services/bookingMembership");
+const { bookingTerms, appointmentFee } = require("../services/bookingMembership");
 const availability = require("../services/bookingAvailability");
 
 const BOOKING_TYPES = new Set(["commission", "marketplace"]);
@@ -591,6 +591,46 @@ function serviceCents(booking) {
   return moneyToCents(booking.agreed_price) - (booking.membership_terms?.discount_cents ?? 0);
 }
 
+function draftTotal(booking, slot) {
+  return serviceCents(booking) + (booking.membership_terms?.access_cents ?? 0) + appointmentFee(slot);
+}
+
+function matchesDraft(booking, intent, slot) {
+  const metadata = intent?.metadata;
+  const total = draftTotal(booking, slot);
+  return metadata?.booking_id === booking.id && metadata.creator_id === booking.creator_id &&
+    metadata.designer_id === booking.designer_id && intent.currency === "usd" &&
+    intent.amount === total && Number(metadata.total_charge_cents) === total &&
+    Number(metadata.connection_fee_cents) === appointmentFee(slot);
+}
+
+function needsProjectFeeRefresh(booking,intent) {
+  return !booking.escrow_locked && !booking.scheduled_at && !!booking.membership_terms &&
+    ["requires_payment_method","requires_confirmation"].includes(intent.status) &&
+    (booking.membership_terms.fee_cents !== 0 || !matchesDraft(booking,intent,null));
+}
+
+// Reprice only an unpaid Stripe draft, under the booking row lock. Keep the
+// original discount, unlock and earnings terms. Repeating the edit is safe.
+async function updateDraftPrice(row, slot) {
+  if (!row.membership_terms || !row.stripe_payment_intent_id) return null;
+  const stripe = getStripeClient().paymentIntents;
+  let intent = await stripe.retrieve(row.stripe_payment_intent_id);
+  const meta = intent.metadata || {};
+  if (!["requires_payment_method","requires_confirmation"].includes(intent.status) ||
+      meta.booking_id !== row.id || meta.creator_id !== row.creator_id || meta.designer_id !== row.designer_id ||
+      intent.currency !== "usd" || Number(meta.base_price_cents) !== moneyToCents(row.agreed_price) ||
+      Number(meta.discount_cents ?? 0) !== (row.membership_terms.discount_cents ?? 0) ||
+      Number(meta.access_cents ?? 0) !== (row.membership_terms.access_cents ?? 0)) return null;
+  const amount = draftTotal(row, slot);
+  if (!matchesDraft(row, intent, slot)) {
+    intent = await stripe.update(intent.id, {
+      amount, metadata: {connection_fee_cents:String(appointmentFee(slot)), total_charge_cents:String(amount)},
+    });
+  }
+  return matchesDraft(row, intent, slot) ? intent : null;
+}
+
 function buildPaymentSummary(booking, paymentIntent) {
   const metadata = paymentIntent?.metadata || {};
 
@@ -750,6 +790,7 @@ async function returnExistingBookingResponse(res, booking, context) {
     idempotent: true,
 
     message: "The existing booking was returned for this request.",
+    refreshProjectFee: needsProjectFeeRefresh(booking,paymentIntent),
 
     booking,
 
@@ -2172,6 +2213,7 @@ exports.createP2PBooking = async (req, res) => {
     const creatorSubscribed = isActiveSubscription(creator);
 
     const plan = await bookingTerms(db, creator, creatorSubscribed, price.cents);
+    plan.fee_cents = appointmentFee(scheduledAt);
     const terms = await designerTerms(db,creatorId,receiverId,plan,price.cents);
     if (!terms) return sendError(res,409,"Designer unavailable.");
     if (terms.unlock_pending) return sendError(res,409,"Finish or cancel your pending unlock booking before paying another access fee.");
@@ -4435,11 +4477,17 @@ exports.checkPayment = async (req, res) => {
   if (quote) {
     const base = moneyToCents(booking.agreed_price);
     const plan = await bookingTerms(db, user, isActiveSubscription(user), base);
+    plan.fee_cents = appointmentFee(booking.scheduled_at);
     const terms = await designerTerms(db, creator, booking.designer_id, plan, base);
     if (!terms || terms.unlock_pending || ["access_cents","discount_cents","fee_cents","access_rank"]
       .some(key => (quote[key] ?? 0) !== (terms[key] ?? 0))) {
       return sendError(res, 409, "Your booking terms have changed. Cancel this draft and review a new quote.");
     }
+  }
+  const intent = await getStripeClient().paymentIntents.retrieve(booking.stripe_payment_intent_id);
+  if (!matchesDraft(booking, intent, booking.scheduled_at) ||
+      (req.body?.expected_total_cents !== undefined && req.body.expected_total_cents !== intent.amount)) {
+    return sendError(res,409,"The booking amount changed. Reopen checkout to review the total.","QUOTE_CHANGED");
   }
   return res.status(200).json({ status: "success" });
 };
@@ -4458,15 +4506,35 @@ exports.chooseAppointment = async (req, res) => {
       await client.query("ROLLBACK");
       return sendError(res, 409, "This booking cannot be rescheduled.");
     }
+    const refresh = req.body.refresh_only === true;
+    if (refresh && (row.escrow_locked || row.scheduled_at || slot)) {
+      await client.query("ROLLBACK");
+      return sendError(res,409,"This booking changed. Reopen checkout.");
+    }
+    const deadline = req.body.extend_deadline ? parseRequiredFutureDate(req.body.extend_deadline) : new Date(row.deadline);
+    if (!deadline || (req.body.extend_deadline && (!slot || row.escrow_locked || +deadline <= +new Date(row.deadline)))) {
+      await client.query("ROLLBACK");
+      return sendError(res,400,"Choose a later project deadline for this unpaid appointment.");
+    }
     await availability.lock(client, row.designer_id);
-    if (slot && (+slot + 1800000 > +new Date(row.deadline) ||
+    if (slot && (+slot + 1800000 > +deadline ||
         !await availability.isOpen(client, row.designer_id, slot, ACTIVE_SCHEDULE_STATUSES))) {
       await client.query("ROLLBACK");
       return sendError(res, 409, "Choose an available time before the deadline.", "SLOT_UNAVAILABLE");
     }
-    await client.query("UPDATE bookings SET scheduled_at=$1, stage_started_at=CASE WHEN needs_appointment THEN now() ELSE stage_started_at END, needs_appointment=false, updated_at=now() WHERE id=$2", [slot, id]);
+    if (!row.escrow_locked && row.membership_terms) row.membership_terms.fee_cents = appointmentFee(slot);
+    await client.query("UPDATE bookings SET scheduled_at=$1, deadline=$3, membership_terms=$4, stage_started_at=CASE WHEN needs_appointment THEN now() ELSE stage_started_at END, needs_appointment=false, updated_at=now() WHERE id=$2", [slot, id, deadline, row.membership_terms]);
+    let payment;
+    if (!row.escrow_locked) {
+      const intent = await updateDraftPrice(row,slot);
+      if (!intent) {
+        await client.query("ROLLBACK");
+        return sendError(res,409,"Unable to update this payment. Check its status before continuing.");
+      }
+      payment = buildPaymentSummary(row,intent);
+    }
     await client.query("COMMIT");
-    return res.json({ status: "success" });
+    return res.json({ status: "success", payment, deadline });
   } catch (error) {
     await rollbackQuietly(client);
     throw error;
@@ -4586,6 +4654,7 @@ exports.getBookingPayment = async (req, res) => {
     const { designer_name, designer_approval, designer_verified, ...booking } = row;
     res.set('Cache-Control', 'private, no-store');
     return res.json({ status: 'success', booking, designerName: designer_name,
+      refreshProjectFee: needsProjectFeeRefresh(booking,intent),
       publishableKey: bookingPublishableKey(intent),
       clientSecret: intent.client_secret, paymentIntentStatus: intent.status, payment: buildPaymentSummary(booking, intent) });
   } catch (error) {
@@ -4600,7 +4669,8 @@ exports.availableAppointments = async (req,res) => {
   if (!isUuid(id) || !availability.validDate(first)) return sendError(res,400,"Choose a valid designer and date.");
   const {rows} = await db.query("SELECT role,approval_status,is_email_verified FROM users WHERE id=$1",[id]);
   if (!isEligibleDesignerForNewBooking(rows[0])) return sendError(res,404,"Designer unavailable.");
-  return res.json({slots:await availability.slots(db,id,first,34,ACTIVE_SCHEDULE_STATUSES)});
+  res.set("Cache-Control","private, no-store");
+  return res.json({slots:await availability.slots(db,id,first,36,ACTIVE_SCHEDULE_STATUSES)});
 };
 exports.myHours = async (req,res) => res.json(await availability.hours(db,req.user.id));
 exports.saveHours = availability.save;
