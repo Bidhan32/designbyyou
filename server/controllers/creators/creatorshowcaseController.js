@@ -388,7 +388,7 @@ exports.getShowcaseDiscovery = async (req, res) => {
 
   try {
     const categories = req.query?.gallery === "1" ? (await db.query(`
-      SELECT dc.slug, dc.name, count(u.id)::int AS design_count
+      SELECT dc.id, dc.slug, dc.name, dc.sort_order, count(u.id)::int AS design_count
       FROM design_categories dc
       LEFT JOIN designs d ON d.category_id = dc.id AND d.is_public AND d.is_published
       LEFT JOIN users u ON u.id = d.owner_id

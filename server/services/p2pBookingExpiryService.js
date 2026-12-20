@@ -215,6 +215,7 @@ async function findExpiredCandidates(ttlMinutes, batchSize) {
           escrow_locked,
 
           stripe_payment_intent_id,
+          payment_provider,
 
           created_at
 
@@ -267,7 +268,8 @@ async function finalizeExpiredBooking(bookingId, paymentIntentId = null) {
 
             escrow_locked,
 
-            stripe_payment_intent_id
+            stripe_payment_intent_id,
+            payment_provider
 
           FROM bookings
 
@@ -288,6 +290,13 @@ async function finalizeExpiredBooking(bookingId, paymentIntentId = null) {
 
         reason: "booking_missing",
       };
+    }
+
+    // The candidate may have acquired a PayPal order after it was selected.
+    // PayPal reconciliation must establish the provider state before expiry.
+    if (current.payment_provider === "paypal") {
+      await client.query("COMMIT");
+      return { cancelled: false, reason: "paypal_payment_requires_reconciliation" };
     }
 
     /*
@@ -311,7 +320,6 @@ async function finalizeExpiredBooking(bookingId, paymentIntentId = null) {
     */
 
     if (
-      paymentIntentId &&
       current.stripe_payment_intent_id &&
       current.stripe_payment_intent_id !== paymentIntentId
     ) {
@@ -641,6 +649,10 @@ async function loadBookingAndLedgerForSucceededPayment(client, paymentIntent) {
 
   if (!booking) {
     throw new Error("The booking referenced by Stripe was not found.");
+  }
+
+  if (normalizeStatus(booking.payment_provider) === "paypal") {
+    throw new Error("A Stripe payment cannot reconcile a PayPal booking.");
   }
 
   if (
@@ -1007,6 +1019,7 @@ async function processCandidate(candidate) {
   There is no provider-side payment to cancel.
   */
 
+  if (candidate.payment_provider === "paypal") return processPayPalCandidate(candidate.id);
   if (!candidate.stripe_payment_intent_id) {
     const finalized = await finalizeExpiredBooking(
       candidate.id,
@@ -1088,6 +1101,40 @@ async function processCandidate(candidate) {
   );
 
   return "skipped";
+}
+
+async function processPayPalCandidate(bookingId) {
+  const { processingConfig } = require("./paypalBookingCheckout");
+  const config = processingConfig();
+  if (!config) return "skipped";
+  const paypal = require("./paypalBookingCheckout").paymentClient(config);
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    const { rows: [booking] } = await client.query("SELECT * FROM bookings WHERE id = $1 FOR UPDATE", [bookingId]);
+    const { rows: [payment] } = await client.query("SELECT * FROM public.booking_paypal_payments WHERE booking_id = $1 FOR UPDATE", [bookingId]);
+    if (!booking || !payment || booking.payment_provider !== "paypal" || booking.stripe_payment_intent_id ||
+        booking.dispute_hold || booking.provider_payment_id !== payment.order_id ||
+        !isExpirableBookingState(booking)) { await client.query("COMMIT"); return "skipped"; }
+    const order = await paypal.getOrder(payment.order_id);
+    if (order.id !== payment.order_id) throw new Error("PayPal order mismatch.");
+    if (order.status === "COMPLETED") {
+      await require("./paypalBookingSettlement").settlePayPalBooking(client, bookingId, order);
+      await client.query("COMMIT");
+      return "reconciled";
+    }
+    if (payment.status === "created" && ["CREATED", "APPROVED", "PAYER_ACTION_REQUIRED", "VOIDED"].includes(order.status)) {
+      await client.query("UPDATE public.booking_paypal_payments SET status = 'cancelled', updated_at = now() WHERE booking_id = $1", [bookingId]);
+      await client.query("UPDATE bookings SET status = 'cancelled', cancellation_reason = 'Automatically cancelled because payment was not completed within the allowed time.', cancelled_at = COALESCE(cancelled_at, now()), updated_at = now() WHERE id = $1", [bookingId]);
+      await client.query("COMMIT");
+      return "cancelled";
+    }
+    await client.query("COMMIT");
+    return "skipped";
+  } catch {
+    await client.query("ROLLBACK");
+    throw new Error("PayPal expiry reconciliation failed.");
+  } finally { client.release(); }
 }
 
 /*=========================================================

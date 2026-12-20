@@ -56,6 +56,7 @@ import { useSketchStore } from "../sketches/useSketchStore";
    ========================================================= */
 
 const UPLOAD_ENDPOINT = "/creators/studio/upload";
+import { ITEM_TYPES, FIT_TYPES, AUDIENCE_TYPES, MATERIAL_TYPES, SEASONS } from "./clothingOptions";
 const CATEGORIES_ENDPOINT = "/creators/studio/categories";
 const DISCOVERY_ENDPOINT = "/creator-showcase/discovery";
 const CREATOR_HUB_ROUTE = "/creator/showcase";
@@ -103,6 +104,7 @@ const INITIAL_FORM = {
   title: "",
   description: "",
   format: "",
+  clothing: {},
   category_id: "",
   style_term_id: "",
   garment_term_id: "",
@@ -1332,6 +1334,7 @@ export default function CreatorUpload() {
         );
       }
 
+    if (form.visibility === "public" && !form.category_id) throw new Error("Select a main category for Showcase.");
       if (
         form.category_id &&
         (
@@ -1395,6 +1398,7 @@ export default function CreatorUpload() {
         );
       }
 
+      formData.append("clothing_details", JSON.stringify(form.clothing));
       if (selectedStyle?.name) {
         formData.append(
           "style_category",
@@ -2146,8 +2150,8 @@ export default function CreatorUpload() {
               {/* Category */}
 
               <div>
-                <FieldLabel optional>
-                  Category
+              <FieldLabel optional={form.visibility !== "public"}>
+                Main category
                 </FieldLabel>
 
                 <SelectField
@@ -2170,7 +2174,7 @@ export default function CreatorUpload() {
                       ? "Loading categories…"
                       : !categories.length
                         ? "No categories available"
-                        : "Select a category (optional)"}
+                    : "Select a main category"}
                   </option>
 
                   {categories.map(
@@ -2423,6 +2427,31 @@ export default function CreatorUpload() {
                 )}
               </div>
 
+            <details className="rounded-xl border border-line p-4">
+              <summary className="cursor-pointer font-semibold">Clothing details (optional)</summary>
+              <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                {[
+                  ["item_type", "Clothing item", ITEM_TYPES],
+                  ["audience", "Audience", AUDIENCE_TYPES],
+                  ["fit_type", "Fit type", FIT_TYPES],
+                  ["material", "Material", MATERIAL_TYPES],
+                  ["season", "Season", SEASONS],
+                ].map(([key, label, options]) => (
+                  <label key={key} className="min-w-0 text-sm font-medium">{label}
+                    <SelectField value={form.clothing[key] || ""} disabled={loading || success}
+                      onChange={event => {
+                        const next = { ...form.clothing };
+                        if (event.target.value) next[key] = event.target.value;
+                        else delete next[key];
+                        handleFormChange("clothing", next);
+                      }}>
+                      <option value="">Choose {label.toLowerCase()}</option>
+                      {options.map(name => <option key={name}>{name}</option>)}
+                    </SelectField>
+                  </label>
+                ))}
+              </div>
+            </details>
               {/* Tags */}
 
               <div>

@@ -9,7 +9,7 @@ export function canCancelBooking(status) {
 
 export function canResumePayment(booking) {
   return ["pending", "awaiting_payment"].includes(normalize(booking.status)) &&
-    !booking.escrow_locked && Boolean(booking.stripe_payment_intent_id);
+    !booking.escrow_locked && Boolean(booking.stripe_payment_intent_id || booking.payment_provider === "paypal");
 }
 
 export function paymentLabel(booking) {

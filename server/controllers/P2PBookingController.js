@@ -70,18 +70,7 @@ const WHATSAPP_E164_REGEX = /^\+[1-9][0-9]{7,14}$/;
 const WHATSAPP_BOOKING_MESSAGE =
   "Hi, I'm contacting you about our DesignByYou booking.";
 
-const ACTIVE_SCHEDULE_STATUSES = Object.freeze([
-  BOOKING_STATUS.FUNDED,
-  BOOKING_STATUS.PROGRESS,
-  BOOKING_STATUS.REVIEW_PROTOTYPE,
-  BOOKING_STATUS.FINAL_PRODUCTION,
-  BOOKING_STATUS.REVIEW_FINAL,
-  BOOKING_STATUS.CANCELLATION_PENDING,
-  BOOKING_STATUS.REFUND_PENDING,
-  BOOKING_STATUS.REFUND_FAILED,
-  "accepted",
-  "review",
-]);
+const { ACTIVE_SCHEDULE_STATUSES } = availability;
 
 const AUTOMATIC_CANCELLATION_STATUSES = new Set([
   BOOKING_STATUS.PENDING,
@@ -613,7 +602,7 @@ function needsProjectFeeRefresh(booking,intent) {
 // Reprice only an unpaid Stripe draft, under the booking row lock. Keep the
 // original discount, unlock and earnings terms. Repeating the edit is safe.
 async function updateDraftPrice(row, slot) {
-  if (!row.membership_terms || !row.stripe_payment_intent_id) return null;
+  if (!row.membership_terms || !row.stripe_payment_intent_id || row.payment_provider === "paypal") return null;
   const stripe = getStripeClient().paymentIntents;
   let intent = await stripe.retrieve(row.stripe_payment_intent_id);
   const meta = intent.metadata || {};
@@ -1492,6 +1481,25 @@ async function cancelBookingSafely({
     previousStatus = currentStatus;
 
     if (!booking.stripe_payment_intent_id) {
+      if (booking.payment_provider === "paypal") {
+        const { processingConfig, cancelPayPalBooking } = require("../services/paypalBookingCheckout");
+        const config = processingConfig();
+        if (!config) {
+          await rollbackQuietly(preparationClient);
+          return sendError(res, 503, "PayPal cancellation is temporarily unavailable.");
+        }
+        let result;
+        try {
+          result = await cancelPayPalBooking({ client: preparationClient, booking,
+            paypal: require("../services/paypalBookingCheckout").paymentClient(config), reason, userId });
+        } catch {
+          throw new Error("PayPal cancellation needs reconciliation.");
+        }
+        await preparationClient.query("COMMIT");
+        return res.status(200).json({ status: "success", ...result,
+          message: result.status === "pending" ? "The PayPal refund is processing." :
+            result.status === "failed" ? "The PayPal refund requires review." : "The booking was cancelled." });
+      }
       const finalized = await finalizeUnpaidCancellation(
         preparationClient,
         bookingId,
@@ -2672,6 +2680,10 @@ exports.processEscrowLockInternal = async (paymentIntentObject, client) => {
       success: false,
       reason: "The booking referenced by Stripe was not found.",
     };
+  }
+
+  if (normalizeStatus(booking.payment_provider) === "paypal") {
+    return { success: false, reason: "A Stripe payment cannot fund a PayPal booking." };
   }
 
   if (
@@ -4183,6 +4195,24 @@ exports.releaseP2PPayout = async (req, res) => {
       );
     }
 
+    let captureId = null;
+    if (booking.payment_provider === "paypal") {
+      const result = await client.query(`
+        SELECT p.capture_id FROM booking_paypal_payments p
+        JOIN transactions t ON t.reference_id=p.booking_id AND t.payment_provider='paypal'
+          AND t.transaction_type='escrow_lock' AND t.provider_payment_id=p.capture_id
+          AND t.sender_id=$3 AND t.receiver_id=$4 AND t.gross_amount*100=p.amount_cents
+          AND t.net_amount*100=$5 AND lower(t.currency)='usd'
+        WHERE p.booking_id=$1 AND p.order_id=$2 AND p.status='captured'
+          AND p.refund_id IS NULL AND p.currency='USD' FOR UPDATE OF p
+      `, [bookingId, booking.provider_payment_id, creatorId, booking.designer_id, serviceCents(booking)]);
+      if (booking.stripe_payment_intent_id || result.rows.length !== 1 || !result.rows[0].capture_id) {
+        await rollbackQuietly(client);
+        return sendError(res, 409, "PayPal capture and escrow must match before releasing earnings.");
+      }
+      captureId = result.rows[0].capture_id;
+    }
+
     const designerProfileResult = await client.query(
       `
             SELECT
@@ -4352,6 +4382,8 @@ exports.releaseP2PPayout = async (req, res) => {
             net_amount,
             transaction_type,
             stripe_payment_intent_id,
+            payment_provider,
+            provider_payment_id,
             currency,
             created_at
           )
@@ -4367,6 +4399,8 @@ exports.releaseP2PPayout = async (req, res) => {
             $6,
             'escrow_release',
             NULL,
+            $8,
+            $9,
             'usd',
             NOW()
 
@@ -4392,6 +4426,8 @@ exports.releaseP2PPayout = async (req, res) => {
         platformFee,
         netAmount,
         platformContribution,
+        captureId ? "paypal" : null,
+        captureId,
       ],
     );
 
@@ -4446,6 +4482,38 @@ exports.releaseP2PPayout = async (req, res) => {
   }
 };
 
+async function validateDraftPayment(db, booking) {
+  const creator = booking.creator_id;
+  const issue = (message, code = "QUOTE_CHANGED") => ({message, code});
+  const { ttlMinutes } = require("../services/p2pBookingExpiryService").getP2PBookingExpiryConfig();
+  if (Date.now() >= +new Date(booking.created_at) + ttlMinutes * 60000 ||
+      Date.now() >= +new Date(booking.deadline)) {
+    return issue("This draft or its deadline has expired. Start a new booking.");
+  }
+  const { rows } = await db.query("SELECT id, role, approval_status, is_email_verified, subscription_tier, subscription_status, stripe_subscription_price_id FROM users WHERE id=ANY($1::uuid[])", [[creator, booking.designer_id]]);
+  const user = rows.find(row => row.id === creator);
+  if (!user?.is_email_verified || !isEligibleDesignerForNewBooking(rows.find(row => row.id === booking.designer_id))) {
+    return issue("This booking is no longer available for payment.");
+  }
+  if (booking.scheduled_at && (+new Date(booking.scheduled_at)+1800000 > +new Date(booking.deadline) || !await availability.isOpen(db, booking.designer_id,
+      new Date(booking.scheduled_at), ACTIVE_SCHEDULE_STATUSES))) {
+    return issue("This appointment is no longer available. Choose another time in My Bookings.", "SLOT_UNAVAILABLE");
+  }
+  const quote = booking.membership_terms;
+  if (quote) {
+    const base = moneyToCents(booking.agreed_price);
+    const plan = await bookingTerms(db, user, isActiveSubscription(user), base);
+    plan.fee_cents = appointmentFee(booking.scheduled_at);
+    const terms = await designerTerms(db, creator, booking.designer_id, plan, base);
+    if (!terms || terms.unlock_pending || ["access_cents","discount_cents","fee_cents","access_rank"]
+      .some(key => (quote[key] ?? 0) !== (terms[key] ?? 0))) {
+      return issue("Your booking terms have changed. Cancel this draft and review a new quote.");
+    }
+  }
+  return null;
+}
+exports.validateDraftPayment = validateDraftPayment;
+
 // Check the quote and slot immediately before Stripe confirmation. This is
 // deliberately read-only: an abandoned checkout must never hold a time.
 exports.checkPayment = async (req, res) => {
@@ -4456,34 +4524,11 @@ exports.checkPayment = async (req, res) => {
     "SELECT * FROM bookings WHERE id=$1 AND creator_id=$2", [id, creator]);
   if (!booking) return sendError(res, 404, "Booking not found.");
   if (!["pending", "awaiting_payment"].includes(booking.status) || booking.escrow_locked ||
-      !booking.stripe_payment_intent_id) {
+      !booking.stripe_payment_intent_id || booking.payment_provider === "paypal") {
     return sendError(res, 409, "Check the payment status in My Bookings before continuing.");
   }
-  const { ttlMinutes } = require("../services/p2pBookingExpiryService").getP2PBookingExpiryConfig();
-  if (Date.now() >= +new Date(booking.created_at) + ttlMinutes * 60000 ||
-      Date.now() >= +new Date(booking.deadline)) {
-    return sendError(res, 409, "This draft or its deadline has expired. Start a new booking.");
-  }
-  const { rows } = await db.query("SELECT id, role, approval_status, is_email_verified, subscription_tier, subscription_status, stripe_subscription_price_id FROM users WHERE id=ANY($1::uuid[])", [[creator, booking.designer_id]]);
-  const user = rows.find(row => row.id === creator);
-  if (!user?.is_email_verified || !isEligibleDesignerForNewBooking(rows.find(row => row.id === booking.designer_id))) {
-    return sendError(res, 409, "This booking is no longer available for payment.");
-  }
-  if (booking.scheduled_at && !await availability.isOpen(db, booking.designer_id,
-      new Date(booking.scheduled_at), ACTIVE_SCHEDULE_STATUSES)) {
-    return sendError(res, 409, "This appointment is no longer available. Choose another time in My Bookings.", "SLOT_UNAVAILABLE");
-  }
-  const quote = booking.membership_terms;
-  if (quote) {
-    const base = moneyToCents(booking.agreed_price);
-    const plan = await bookingTerms(db, user, isActiveSubscription(user), base);
-    plan.fee_cents = appointmentFee(booking.scheduled_at);
-    const terms = await designerTerms(db, creator, booking.designer_id, plan, base);
-    if (!terms || terms.unlock_pending || ["access_cents","discount_cents","fee_cents","access_rank"]
-      .some(key => (quote[key] ?? 0) !== (terms[key] ?? 0))) {
-      return sendError(res, 409, "Your booking terms have changed. Cancel this draft and review a new quote.");
-    }
-  }
+  const issue = await validateDraftPayment(db, booking);
+  if (issue) return sendError(res, 409, issue.message, issue.code);
   const intent = await getStripeClient().paymentIntents.retrieve(booking.stripe_payment_intent_id);
   if (!matchesDraft(booking, intent, booking.scheduled_at) ||
       (req.body?.expected_total_cents !== undefined && req.body.expected_total_cents !== intent.amount)) {
@@ -4567,6 +4612,17 @@ exports.cancelCheckout = async (req, res) => {
       await client.query("ROLLBACK");
       return sendError(res, 409, "Payment or booking status changed. Check My Bookings before continuing.");
     };
+    if (booking.payment_provider === "paypal") {
+      if (booking.stripe_payment_intent_id || booking.stripe_refund_id) return await conflict();
+      const { processingConfig, releaseUnpaidOrder } = require("../services/paypalBookingCheckout");
+      const config = processingConfig();
+      if (!config || booking.escrow_locked || !["pending","awaiting_payment"].includes(status)) return await conflict();
+      const paypal = require("../services/paypalBookingCheckout").paymentClient(config);
+      if (!await releaseUnpaidOrder(client, booking, paypal)) return await conflict();
+      await finalizeUnpaidCancellation(client, id, "Creator cancelled during checkout", creatorId);
+      await client.query("COMMIT");
+      return res.json({ status:"success" });
+    }
     const intentId = booking.stripe_payment_intent_id;
     if (![BOOKING_STATUS.PENDING, BOOKING_STATUS.AWAITING_PAYMENT].includes(status) ||
         booking.escrow_locked || booking.stripe_refund_id || !intentId ||
@@ -4642,12 +4698,30 @@ exports.getBookingPayment = async (req, res) => {
       WHERE b.id=$1 AND b.creator_id=$2`, [id, getAuthenticatedUserId(req)]);
     const row = result.rows[0];
     if (!row) return sendError(res, 404, 'Booking not found.');
+    if (row.payment_provider === 'paypal') {
+      if (!require('../services/paypalBookingCheckout').processingConfig()) return sendError(res, 503, 'PayPal is unavailable.');
+      if (!['pending','awaiting_payment','funded','progress'].includes(normalizeStatus(row.status))) return sendError(res, 409, 'This booking cannot accept payment.');
+      const paypal = await db.query('SELECT order_id, status FROM public.booking_paypal_payments WHERE booking_id=$1', [id]);
+      if (!paypal.rows[0]) return sendError(res, 409, 'PayPal payment context is missing.');
+      const { designer_name, designer_approval, designer_verified, ...booking } = row;
+      res.set('Cache-Control', 'private, no-store');
+      return res.json({ status: 'success', booking, designerName: designer_name, paymentProvider: 'paypal',
+        paypalStatus: paypal.rows[0].status, paypalOrderId: paypal.rows[0].order_id, payment: buildPaymentSummary(booking, null) });
+    }
     if (!['pending','awaiting_payment','funded','progress'].includes(normalizeStatus(row.status)) || !row.stripe_payment_intent_id)
       return sendError(res, 409, 'This booking cannot accept payment. Open its details to view the current status.');
     const intent = await getStripeClient().paymentIntents.retrieve(row.stripe_payment_intent_id);
     if (intent.metadata?.booking_id !== row.id || intent.metadata?.creator_id !== row.creator_id || intent.metadata?.designer_id !== row.designer_id)
       return sendError(res, 409, 'Payment ownership could not be verified.');
-    if (intent.status === 'canceled') return sendError(res, 409, 'This payment was cancelled.');
+    if (intent.status === 'canceled') {
+      if (require('../services/paypalBookingCheckout').processingConfig() && !row.escrow_locked) {
+        const { designer_name, designer_approval, designer_verified, ...booking } = row;
+        res.set('Cache-Control', 'private, no-store');
+        return res.json({ status: 'success', booking, designerName: designer_name,
+          paymentProvider: 'paypal_switch_pending', payment: buildPaymentSummary(booking, intent) });
+      }
+      return sendError(res, 409, 'This payment was cancelled.');
+    }
     if (!['succeeded','processing'].includes(intent.status) && !row.escrow_locked &&
       (!req.user.isEmailVerified || row.designer_approval !== 'approved' || !row.designer_verified))
       return sendError(res, 409, 'This booking is not currently eligible for payment.');

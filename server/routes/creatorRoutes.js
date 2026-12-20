@@ -288,6 +288,7 @@ router.use("/saved-images", require("./creatorSavedImages"));
 router.use("/campaign-models", require("./creatorCampaignModels"));
 router.use("/technical-packs", require("./technicalPacks"));
 router.patch("/studio/assets/:designId/cover", require("../controllers/uploadCover"));
+router.patch("/studio/assets/:designId/category", require("../controllers/designCategory"));
 router.get("/referrals", require("../middlewares/authMiddleware").requireVerifiedEmail, require("../controllers/creators/creatorReferralController").get);
 router.post("/generation-image-preview", require("express-rate-limit").rateLimit({windowMs:60000,limit:30,keyGenerator:req=>String(req.user.id)}),
   generationUpload({files:1,fields:0,parts:2},"single","image"),

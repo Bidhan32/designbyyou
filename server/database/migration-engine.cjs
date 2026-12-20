@@ -71,6 +71,18 @@ function loadMigrations(directory) {
 
 function planMigrations(migrations, applied) {
   if (applied.length > migrations.length) throw new Error("The database contains migrations missing from this checkout.");
+  // PayPal's independent table was held back while 0050-0060 shipped.
+  // Move only 0049 past the applied prefix. The normal checks below must
+  // still match every applied filename and checksum before any SQL runs.
+  const paypal = migrations.findIndex(file => file.name === "0049_booking_paypal_payments.sql");
+  if (paypal > 0 && migrations[paypal - 1]?.name === "0048_booking_appointments.sql" &&
+      migrations[paypal + 1]?.name === "0050_registration_identity.sql" &&
+      applied[paypal]?.name === "0050_registration_identity.sql" &&
+      applied.length < migrations.length && applied.at(-1).name.slice(0,4) <= "0060") {
+    migrations = [...migrations];
+    const [file] = migrations.splice(paypal,1);
+    migrations.splice(applied.length,0,file);
+  }
   // The booking-only release shipped 0054 before 0053. Allow just that
   // missing migration, validating every applied file and checksum as usual.
   const gap = applied.length - 1;

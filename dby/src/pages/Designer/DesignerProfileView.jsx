@@ -387,10 +387,10 @@ function normalizeDesign(item, index = 0) {
     watermarked_preview_url:
       item.watermarked_preview_url || item.preview_url || item.image || null,
 
-    category: humanize(
+    category: item.category?.name || humanize(
       item.style_category ||
         item.style_aesthetic ||
-        item.category ||
+        (typeof item.category === "string" && item.category) ||
         item.item_type,
       "Fashion Design",
     ),

@@ -75,7 +75,7 @@ test("checkout cancels only once and recovers an already cancelled intent", asyn
 
 test("checkout rejects other creators, funded bookings and non-card payments before Stripe", async () => {
   for (const fields of [{ creator_id: designer }, { status: "funded" }, { escrow_locked: true },
-    { payment_provider: "other" }, { stripe_payment_intent_id: null }, { stripe_refund_id: "re_test" }]) {
+    { payment_provider: "other" }, { payment_provider: "paypal" }, { stripe_payment_intent_id: null }, { stripe_refund_id: "re_test" }]) {
     const fixture = checkoutFixture(fields);
     assert.equal((await fixture.run()).statusCode, fields.creator_id ? 404 : 409);
     assert.deepEqual(fixture.calls, []);
@@ -142,6 +142,14 @@ test("a repeated succeeded payment cannot credit escrow twice", async () => {
   const result = await controller.processEscrowLockInternal(payment(), client);
   assert.equal(result.success, true);
   assert.equal(result.idempotent, true);
+});
+
+test("a Stripe event cannot fund a booking switched to PayPal", async () => {
+  const { controller, client, queries } = controllerFor({ ...booking, payment_provider: "paypal", stripe_payment_intent_id: null });
+  const result = await controller.processEscrowLockInternal(payment(), client);
+  assert.equal(result.success, false);
+  assert.match(result.reason, /cannot fund a PayPal booking/);
+  assert.equal(queries.length, 1);
 });
 
 test("late payment cannot reopen a cancelled booking", async () => {

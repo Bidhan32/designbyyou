@@ -1,3 +1,5 @@
+import DesignCategoryEditor from "../Creator/DesignCategoryEditor";
+import useDesignDiscovery from "../Creator/useDesignDiscovery";
 import React, {
   useCallback,
   useEffect,
@@ -101,18 +103,6 @@ function toNumber(value, fallback = 0) {
   const number = Number(value);
 
   return Number.isFinite(number) ? number : fallback;
-}
-
-function humanize(value, fallback = "Asset") {
-  const text = cleanText(value);
-
-  if (!text) {
-    return fallback;
-  }
-
-  return text
-    .replace(/[_-]+/g, " ")
-    .replace(/\b\w/g, (character) => character.toUpperCase());
 }
 
 function parseTags(value) {
@@ -261,13 +251,7 @@ function normalizeInventoryItem(item, index) {
         item?.high_res_file_url,
     ),
 
-    category: humanize(
-      item?.category ||
-        item?.style_category ||
-        item?.product_type ||
-        item?.item_type,
-      "Asset",
-    ),
+    category: item?.category?.name || (typeof item?.category === "string" && item.category) || "Uncategorized",
 
     tags: parseTags(item?.tags),
 
@@ -473,6 +457,7 @@ Inventory Grid
 const InventoryGrid = () => {
   const navigate = useNavigate();
 
+  const discovery = useDesignDiscovery();
   const [designs, setDesigns] = useState([]);
 
   const [loading, setLoading] = useState(true);
@@ -486,6 +471,7 @@ const InventoryGrid = () => {
   const [sourceFilter, setSourceFilter] = useState("all");
 
   const [statusFilter, setStatusFilter] = useState("all");
+  const [categoryFilter, setCategoryFilter] = useState("all");
 
   const [previewItem, setPreviewItem] = useState(null);
 
@@ -617,6 +603,7 @@ const InventoryGrid = () => {
         (statusFilter === "live" && isLive) ||
         (statusFilter === "draft" && !isLive);
 
+      if (categoryFilter !== "all" && (item.raw.category_id || "none") !== categoryFilter) return false;
       if (!matchesSource || !matchesStatus) {
         return false;
       }
@@ -630,6 +617,7 @@ const InventoryGrid = () => {
         item.description,
         item.sku,
         item.category,
+        item.raw.style_category,
         item.sourceType,
         ...item.tags,
       ]
@@ -638,7 +626,7 @@ const InventoryGrid = () => {
 
       return searchable.includes(search);
     });
-  }, [designs, searchQuery, sourceFilter, statusFilter]);
+  }, [designs, searchQuery, sourceFilter, statusFilter, categoryFilter]);
 
   /*=======================================================
   Navigation Actions
@@ -666,6 +654,7 @@ const InventoryGrid = () => {
 
   const clearFilters = () => {
     setSearchQuery("");
+    setCategoryFilter("all");
 
     setSourceFilter("all");
 
@@ -852,9 +841,16 @@ const InventoryGrid = () => {
 
           <div
             className="
-              flex flex-col gap-2 sm:flex-row
+              flex flex-col gap-2 sm:flex-row sm:flex-wrap
             "
           >
+            <select value={categoryFilter} onChange={event => setCategoryFilter(event.target.value)}
+              aria-label="Filter inventory by category"
+              className="h-11 min-w-0 rounded-md border border-line bg-canvas px-3 text-sm text-ink dark:bg-subtle">
+              <option value="all">All categories</option>
+              <option value="none">Uncategorized</option>
+              {discovery.terms?.categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
             <select
               value={sourceFilter}
               onChange={(event) => setSourceFilter(event.target.value)}
@@ -1129,6 +1125,10 @@ const InventoryGrid = () => {
                       </h3>
                     </div>
                   </div>
+                <DesignCategoryEditor role="designer" design={item.raw} discovery={discovery}
+                  onSaved={category => setDesigns(items => items.map(row => row.id === item.id
+                    ? { ...row, category: category.name, raw: { ...row.raw, category, category_id: category.id } }
+                    : row))} />
 
                   <p
                     className="

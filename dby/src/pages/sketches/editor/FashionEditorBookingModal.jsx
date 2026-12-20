@@ -1,3 +1,4 @@
+import BookingPayPal from "../../../components/BookingPayPal";
 import BookingPriceLines from "../../../components/BookingPriceLines";
 import useDraftAppointment, { refreshProjectFee } from "../../../components/useDraftAppointment";
 import AppointmentPicker from "../../../components/AppointmentPicker";
@@ -87,6 +88,8 @@ export default function FashionEditorBookingModal({
   const [booking, setBooking] = useState(null);
   const [paymentSummary, setPaymentSummary] = useState(null);
   const appointment = useDraftAppointment(booking, setBooking, setPaymentSummary);
+  const [paypalOrder, setPaypalOrder] = useState("");
+  const [paypalPrepared, setPaypalPrepared] = useState(false);
   const [clientSecret, setClientSecret] = useState("");
   const [stripeReady, setStripeReady] = useState(false);
   const [paymentReady, setPaymentReady] = useState(false);
@@ -122,6 +125,8 @@ export default function FashionEditorBookingModal({
       setPhase("details");
       setCancelUnconfirmed(false);
       setBooking(null);
+      setPaypalPrepared(false);
+      setPaypalOrder("");
       setClientSecret("");
       setPaymentSummary(null);
       setDesignerId("");
@@ -192,6 +197,33 @@ export default function FashionEditorBookingModal({
     return () => window.removeEventListener("keydown", escape, true);
   }, [open, busy, onClose, phase, appointment.saving]);
 
+  const finishPayment = useCallback(data => {
+    if (data.needsAppointment) setBooking(current => ({ ...current, needs_appointment: true }));
+    setVerifiedPayment(true);
+    setPhase("success");
+    onComplete?.({ type: "payment_verified", bookingId: booking.id });
+  }, [booking, onComplete]);
+
+  const applyCheckout = useCallback(data => {
+    const prepared = ["paypal", "paypal_switch_pending"].includes(data?.paymentProvider);
+    if (!data?.booking?.id || (!data.booking.escrow_locked && (!data.payment || (!prepared && !data.clientSecret)))) {
+      throw new Error("Could not load checkout. Reopen the draft in My Bookings.");
+    }
+    setBooking(data.booking);
+    setPaypalPrepared(prepared);
+    setPaypalOrder(data.paypalOrderId || "");
+    setStripePaymentSucceeded(["succeeded", "processing"].includes(data.paymentIntentStatus));
+    setClientSecret(prepared ? "" : data.clientSecret || "");
+    setPaymentSummary(data.payment);
+    setVerifiedPayment(Boolean(data.booking.escrow_locked));
+    setPhase(data.booking.escrow_locked ? "success" : "payment");
+  }, []);
+
+  async function reloadCheckout() {
+    const response = await API.get(BASE + "/" + encodeURIComponent(booking.id) + "/payment");
+    applyCheckout(await refreshProjectFee(response.data));
+  }
+
   const createBooking = useCallback(async (event) => {
     event?.preventDefault?.();
     if (busy) return;
@@ -261,13 +293,8 @@ export default function FashionEditorBookingModal({
     try {
       const response = await API.post(`${BASE}/create`, preparedRequestRef.current);
       const data = await refreshProjectFee(response.data);
-      if (!data?.booking?.id || !data?.clientSecret) throw new Error("Booking response has no Stripe checkout details.");
-      setBooking(data.booking);
-      setStripePaymentSucceeded(["succeeded", "processing"].includes(data.paymentIntentStatus));
-      setClientSecret(data.clientSecret);
-      setPaymentSummary(data.payment || null);
-      setPhase("payment");
-      onComplete?.({ type: "booking_created", bookingId: data.booking.id });
+      applyCheckout(data);
+      onComplete?.({ type: data.booking.escrow_locked ? "payment_verified" : "booking_created", bookingId: data.booking.id });
     } catch (cause) {
       if (cause.response?.data?.code === "SLOT_UNAVAILABLE") {
         preparedRequestRef.current=null; setScheduledAt(""); refreshAvailability(v=>v+1);
@@ -276,7 +303,7 @@ export default function FashionEditorBookingModal({
     } finally {
       setBusy(false);
     }
-  }, [busy, designerId, designers, brief, referenceFile, price, deadline, scheduledAt, onSaveProject, onComplete, previewDataUrl]);
+  }, [applyCheckout, busy, designerId, designers, brief, referenceFile, price, deadline, scheduledAt, onSaveProject, onComplete, previewDataUrl]);
 
   const confirmPayment = useCallback(async () => {
     if ((!stripePaymentSucceeded && appointment.blocked) || busy || !stripeRef.current || !elementsRef.current || !booking?.id || !paymentReady) return;
@@ -345,7 +372,7 @@ export default function FashionEditorBookingModal({
   const requestClose = () => {
     if (busy || appointment.saving) return;
     if (phase === "payment" && !window.confirm(
-      `Booking ${booking?.id || ""} already exists. Payment is not verified yet. Save this booking ID and check its status before starting another. Close checkout?`,
+      `Your private draft is saved in My Bookings. Close checkout and return later?`,
     )) return;
     onClose();
   };
@@ -364,7 +391,7 @@ export default function FashionEditorBookingModal({
           </div>
           <button type="button" onClick={requestClose} disabled={busy} aria-label="Close designer booking" className="rounded-md border border-line min-h-11 min-w-11 px-3 py-1.5 text-lg hover:bg-subtle disabled:opacity-40">×</button>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 sm:p-4">
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-2 sm:p-4">
           {error && <div role="alert" className="mb-4 rounded-md border border-line bg-subtle p-3 text-xs text-action">{error}</div>}
           {phase === "details" && (
             <form id="editor-booking-form" onSubmit={createBooking} className="space-y-4">
@@ -405,19 +432,31 @@ export default function FashionEditorBookingModal({
           {phase === "payment" && (
             <div className="space-y-4">
               <div className={card}>
-                <p className="text-xs font-semibold text-action">Private design booking created</p>
+                <p className="text-xs font-semibold text-action">Private booking draft saved</p>
                 <p className="mt-1 break-all font-mono text-xs text-muted">Booking #{booking?.id}</p>
                 {paymentSummary && <BookingPriceLines payment={paymentSummary} format={formatDollars} />}
                 <p className="mt-2 text-sm text-muted">{bookingRewardEstimate(paymentSummary?.baseAmount)}</p>
                 <div className="mt-2 flex justify-between border-t border-line pt-2 text-base font-bold"><span>Total charge</span><span>{formatDollars(paymentSummary?.totalCharged)}</span></div>
               </div>
-              <div className={card}>
+              {!paypalPrepared && <div className={card}>
                 <p className="mb-3 text-sm font-semibold">Secure Stripe payment</p>
                 <div ref={paymentHostRef} aria-label="Stripe payment details" />
                 {!stripeReady && <p className="mt-2 text-xs text-muted">Loading secure payment options…</p>}
-              </div>
-              {!stripePaymentSucceeded && !cancelUnconfirmed &&
-                <AppointmentPicker {...appointment.picker} disabled={busy} />}
+              </div>}
+              {!stripePaymentSucceeded && !cancelUnconfirmed && <>
+                <AppointmentPicker {...appointment.picker} disabled={busy || paypalPrepared} />
+                <BookingPayPal bookingId={booking.id} total={paymentSummary.totalCharged}
+                  order={paypalOrder} prepared={paypalPrepared} blocked={appointment.blocked}
+                  busy={busy || appointment.saving} onBusy={setBusy} reload={reloadCheckout}
+                  onPrepared={id => {
+                    setError("");
+                    setPaypalPrepared(true);
+                    setPaypalOrder(id);
+                    setPaymentReady(false);
+                    setClientSecret("");
+                  }}
+                  onPaid={finishPayment} />
+              </>}
               <p className="text-xs text-action">Your draft stays private until payment. Pay Later saves it in My Bookings without reserving an appointment.</p>
             </div>
           )}
@@ -431,12 +470,12 @@ export default function FashionEditorBookingModal({
             </div>
           )}
         </div>
-        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line p-4">
-          <button type="button" onClick={phase === "payment" ? onClose : requestClose} disabled={busy || (phase === "payment" && !stripePaymentSucceeded && !cancelUnconfirmed && appointment.blocked)} className={`${BUTTON} border border-line bg-surface text-muted hover:bg-subtle`}>{phase === "details" ? "Cancel" : phase === "payment" && !stripePaymentSucceeded && !cancelUnconfirmed ? "Pay Later" : "Close"}</button>
+        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-line p-2 sm:p-4 max-h-[40dvh] overflow-y-auto">
+          <button type="button" onClick={phase === "payment" ? onClose : requestClose} disabled={busy || appointment.saving || (phase === "payment" && !stripePaymentSucceeded && !cancelUnconfirmed && appointment.blocked)} className={`${BUTTON} border border-line bg-surface text-muted hover:bg-subtle`}>{phase === "details" ? "Cancel" : phase === "payment" && !stripePaymentSucceeded && !cancelUnconfirmed ? "Pay Later" : "Close"}</button>
           {phase === "payment" && !stripePaymentSucceeded && <button type="button" onClick={cancelCheckout} disabled={busy || appointment.saving} className={`${BUTTON} text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950`}>{cancelUnconfirmed ? "Retry cancellation" : "Cancel Booking"}</button>}
           {(phase === "cancelled" || (cancelUnconfirmed && !busy)) && <Link to="/creator/bookings" className={`${BUTTON} text-action`}>My Bookings</Link>}
           {phase === "details" && <button type="submit" form="editor-booking-form" disabled={busy || loadingDesigners || !designers.length} className={`${BUTTON} bg-action text-on-action hover:bg-action hover:text-on-action`}>{busy ? "Saving and creating…" : "Save design & continue to payment"}</button>}
-          {phase === "payment" && !cancelUnconfirmed && <button type="button" onClick={confirmPayment} disabled={busy || !paymentReady || (!stripePaymentSucceeded && appointment.blocked)} className={`${BUTTON} bg-action text-on-action hover:bg-action hover:text-on-action`}>{busy ? "Please wait…" : stripePaymentSucceeded ? "Retry payment verification" : `Pay ${formatDollars(paymentSummary?.totalCharged)}`}</button>}
+          {phase === "payment" && !cancelUnconfirmed && !paypalPrepared && <button type="button" onClick={confirmPayment} disabled={busy || !paymentReady || (!stripePaymentSucceeded && appointment.blocked)} className={`${BUTTON} bg-action text-on-action hover:bg-action hover:text-on-action`}>{busy ? "Please wait…" : stripePaymentSucceeded ? "Retry payment verification" : `Pay ${formatDollars(paymentSummary?.totalCharged)}`}</button>}
           {phase === "success" && <Link to={`/creator/bookings/${booking.id}`} className={`${BUTTON} bg-action text-on-action hover:bg-action hover:text-on-action`}>View booking</Link>}
         </footer>
       </section>

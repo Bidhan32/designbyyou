@@ -96,6 +96,7 @@ import { bookingRewardEstimate } from "./bookingRewards";
 import DesignerAccess from "./DesignerAccess";
 import { designerLevel } from "../../components/designerLevel";
 import API from "../../api/axios";
+import BookingPayPal from "../../components/BookingPayPal";
 import useModalFocus from "../../components/useModalFocus";
 
 import { useAuth } from "../../context/AuthContext.helpers.js";
@@ -756,6 +757,9 @@ export default function CreatorCreateBooking() {
   const [checkoutKey, setCheckoutKey] = useState("");
   const stripePromise = useMemo(() => checkoutKey ? loadStripe(checkoutKey) : null, [checkoutKey]);
   const [clientSecret, setClientSecret] = useState("");
+  const [paypalPrepared, setPaypalPrepared] = useState(false);
+  const [paypalOrder, setPaypalOrder] = useState("");
+  const [paypalBusy, setPaypalBusy] = useState(false);
 
   const [payment, setPayment] = useState(null);
 
@@ -772,7 +776,7 @@ export default function CreatorCreateBooking() {
   const cancelLock = useRef(false);
   const cancelTrigger = useRef(null);
   const appointment = useDraftAppointment(createdBooking, setCreatedBooking, setPayment);
-  const checkoutBusy = appointment.saving || verifying || paymentProcessing || cancelling;
+  const checkoutBusy = appointment.saving || verifying || paymentProcessing || cancelling || paypalBusy;
   const canCancelCheckout = !paymentNeedsVerification &&
     !createdBooking?.escrow_locked && ["pending", "awaiting_payment"].includes(createdBooking?.status);
   function dismissCheckout() {
@@ -783,7 +787,7 @@ export default function CreatorCreateBooking() {
       requestAnimationFrame(() => cancelTrigger.current?.focus());
     } else setCheckoutOpen(false);
   }
-  const checkoutRef = useModalFocus(checkoutOpen && Boolean(createdBooking && clientSecret && payment), dismissCheckout, !checkoutBusy);
+  const checkoutRef = useModalFocus(checkoutOpen && Boolean(createdBooking && (clientSecret || paypalPrepared) && payment), dismissCheckout, !checkoutBusy);
 
   async function cancelCheckout() {
     if (!confirmCancel || !canCancelCheckout || checkoutBusy || cancelLock.current) return;
@@ -819,6 +823,8 @@ export default function CreatorCreateBooking() {
       setCreatedBooking(data.booking);
       setCheckoutKey(data.publishableKey ?? STRIPE_PUBLISHABLE_KEY);
       setClientSecret(data.clientSecret || "");
+      setPaypalPrepared(["paypal", "paypal_switch_pending"].includes(data.paymentProvider));
+      setPaypalOrder(data.paypalOrderId || "");
       setPayment(data.payment);
       setPaymentNeedsVerification(["succeeded", "processing"].includes(data.paymentIntentStatus));
       setAgreedPrice(String(data.booking.agreed_price));
@@ -833,6 +839,21 @@ export default function CreatorCreateBooking() {
     });
     return () => controller.abort();
   }, [resumeBookingId, createdBooking?.id]);
+
+  async function reloadCheckout() {
+    const {data} = await API.get(`/p2p-bookings/${encodeURIComponent(createdBooking.id)}/payment`);
+    setCreatedBooking(data.booking);
+    setPayment(data.payment);
+    setCheckoutKey(data.publishableKey ?? STRIPE_PUBLISHABLE_KEY);
+    setClientSecret(data.clientSecret || "");
+    setPaypalPrepared(["paypal","paypal_switch_pending"].includes(data.paymentProvider));
+    setPaypalOrder(data.paypalOrderId || "");
+    setPaymentNeedsVerification(["succeeded","processing"].includes(data.paymentIntentStatus));
+    if (data.booking.escrow_locked) {
+      setCheckoutOpen(false);
+      navigate(`/creator/bookings/${createdBooking.id}`, {replace:true});
+    }
+  }
 
   /*=======================================================
   Date Minimums
@@ -1163,11 +1184,12 @@ export default function CreatorCreateBooking() {
       const checkout = await refreshProjectFee(response?.data);
       const booking = checkout?.booking;
 
-      const secret = response?.data?.clientSecret;
+      const secret = checkout?.clientSecret;
+      const prepared = ["paypal", "paypal_switch_pending"].includes(checkout?.paymentProvider);
 
       const authoritativePayment = checkout?.payment;
 
-      if (!booking?.id || !secret || !authoritativePayment) {
+      if (!booking?.id || (!secret && !prepared && !booking.escrow_locked) || !authoritativePayment) {
         throw new Error(
           "The server did not return the complete booking payment context.",
         );
@@ -1180,7 +1202,9 @@ export default function CreatorCreateBooking() {
       setSearchParams(previous => { const next = new URLSearchParams(previous); next.set("booking_id", booking.id); next.delete("tool_draft"); return next; }, { replace: true });
 
       setCheckoutKey(response.data.publishableKey ?? STRIPE_PUBLISHABLE_KEY);
-      setClientSecret(secret);
+      setClientSecret(secret || "");
+      setPaypalPrepared(prepared);
+      setPaypalOrder(checkout.paypalOrderId || "");
 
       setPayment({
         currency: authoritativePayment?.currency || "usd",
@@ -1197,7 +1221,8 @@ export default function CreatorCreateBooking() {
         connectionFeeWaived: Boolean(authoritativePayment?.connectionFeeWaived),
       });
 
-      setCheckoutOpen(true);
+      if (booking.escrow_locked) setSuccess(true);
+      else setCheckoutOpen(true);
     } catch (requestError) {
       if (import.meta.env.DEV) {
         console.error(
@@ -2019,7 +2044,7 @@ export default function CreatorCreateBooking() {
                     value={scheduledAt} onChange={setScheduledAt} deadline={deadline}
                     onExtend={(slot,date)=>{setDeadline(date);setScheduledAt(slot);}}
                     disabled={submitting || !selectedDesigner} revision={availabilityRevision} />
-                    : !checkoutOpen && !paymentNeedsVerification && <AppointmentPicker {...appointment.picker} disabled={checkoutBusy} />}
+                    : !checkoutOpen && !paymentNeedsVerification && <AppointmentPicker {...appointment.picker} disabled={checkoutBusy || paypalPrepared} />}
 
                   {/* Brief */}
 
@@ -2203,7 +2228,7 @@ export default function CreatorCreateBooking() {
       Stripe Checkout Modal
       ===================================================*/}
 
-      {checkoutOpen && createdBooking && clientSecret && payment && (
+      {checkoutOpen && createdBooking && (clientSecret || paypalPrepared) && payment && (
         <div
           className="fixed inset-0 z-[100] overflow-y-auto overscroll-contain bg-subtle sm:p-4 dark:bg-black/85"
           onMouseDown={dismissCheckout}
@@ -2281,10 +2306,10 @@ export default function CreatorCreateBooking() {
 
                 <div className="mt-3 sm:mt-6">
                   {!paymentNeedsVerification && <div className="mb-5">
-                    <AppointmentPicker {...appointment.picker} disabled={checkoutBusy} />
+                    <AppointmentPicker {...appointment.picker} disabled={checkoutBusy || paypalPrepared} />
                     <p className="mt-2 text-xs text-muted">Your preference saves to this draft. Payment reserves the time.</p>
                   </div>}
-                  {stripePromise ? (
+                  {!paypalPrepared && stripePromise ? (
                     <Elements key={clientSecret} stripe={stripePromise}>
                       <CheckoutForm
                         clientSecret={clientSecret}
@@ -2295,7 +2320,7 @@ export default function CreatorCreateBooking() {
                         verifying={verifying}
                         verificationError={verificationError}
                         onPaymentSuccess={verifyEscrow}
-                        processing={paymentProcessing || confirmCancel}
+                        processing={paymentProcessing || confirmCancel || paypalBusy}
                         appointmentBlocked={!paymentNeedsVerification && appointment.blocked}
                         onSlotConflict={() => appointment.picker.onChange("")}
                         setProcessing={setPaymentProcessing}
@@ -2303,13 +2328,13 @@ export default function CreatorCreateBooking() {
                         onPaymentAccepted={() => setPaymentNeedsVerification(true)}
                       />
                     </Elements>
-                  ) : (
+                  ) : !paypalPrepared ? (
                     <div
                       className="rounded-md border border-line bg-canvas p-4 text-sm leading-6 text-action dark:bg-subtle"
                     >
                       Card payments are temporarily unavailable. Please try again later.
                     </div>
-                  )}
+                  ) : <p className="mb-4 text-sm text-muted">Total to pay: ${Number(payment.totalCharged).toFixed(2)} USD</p>}
                   {canCancelCheckout && (
                     <div className="mt-3 grid grid-cols-2 gap-2 rounded-md border-t border-line bg-surface py-2 [@media(max-width:639px)_and_(min-height:512px)]:sticky max-sm:bottom-0 max-sm:z-10 max-sm:pb-[max(.5rem,env(safe-area-inset-bottom))]">
                       <p className="col-span-2 text-center text-xs leading-5 text-muted">Pay Later saves a private draft in My Bookings. It does not reserve an appointment.</p>
@@ -2323,9 +2348,21 @@ export default function CreatorCreateBooking() {
                       </button>
                     </div>
                   )}
+                  {!paymentNeedsVerification && !confirmCancel && (
+                    <BookingPayPal bookingId={createdBooking.id} total={payment.totalCharged}
+                      prepared={paypalPrepared} order={paypalOrder} blocked={appointment.blocked}
+                      busy={checkoutBusy} onBusy={setPaypalBusy} reload={reloadCheckout}
+                      onPrepared={id => { setPaypalPrepared(true); setPaypalOrder(id); }}
+                      onPaid={data => {
+                        setCheckoutOpen(false);
+                        clientRequestIdRef.current = createClientRequestId();
+                        if (data.needsAppointment) navigate("/creator/bookings/" + createdBooking.id, { replace: true });
+                        else setSuccess(true);
+                      }} />
+                  )}
                 </div>
 
-                {verificationError && (
+                {verificationError && !paypalPrepared && (
                   <button
                     type="button"
                     onClick={verifyEscrow}

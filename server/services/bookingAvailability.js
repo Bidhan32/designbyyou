@@ -65,4 +65,16 @@ async function checkSettlementSlot(client, booking, statuses) {
   }
   return false;
 }
-module.exports = {hours,slots,isOpen,lock,save,validZone,validDate,checkSettlementSlot};
+const ACTIVE_SCHEDULE_STATUSES = Object.freeze([
+  "funded",
+  "progress",
+  "review_prototype",
+  "final_production",
+  "review_final",
+  "cancellation_pending",
+  "refund_pending",
+  "refund_failed",
+  "accepted",
+  "review",
+]);
+module.exports = {ACTIVE_SCHEDULE_STATUSES,hours,slots,isOpen,lock,save,validZone,validDate,checkSettlementSlot};

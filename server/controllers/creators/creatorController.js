@@ -1,4 +1,5 @@
 "use strict";
+const classification = require("../../services/designClassification");
 
 /*
 =========================================================
@@ -1807,6 +1808,7 @@ exports.uploadCreatorStudioAsset = async (req, res) => {
       "format",
       "product_type",
       "category_id",
+      "clothing_details",
       "style_category",
       "showcase_term_ids",
       "tags",
@@ -2459,6 +2461,13 @@ exports.uploadCreatorStudioAsset = async (req, res) => {
       );
     }
 
+    let clothing;
+    try {
+      clothing = classification.clothingTags(body.clothing_details);
+    } catch (error) {
+      if (error instanceof classification.InvalidSelection) return sendError(res, 400, error.message);
+      throw error;
+    }
     /*=====================================================
     Optional Canvas State
   =====================================================*/
@@ -3025,6 +3034,10 @@ exports.uploadCreatorStudioAsset = async (req, res) => {
 
         fashionEditorShare: isFashionEditorShare,
       });
+    for (const detail of clothing) {
+      const tag = normalizeTag(detail);
+      if (tag && !effectiveStoredTags.includes(tag)) effectiveStoredTags.push(tag);
+    }
 
       /*=====================================================
       Create / Update Design

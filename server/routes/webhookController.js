@@ -13,6 +13,9 @@ const subscriptionController = require("../controllers/creators/subscriptionCont
 
 const router = express.Router();
 
+// Signature verification uses the configured account even when new checkouts are paused.
+router.post("/paypal", require("../services/paypalSandboxWebhook").createWebhookHandler({ db }));
+
 /*=========================================================
 Stripe Configuration
 =========================================================*/

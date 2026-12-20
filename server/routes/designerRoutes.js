@@ -59,6 +59,7 @@ router.use(requireHandler("protect", protect));
 
 router.use(requireHandler("authorize('designer')", authorize("designer")));
 router.patch("/my-inventory/:designId/cover", require("../controllers/uploadCover"));
+router.patch("/my-inventory/:designId/category", require("../controllers/designCategory"));
 
 /*=========================================================
 Identity and Dashboard

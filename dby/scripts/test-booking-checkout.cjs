@@ -20,22 +20,39 @@ const later = new Date(now.getFullYear(),now.getMonth()+1,13,10,0);
 let scheduled = null;
 const quote=()=>({baseAmount:100,connectionFee:scheduled?5:0,totalCharged:scheduled?105:100,currency:"usd"});
 let rejectSlot = false;
+let paypalEnabled=false, paypalOrderId, sdk, paypalCaptures=0;
 let cancellations = 0, finishCancel;
 let root, finishPayment, confirms = 0, verifies = 0, failVerify = true, status = 'requires_payment_method';
 const user = { id: 'creator', full_name: 'Creator', email: 'creator@example.test' };
 globalThis.__checkout = {
   user,
   api: {
-    get: async url => ({ data: url.endsWith('/appointments') ? { slots: [
+    get: async url => ({ data: url.endsWith('/paypal/config') ? {enabled:paypalEnabled,clientId:"fixture"} : url.endsWith('/appointments') ? { slots: [
       {start:slot.toISOString(),available:true},
       {start:new Date(+slot+1800000).toISOString(),available:true},
       {start:later.toISOString(),available:true}
     ] } : url.endsWith('/payment') ? {
       booking: { id, deadline, scheduled_at:scheduled, designer_id: 'designer', agreed_price: 100, brief_text: 'Test brief', status: 'pending' },
-      designerName: 'Designer', clientSecret: 'pi_test_secret', paymentIntentStatus: status,
+      designerName: 'Designer', clientSecret: paypalOrderId ? null : 'pi_test_secret', paymentIntentStatus: status,
+      paymentProvider:paypalOrderId?"paypal":"stripe",paypalOrderId,
       payment: quote(),
     } : { data: url.endsWith('/designers') ? [{ id: 'designer', full_name: 'Linen Studio' }] : [] } }),
     post: async (url, body) => {
+      if (url.endsWith('/paypal/prepare')) {
+        assert.equal(body.expected_total_cents,10000);
+        paypalOrderId="ORDER1";
+        return {data:{orderId:paypalOrderId}};
+      }
+      if (url.endsWith('/paypal/card')) {
+        assert.equal(body.orderId,paypalOrderId);
+        paypalOrderId=null;
+        return {data:{status:"success"}};
+      }
+      if (url.endsWith('/paypal/capture')) {
+        assert.deepEqual(body,{orderId:paypalOrderId,expected_total_cents:10000});
+        paypalCaptures++;
+        return {data:{status:"funded"}};
+      }
       if (url === '/p2p-bookings/'+id+'/appointment') {
         assert.equal(body.draft_only, true);
         if (rejectSlot) throw {response:{data:{message:'Slot just taken'}}};
@@ -185,6 +202,24 @@ globalThis.__checkout = {
   await submit();
   assert.equal(confirms, 1, 'Refreshing a paid booking must only verify it');
   assert.equal(verifies, 3);
+  status="requires_payment_method";
+  paypalEnabled=true;
+  window.paypal={Buttons(options){sdk=options;return {render:async()=>{},close(){}};}};
+  await mount();
+  await act(async()=>{assert.equal(await sdk.createOrder(),"ORDER1");sdk.onCancel();});
+  assert.ok(button("Cancel Booking"));
+  await click("Pay Later");
+  assert.equal(paypalCaptures,0);
+  await mount();
+  assert.ok(button("Retry PayPal payment confirmation"));
+  await click("Switch to card or change appointment");
+  assert.ok(button("Pay $100.00"));
+  await act(async()=>{await sdk.createOrder();});
+  await act(async()=>{await sdk.onApprove({orderID:"ORDER1"});});
+  assert.equal(paypalCaptures,1);
+  assert.equal(document.querySelector('[role="dialog"]'),null);
+  assert.equal(confirms,1);
+  console.log("PASS PayPal cancellation, Pay Later, resume, switch to card and approve");
   await act(() => root.unmount());
   console.log('PASS: checkout resumes existing booking, blocks concurrent submits/close, retries verification without another payment, and recovers paid bookings after refresh.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

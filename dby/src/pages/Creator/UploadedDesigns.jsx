@@ -1,3 +1,5 @@
+import DesignCategoryEditor from "./DesignCategoryEditor";
+import useDesignDiscovery from "./useDesignDiscovery";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Star } from "lucide-react";
@@ -10,7 +12,7 @@ function imageUrl(path) {
   return new URL(path, origin).href;
 }
 
-function UploadCard({ design, role, onDeleted, onCover }) {
+function UploadCard({ design, role, onDeleted, onCover, discovery, onCategory }) {
   const images = design.images || [];
   const cover = design.preview_url || design.watermarked_preview_url || images[0]?.image_url;
   const [saving, setSaving] = useState(null);
@@ -36,6 +38,8 @@ function UploadCard({ design, role, onDeleted, onCover }) {
       <div className="p-4">
         <p className="text-xs text-muted">{design.is_public ? "Public" : "Private"}</p>
         <h2 className="mt-1 break-words font-semibold">{design.title || "Untitled design"}</h2>
+        {design.category?.name && <p className="mt-1 text-sm text-muted">{design.category.name}</p>}
+        <DesignCategoryEditor role={role} design={design} discovery={discovery} onSaved={onCategory} />
         {role === "creator" && cover && <ToolBookingAction key={cover} tool="Uploaded design" src={imageUrl(cover)} />}
         {design.description && <p className="mt-2 break-words text-sm">{design.description}</p>}
         {images.length > 1 && <details className="mt-3">
@@ -71,6 +75,7 @@ function UploadCard({ design, role, onDeleted, onCover }) {
 const PAGE_SIZE = 12;
 
 export default function UploadedDesigns({ role = "creator" }) {
+  const discovery = useDesignDiscovery();
   const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState(null);
@@ -117,6 +122,10 @@ export default function UploadedDesigns({ role = "creator" }) {
       {failed ? <div role="alert">Your uploads could not be loaded. <button className="underline" onClick={() => { setFailed(false); setAttempt(value => value + 1); }}>Try again</button></div>
         : !result ? <p role="status">Loading your uploads…</p>
         : designs.length ? <div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">{designs.map(design => <UploadCard key={design.id} design={design} role={role}
+        discovery={discovery} onCategory={category => setResult(current => current && ({
+          ...current, data: current.data.map(item => item.id === design.id
+            ? { ...item, category, category_id: category.id } : item),
+        }))}
           onCover={url => setResult(current => current && ({
             ...current, data: current.data.map(item => item.id === design.id
               ? { ...item, preview_url: url, watermarked_preview_url: url } : item),

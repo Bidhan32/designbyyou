@@ -308,7 +308,7 @@ function getStatusDetails(status, designerName) {
         label: "Cancellation Processing",
         title: "Reconciliation underway",
         description:
-          "Cancellation and any required Stripe refund reconciliation are being processed.",
+          "We are checking your cancellation and any refund due.",
         icon: Loader2,
         spinning: true,
         badgeClass:
@@ -423,7 +423,7 @@ function getTimeline(status, escrowLocked) {
     },
     {
       label: "Payment secured",
-      description: "Your Stripe payment was confirmed and secured.",
+      description: "Your payment was confirmed and secured.",
       complete: paymentComplete,
     },
     {
@@ -726,7 +726,7 @@ export default function CreatorBookingDetail() {
           bookingId,
         }),
 
-      successMessage: "Stripe payment confirmed and secured.",
+      successMessage: "Payment confirmed and secured.",
     });
 
   const handleApprovePrototype = () =>
@@ -1123,6 +1123,7 @@ export default function CreatorBookingDetail() {
     : booking.delivery_message;
 
   const paymentCheckAvailable = canResumePayment(booking);
+  const paypalDraft = paymentCheckAvailable && booking.payment_provider === "paypal";
   const cancellationAllowed = canCancelBooking(status);
 
   const whatsappContactEligible = WHATSAPP_CONTACT_STATUSES.has(status);
@@ -1212,7 +1213,7 @@ export default function CreatorBookingDetail() {
       </header>
 
       <div className="relative z-10 mx-auto max-w-[1280px] px-4 pt-3 sm:pt-8 sm:px-8 lg:px-10">
-        {paymentCheckAvailable && <div className="mb-4 rounded-md bg-surface p-4">
+        {paymentCheckAvailable && !paypalDraft && <div className="mb-4 rounded-md bg-surface p-4">
           <AppointmentPicker key={booking.id} {...appointment.picker} disabled={Boolean(actionName)} />
           <p className="mt-2 text-xs text-muted">Changes save to this private draft. Payment reserves the appointment.</p>
         </div>}
@@ -1265,15 +1266,15 @@ export default function CreatorBookingDetail() {
             {reviewState && (
               <a href="#booking-review" className="inline-flex min-h-9 items-center justify-center rounded-md bg-action px-4 text-sm font-semibold text-on-action dark:bg-surface dark:text-ink">{prototypeReview ? "Review prototype" : "Review final files"}</a>
             )}
-            {paymentCheckAvailable && !appointment.blocked && (
+            {paymentCheckAvailable && (paypalDraft || !appointment.blocked) && (
               <Link
                 to={`/creator/bookings/new?booking_id=${encodeURIComponent(bookingId)}`}
                 className="mt-4 inline-flex min-h-9 items-center rounded-md bg-action px-5 text-sm font-semibold text-on-action"
               >
-                Pay Now
+                {paypalDraft ? "Continue PayPal or switch to card" : "Pay Now"}
               </Link>
             )}
-            {paymentCheckAvailable && (
+            {paymentCheckAvailable && !paypalDraft && (
               <button
                 type="button"
                 onClick={handleVerifyEscrow}
@@ -1295,7 +1296,7 @@ export default function CreatorBookingDetail() {
               <Info size={17} className="mt-0.5 shrink-0" />
 
               <p>
-                Check for a completed payment. This will not charge your card.
+                {paypalDraft ? "Reopen checkout to confirm a PayPal payment or change payment method." : "Check for a completed payment. This will not charge your card."}
               </p>
             </div>
           )}

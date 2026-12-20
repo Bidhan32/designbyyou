@@ -10,6 +10,7 @@ const h = React.createElement, host = document.getElementById("root");
 let root, closes = 0, saves = 0, posts = [], confirmations = 0, verificationAttempts = 0;
 globalThis.__booking = { API: {
   get: async url => {
+    if (url.endsWith("/paypal/config")) return { data: { enabled: false } };
     if (url.endsWith("/appointments")) return { data: { slots: [] } };
     assert.equal(url, "/p2p-bookings/designers");
     return { data: { data: [
@@ -104,6 +105,62 @@ async function click(text) { const node = [...host.querySelectorAll("button")].f
   assert.match(host.textContent, /Booking cancelled/);
   assert.equal(confirmations, 1);
   await act(() => root.unmount());
+  let sdk, activeOrder, captured = false, captureAttempts = 0;
+  window.paypal = { Buttons(options) { sdk = options; return { render: async () => {}, close() {} }; } };
+  const api = globalThis.__booking.API;
+  const originalGet = api.get, originalPost = api.post;
+  api.get = async url => {
+    if (url.endsWith("/paypal/config")) return { data: { enabled: true, clientId: "fixture" } };
+    if (url.endsWith("/payment")) return { data: {
+      booking: { id: "booking-1", escrow_locked: captured },
+      payment: { baseAmount: 100, connectionFee: 0, totalCharged: 100 },
+      clientSecret: activeOrder ? null : "new_secret",
+      paymentProvider: activeOrder ? "paypal" : "stripe", paypalOrderId: activeOrder,
+    } };
+    return originalGet(url);
+  };
+  api.post = async (url, body) => {
+    if (url.endsWith("/paypal/prepare")) {
+      assert.deepEqual(body, { expected_total_cents: 10000 });
+      activeOrder = "EDITOR-ORDER";
+      return { data: { orderId: activeOrder } };
+    }
+    if (url.endsWith("/paypal/card")) {
+      assert.equal(body.orderId, activeOrder);
+      activeOrder = null;
+      return { data: { status: "success" } };
+    }
+    if (url.endsWith("/paypal/capture")) {
+      assert.deepEqual(body, { expected_total_cents: 10000, orderId: activeOrder });
+      captureAttempts++;
+      captured = true;
+      throw new Error("Lost capture response");
+    }
+    return originalPost(url, body);
+  };
+  root = createRoot(host);
+  await act(async () => root.render(h(MemoryRouter, {}, h(Modal, { open: true, onClose: () => closes++,
+    onSaveProject: async () => ({ id: "123", version: 7 }) }))));
+  await input("booking-designer", "designer-1");
+  await input("booking-brief", "Make a sample with the uploaded artwork.");
+  await input("booking-price", "100");
+  await input("booking-deadline", new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10));
+  await act(async () => host.querySelector("fieldset input[aria-label='Project Only']").click());
+  await submit();
+  await act(async () => { await sdk.createOrder(); sdk.onCancel(); });
+  assert.match(host.textContent, /Pay Later/);
+  assert.doesNotMatch(host.textContent, /Pay \$100/);
+  assert.equal(captureAttempts, 0);
+  await click("Switch to card or change appointment");
+  assert.match(host.textContent, /Pay \$100/);
+  await act(async () => { await sdk.createOrder(); });
+  await act(async () => { await Promise.all([1, 2].map(() => sdk.onApprove({ orderID: activeOrder }))); });
+  assert.equal(captureAttempts, 1);
+  assert.equal(confirmations, 1);
+  assert.match(host.textContent, /Payment secured/);
+  assert.equal(host.querySelector("a").getAttribute("href"), "/creator/bookings/booking-1");
+  await act(() => root.unmount());
+  console.log("PASS Editor PayPal cancellation, card restoration, duplicate approval and lost capture recovery");
   const Attachment = await load("../src/components/BookingDesignAttachment.jsx");
   globalThis.__booking.API.get = async () => ({ data: { data: { design_title: "Saved design", source_project_version: 7, snapshot_data: { bookingPreview: "data:image/png;base64,AAAA" } } } });
   root = createRoot(host);

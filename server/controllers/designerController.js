@@ -20,83 +20,8 @@ const EDITOR_PROJECT_SCHEMA_MAX = 100;
 Showcase Taxonomy
 =========================================================*/
 
-const SHOWCASE_ITEM_TYPES = new Set([
-  "T-Shirt",
-  "Shirt",
-  "Polo Shirt",
-  "Blouse",
-  "Top",
-  "Tank Top",
-  "Hoodie",
-  "Sweatshirt",
-  "Sweater",
-  "Cardigan",
-  "Jacket",
-  "Blazer",
-  "Coat",
-  "Dress",
-  "Gown",
-  "Skirt",
-  "Jeans",
-  "Trousers",
-  "Joggers",
-  "Shorts",
-  "Jumpsuit",
-  "Romper",
-  "Kurta",
-  "Saree",
-  "Lehenga",
-  "Activewear Set",
-  "Loungewear Set",
-  "Sleepwear",
-  "Swimwear",
-  "Other",
-]);
-
-const SHOWCASE_FIT_TYPES = new Set([
-  "Regular Fit",
-  "Slim Fit",
-  "Relaxed Fit",
-  "Oversized / Loose Fit",
-  "Tailored Fit",
-]);
-
-const SHOWCASE_SIZE_CATEGORIES = new Set([
-  "Standard Size",
-  "Plus Size",
-  "Petite",
-  "Tall",
-]);
-
-const SHOWCASE_AUDIENCES = new Set(["Women", "Men", "Unisex", "Kids"]);
-
-const SHOWCASE_MATERIALS = new Set([
-  "100% Cotton",
-  "Cotton Blend",
-  "Denim",
-  "Linen",
-  "Silk",
-  "Satin",
-  "Polyester",
-  "Fleece",
-  "Wool",
-  "Leather",
-  "Stretch / Lycra",
-  "Organic Fabric",
-  "Recycled Fabric",
-  "Other",
-]);
-
-const SHOWCASE_WEAR_CATEGORIES = new Set([
-  "Casual Wear",
-  "Formal Wear",
-  "Party Wear",
-  "Workwear",
-  "Activewear / Gym",
-  "Loungewear",
-  "Traditional Wear",
-  "Occasion Wear",
-]);
+const classification = require("../services/designClassification");
+const { SHOWCASE_ITEM_TYPES, SHOWCASE_FIT_TYPES, SHOWCASE_SIZE_CATEGORIES, SHOWCASE_AUDIENCES, SHOWCASE_MATERIALS, SHOWCASE_WEAR_CATEGORIES, SHOWCASE_SEASONS } = classification;
 
 const SHOWCASE_STYLE_AESTHETICS = new Set([
   "Summer Outfit",
@@ -129,13 +54,6 @@ const SHOWCASE_STYLE_AESTHETICS = new Set([
   "Sustainable / Organic",
 ]);
 
-const SHOWCASE_SEASONS = new Set([
-  "All Season",
-  "Summer Essentials",
-  "Winter Wear",
-  "Spring",
-  "Autumn / Fall",
-]);
 
 /*=========================================================
 General Helpers
@@ -412,7 +330,7 @@ function collectShowcaseInput(body, defaults = {}) {
   };
 }
 
-function validateShowcaseInput(input) {
+function validateShowcaseInput(input, useDiscovery = false) {
   if (input.title.length < 3) {
     return "The design title must contain at least 3 characters.";
   }
@@ -427,7 +345,7 @@ function validateShowcaseInput(input) {
     [input.sizeCategory, SHOWCASE_SIZE_CATEGORIES, "size category"],
     [input.audience, SHOWCASE_AUDIENCES, "audience"],
     [input.wearCategory, SHOWCASE_WEAR_CATEGORIES, "wear category"],
-    [input.styleAesthetic, SHOWCASE_STYLE_AESTHETICS, "outfit type"],
+    ...(useDiscovery ? [] : [[input.styleAesthetic, SHOWCASE_STYLE_AESTHETICS, "outfit type"]]),
     [input.season, SHOWCASE_SEASONS, "season"],
   ];
 
@@ -650,13 +568,11 @@ exports.uploadShowcaseDesign = async (req, res) => {
 
   const showcaseInput = collectShowcaseInput(req.body);
 
-  const validationError = validateShowcaseInput(showcaseInput);
+  const validationError = validateShowcaseInput(showcaseInput, req.body?.showcase_term_ids !== undefined);
 
   if (validationError) {
     return sendError(res, 400, validationError);
   }
-
-  const processedTags = buildProcessedTags(showcaseInput);
 
   const previewUrl = req.file.path;
 
@@ -664,8 +580,13 @@ exports.uploadShowcaseDesign = async (req, res) => {
 
   const autoSku = createSku("DSN-SHW");
 
+  let client;
   try {
-    const result = await db.query(
+    client = await db.connect();
+    await client.query("BEGIN");
+    const selection = await classification.resolve(client, req.body, showcaseInput);
+    const processedTags = buildProcessedTags(showcaseInput);
+    const result = await client.query(
       `
             INSERT INTO designs (
               id,
@@ -753,6 +674,8 @@ exports.uploadShowcaseDesign = async (req, res) => {
       ],
     );
 
+    await classification.save(client, result.rows[0], selection);
+    await client.query("COMMIT");
     return res.status(201).json({
       status: "success",
 
@@ -781,6 +704,8 @@ exports.uploadShowcaseDesign = async (req, res) => {
       },
     });
   } catch (error) {
+    if (client) await rollbackQuietly(client);
+    if (error instanceof classification.InvalidSelection) return sendError(res, 400, error.message);
     console.error("Showcase upload failed:", error);
 
     return sendDatabaseError(
@@ -788,6 +713,8 @@ exports.uploadShowcaseDesign = async (req, res) => {
       error,
       "The design could not be published to the showcase.",
     );
+  } finally {
+    client?.release();
   }
 };
 
@@ -1323,7 +1250,7 @@ exports.shareEditorProject = async (req, res) => {
       tags: [],
     });
 
-    const validationError = validateShowcaseInput(showcaseInput);
+    const validationError = validateShowcaseInput(showcaseInput, req.body?.showcase_term_ids !== undefined);
 
     if (validationError) {
       await rollbackQuietly(client);
@@ -1331,6 +1258,7 @@ exports.shareEditorProject = async (req, res) => {
       return sendError(res, 400, validationError);
     }
 
+    const selection = await classification.resolve(client, req.body, showcaseInput);
     const allowRemix = parseBoolean(req.body?.allow_remix, false);
 
     const processedTags = buildProcessedTags(showcaseInput);
@@ -1588,6 +1516,7 @@ exports.shareEditorProject = async (req, res) => {
       [showcaseInput.title, previewUrl, projectId, ownerId],
     );
 
+    await classification.save(client, showcaseResult.rows[0], selection);
     await client.query("COMMIT");
 
     return res.status(statusCode).json({
@@ -1620,6 +1549,7 @@ exports.shareEditorProject = async (req, res) => {
   } catch (error) {
     await rollbackQuietly(client);
 
+    if (error instanceof classification.InvalidSelection) return sendError(res, 400, error.message);
     console.error("Editor project sharing failed:", error);
 
     return sendDatabaseError(
@@ -1868,6 +1798,9 @@ exports.getMyInventory = async (req, res) => {
                 FROM public.design_images img WHERE img.design_id = designs.id
               ), '[]'::jsonb) AS images,
               description,
+              category_id,
+              (SELECT jsonb_build_object('id', c.id, 'name', c.name, 'slug', c.slug)
+               FROM design_categories c WHERE c.id = designs.category_id) AS category,
               style_category,
               tags,
               product_type,

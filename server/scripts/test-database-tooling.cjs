@@ -243,6 +243,20 @@ test("SQL literals, quoted identifiers, and comments are not rewritten", () => {
   assert.equal(normalizeSqlDefinition(escaped), "ARRAY['it''s, [pending]'::text]");
 });
 
+test("PayPal can follow the deployed release without replaying migrations or ignoring drift", () => {
+  const files = loadMigrations(path.join(__dirname, "../database/migrations"))
+    .filter(file => !/^004[4-7]_/.test(file.name));
+  const paypal = files.find(file => file.name === "0049_booking_paypal_payments.sql");
+  assert.ok(paypal);
+  const release = files.filter(file => file.name.slice(0,4) <= "0059");
+  const deployed = release.filter(file => file !== paypal);
+  assert.deepEqual(planMigrations(release,deployed),[paypal]);
+  assert.deepEqual(planMigrations(release,release),[]);
+  assert.deepEqual(planMigrations(files,deployed),[paypal,...files.slice(release.length)]);
+  assert.throws(() => planMigrations(release, deployed.filter(file => !file.name.startsWith("0055_"))), /history differs/);
+  assert.throws(() => planMigrations(release, [...deployed.slice(0,-1), {...deployed.at(-1),checksum:"changed"}]), /was modified/);
+});
+
 test("booking-only deployments can add try-on recovery without replaying 0054", () => {
   const files = loadMigrations(path.join(__dirname, "../database/migrations"));
   const index = files.findIndex(m => m.name === "0053_tryon_recovery.sql");

@@ -81,117 +81,9 @@ const ALLOWED_IMAGE_TYPES =
 Backend-Compatible Options
 =========================================================*/
 
-const ITEM_TYPES = [
-  "T-Shirt",
-  "Shirt",
-  "Polo Shirt",
-  "Blouse",
-  "Top",
-  "Tank Top",
-  "Hoodie",
-  "Sweatshirt",
-  "Sweater",
-  "Cardigan",
-  "Jacket",
-  "Blazer",
-  "Coat",
-  "Dress",
-  "Gown",
-  "Skirt",
-  "Jeans",
-  "Trousers",
-  "Joggers",
-  "Shorts",
-  "Jumpsuit",
-  "Romper",
-  "Kurta",
-  "Saree",
-  "Lehenga",
-  "Activewear Set",
-  "Loungewear Set",
-  "Sleepwear",
-  "Swimwear",
-  "Other",
-];
-
-const FIT_TYPES = [
-  "Regular Fit",
-  "Slim Fit",
-  "Relaxed Fit",
-  "Oversized / Loose Fit",
-  "Tailored Fit",
-];
-
-const SIZE_CATEGORIES = [
-  "Standard Size",
-  "Plus Size",
-  "Petite",
-  "Tall",
-];
-
-const AUDIENCE_TYPES = [
-  "Women",
-  "Men",
-  "Unisex",
-  "Kids",
-];
-
-const MATERIAL_TYPES = [
-  "100% Cotton",
-  "Cotton Blend",
-  "Denim",
-  "Linen",
-  "Silk",
-  "Satin",
-  "Polyester",
-  "Fleece",
-  "Wool",
-  "Leather",
-  "Stretch / Lycra",
-  "Organic Fabric",
-  "Recycled Fabric",
-  "Other",
-];
-
-const WEAR_CATEGORIES = [
-  "Casual Wear",
-  "Formal Wear",
-  "Party Wear",
-  "Workwear",
-  "Activewear / Gym",
-  "Loungewear",
-  "Traditional Wear",
-  "Occasion Wear",
-];
-
-const OUTFIT_TYPES = [
-  "Summer Outfit",
-  "Winter Outfit",
-  "Beach / Resort",
-  "Travel Outfit",
-  "Cozy / Lounge",
-  "Grunge",
-  "Preppy",
-  "Vintage / Retro",
-  "Y2K",
-  "Minimalist",
-  "Ethnic / Traditional",
-  "Boho / Bohemian",
-  "Party / Night Out",
-  "Business Professional",
-  "Formal / Office",
-  "Athleisure",
-  "Streetwear",
-  "Casual"
-];
-
-const SEASONS = [
-  "All Season",
-  "Summer Essentials",
-  "Winter Wear",
-  "Spring",
-  "Autumn / Fall",
-];
+import { ITEM_TYPES, FIT_TYPES, SIZE_CATEGORIES, AUDIENCE_TYPES, MATERIAL_TYPES, WEAR_CATEGORIES, SEASONS } from "../Creator/clothingOptions";
+import useDesignDiscovery from "../Creator/useDesignDiscovery";
+import { DiscoverySelect } from "../Creator/DesignCategoryEditor";
 
 /*=========================================================
 Initial Form State
@@ -206,8 +98,10 @@ const INITIAL_FORM_STATE = {
   audience: "Unisex",
   materials: [],
   wear_category: "Casual Wear",
-  style_aesthetic:
-    "Casual",
+  category_id: "",
+  style_term_id: "",
+  garment_term_id: "",
+  occasion_term_ids: [],
   season: "All Season",
   tags: "",
 };
@@ -492,6 +386,7 @@ Designer Upload Design
 =========================================================*/
 
 export default function DesignerUploadDesign() {
+  const { terms, failed, retry } = useDesignDiscovery();
   const [visibility, setVisibility] = useState("public");
   const isPrivate = visibility === "private";
   const navigate =
@@ -1011,6 +906,9 @@ export default function DesignerUploadDesign() {
 
   const validateForm =
     () => {
+    if (!terms) return "Wait for the category list or retry loading it.";
+    if (!isPrivate && !form.category_id) return "Select a main category for Showcase.";
+    if (!terms.styles.some(t => t.id === form.style_term_id)) return "Select an outfit type.";
       if (
         !displayImage
       ) {
@@ -1084,11 +982,6 @@ export default function DesignerUploadDesign() {
           form.wear_category,
           WEAR_CATEGORIES,
           "wear category",
-        ],
-        [
-          form.style_aesthetic,
-          OUTFIT_TYPES,
-          "style aesthetic",
         ],
         [
           form.season,
@@ -1204,6 +1097,10 @@ export default function DesignerUploadDesign() {
       const multipartData =
         new FormData();
       multipartData.append("visibility", visibility);
+    if (form.category_id) multipartData.append("category_id", form.category_id);
+    multipartData.append("showcase_term_ids", JSON.stringify(
+      [form.style_term_id, form.garment_term_id, ...form.occasion_term_ids].filter(Boolean)
+    ));
 
       const prepared = await optimizeImage(displayImage, MAX_IMAGE_BYTES);
       const fallbackExtension =
@@ -1265,7 +1162,7 @@ export default function DesignerUploadDesign() {
 
       multipartData.append(
         "style_aesthetic",
-        form.style_aesthetic,
+        terms.styles.find(t => t.id === form.style_term_id).name,
       );
 
       multipartData.append(
@@ -1938,6 +1835,31 @@ export default function DesignerUploadDesign() {
                   description="Describe the garment, audience and fitting."
                 />
 
+            {failed ? <p role="alert">Could not load categories. <button type="button" className="underline" onClick={retry}>Retry</button></p>
+              : !terms ? <p role="status">Loading categories...</p> : (
+              <fieldset disabled={loading || success} className="grid min-w-0 gap-5 sm:grid-cols-2">
+                <DiscoverySelect label="Main category" options={terms.categories} value={form.category_id}
+                  onChange={value => handleInputChange("category_id", value)} />
+                <DiscoverySelect label="Outfit type" options={terms.styles} value={form.style_term_id}
+                  onChange={value => handleInputChange("style_term_id", value)} />
+                <DiscoverySelect label="Garment (optional)" options={terms.garments} value={form.garment_term_id}
+                  onChange={value => handleInputChange("garment_term_id", value)} />
+                <fieldset className="sm:col-span-2">
+                  <legend className="mb-2 text-sm font-semibold">Occasion (optional)</legend>
+                  <div className="flex flex-wrap gap-2">
+                    {terms.occasions.map(({ id, name }) => {
+                      const active = form.occasion_term_ids.includes(id);
+                      return <button type="button" key={id} aria-pressed={active}
+                        className="rounded-full border border-line px-4 py-2 text-sm aria-pressed:border-action aria-pressed:text-action"
+                        onClick={() => handleInputChange("occasion_term_ids", active
+                          ? form.occasion_term_ids.filter(v => v !== id) : [...form.occasion_term_ids, id])}>
+                        {active && "+ "}{name}
+                      </button>;
+                    })}
+                  </div>
+                </fieldset>
+              </fieldset>
+            )}
                 <div className="grid gap-5 sm:grid-cols-2">
                   <SelectField
                     id="item-type"
@@ -2073,29 +1995,6 @@ export default function DesignerUploadDesign() {
                     }
                   />
 
-                  <SelectField
-                    id="style-aesthetic"
-                    label="Outfit type"
-                    icon={Palette}
-                    value={
-                      form.style_aesthetic
-                    }
-                    options={
-                      OUTFIT_TYPES
-                    }
-                    disabled={
-                      loading ||
-                      success
-                    }
-                    onChange={
-                      event =>
-                        handleInputChange(
-                          "style_aesthetic",
-                          event.target
-                            .value,
-                        )
-                    }
-                  />
 
                   <div className="sm:col-span-2">
                     <SelectField

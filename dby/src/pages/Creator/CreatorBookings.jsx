@@ -674,7 +674,7 @@ function getStatusDetails(statusValue, designerName) {
         label: "Refund Processing",
 
         description:
-          "Stripe is processing the refund. This booking will remain under review until Stripe confirms the result.",
+          "Your refund is processing. This booking stays under review until the payment provider confirms it.",
 
         badgeClass:
           "border-line bg-canvas text-action dark:bg-subtle",
@@ -689,7 +689,7 @@ function getStatusDetails(statusValue, designerName) {
         label: "Refund Needs Attention",
 
         description:
-          "Stripe could not complete the refund. Open the booking to review what happened and the available next steps.",
+          "The payment provider could not complete the refund. Open the booking to review what happened and the available next steps.",
 
         badgeClass:
           "border-line bg-canvas text-action dark:bg-subtle",
@@ -882,7 +882,7 @@ function getNextAction(statusValue) {
       return {
         label: "Refund Processing",
 
-        detail: "Waiting for Stripe to confirm the refund.",
+        detail: "Waiting for refund confirmation.",
 
         icon: Loader2,
 
@@ -1145,6 +1145,7 @@ export default function CreatorBookings() {
 
           booking?.status,
 
+          booking?.payment_provider,
           booking?.stripe_refund_id,
 
           booking?.refund_status,
@@ -1557,7 +1558,12 @@ export default function CreatorBookings() {
                   statusDetails.description = "Payment secured. Choose a new time to send this request.";
                 }
 
-                const actionDetails = getNextAction(canResumePayment(booking) ? BOOKING_STATUS.AWAITING_PAYMENT : status);
+                const resumable = canResumePayment(booking);
+                const actionDetails = getNextAction(resumable ? BOOKING_STATUS.AWAITING_PAYMENT : status);
+                if (resumable && booking.payment_provider === "paypal") {
+                  actionDetails.label = "Continue PayPal checkout";
+                  actionDetails.detail = "Open this draft to confirm payment or switch to card.";
+                }
                 if (booking.needs_appointment && status === "funded") {
                   actionDetails.label = "Choose another time";
                   actionDetails.detail = "Open this booking to choose a time without paying again.";

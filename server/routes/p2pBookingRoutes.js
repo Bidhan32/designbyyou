@@ -113,6 +113,7 @@
 const express = require("express");
 
 const p2pController = require("../controllers/P2PBookingController");
+const paypalBookingController = require("../controllers/paypalBookingController");
 
 const {
   p2pBookingCreateLimiter,
@@ -313,6 +314,10 @@ router.get("/my-hours", ...designerAccess, p2pController.myHours);
 router.put("/my-hours", ...approvedDesignerAccess, p2pController.saveHours);
 router.get("/designers/:id/access", ...creatorAccess, p2pController.getDesignerAccess);
 router.get("/designers", ...creatorAccess, p2pController.getAvailableDesigners);
+router.get("/paypal/config", ...creatorAccess, paypalBookingController.config);
+router.post("/:id/paypal/prepare", ...newCreatorBookingAccess, p2pBookingCreateLimiter, paypalBookingController.prepare);
+router.post("/:id/paypal/capture", ...creatorAccess, p2pBookingCreateLimiter, paypalBookingController.capture);
+router.post("/:id/paypal/card", ...creatorAccess, p2pBookingCreateLimiter, paypalBookingController.card);
 router.get("/:id/payment", ...creatorAccess, p2pController.getBookingPayment);
 router.post("/:id/cancel-checkout", protect, p2pController.cancelCheckout);
 router.post("/:id/check-payment", ...creatorAccess, p2pController.checkPayment);
