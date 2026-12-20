@@ -49,7 +49,9 @@
 .rw-tabs { overflow-x:auto; gap:18px; border-bottom:1px solid var(--rule); scrollbar-width:thin; }
 .rw-tabs button { flex:none; padding:6px 0 10px; font-size:.85rem; border-bottom:2px solid transparent; }
 .rw-tabs button[aria-pressed=true] { border-color:var(--accent); color:var(--accent); font-weight:600; }
-.garment-rail { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; flex:1; align-content:start; min-height:160px; max-height:clamp(215px,31svh,420px); overflow-y:auto; padding:4px; scrollbar-width:thin; }
+.rw-wardrobe { display:contents; }
+.rw-rail-nav { display:none; }
+.garment-rail { display:flex; gap:10px; flex:1; max-height:clamp(215px,31svh,420px); overflow:auto; padding:4px; scrollbar-width:thin; }
 .garment-rail button,.rw-history button { position:relative; overflow:hidden; border:1px solid var(--rule); border-radius:12px; background:var(--floor); aspect-ratio:4/5; }
 .garment-rail img,.rw-history img { width:100%; height:100%; object-fit:contain; }
 .garment-rail button:hover { border-color:var(--accent); }
@@ -75,6 +77,38 @@
 .rw-designers :is(img,span) { display:grid; place-items:center; width:44px; height:44px; flex:none; border-radius:50%; object-fit:cover; background:var(--floor); }
 .rw-history { display:flex; overflow:auto; padding:5px; }
 .rw-history button { flex:0 0 160px; }
+@media (min-width:761px) {
+  .runway-layout { padding-inline:min(5%,74px); }
+  .rw-wardrobe { container-type:inline-size; display:block; min-width:0; }
+  .rw-wardrobe .garment-rail {
+    --cards:3;
+    gap:12px; padding:8px 4px 5px; max-height:none; align-items:flex-start;
+    overflow-x:auto; overflow-y:hidden; overscroll-behavior-x:contain;
+    scroll-snap-type:x mandatory; scroll-padding-inline:4px; scrollbar-width:none;
+  }
+  .rw-wardrobe .garment-rail::-webkit-scrollbar { display:none; }
+  .rw-wardrobe .garment-rail button {
+    flex:0 0 calc((100% + 12px) / var(--cards) - 12px);
+    min-width:0; padding:7px; scroll-snap-align:start;
+    background:linear-gradient(150deg,var(--panel),var(--floor));
+  }
+  .rw-wardrobe .garment-rail button img { display:block; }
+  .rw-wardrobe .garment-rail button[aria-pressed=true] { border-color:var(--accent); }
+  .rw-wardrobe .garment-rail button[aria-pressed=true] span { background:var(--accent); }
+  .rw-wardrobe .rw-empty { width:100%; }
+  .rw-rail-nav { display:flex; gap:14px; align-items:center; margin-top:6px; padding-inline:4px; }
+  .rw-rail-nav button { display:grid; place-items:center; width:40px; height:40px; border-radius:50%; border:1px solid var(--rule); }
+  .my-runway .rw-rail-nav button:enabled:hover { border-color:var(--accent); color:var(--accent); }
+  .rw-rail-nav small { font-variant-numeric:tabular-nums; }
+  .rw-rail-track { flex:1; border-radius:2px; height:3px; background:var(--rule); position:relative; }
+  .rw-rail-track i { position:absolute; height:100%; background:var(--accent); border-radius:inherit; }
+  @container (min-width: 512px) { .rw-wardrobe .garment-rail { --cards:4; } }
+  @media (prefers-reduced-motion:no-preference) {
+    .rw-wardrobe .garment-rail { scroll-behavior:smooth; }
+    .rw-rail-track i { transition:left .18s ease; }
+    .rw-wardrobe .garment-rail button:is(:hover,[aria-pressed=true]) img { transform:scale(1.035); }
+  }
+}
 @media (prefers-reduced-motion:no-preference) {
   .garment-rail img { transition:transform .25s; }
   .garment-rail button:hover img { transform:scale(1.05); }

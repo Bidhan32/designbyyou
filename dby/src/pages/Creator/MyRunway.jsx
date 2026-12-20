@@ -18,6 +18,7 @@ import PrivateImage from "./PrivateImage";
 import usePrivateImage from "./usePrivateImage";
 import "./MyRunway.css";
 import RunwayStage from "./RunwayStage";
+import WardrobeRail from "./WardrobeRail";
 
 const root = "/creators/runway";
 const featuredTools = [
@@ -411,7 +412,7 @@ export default function MyRunway() {
                 onClick={()=>{setFilter(name);selectLook(null);}}>{name}</button>)}
             </div>
             <ProjectFronts onSaved={()=>setFrontsChanged(true)}/>
-            <div className="garment-rail" aria-label="Garments" role="group">
+            <WardrobeRail filter={filter} selected={selected} count={ready ? groups[filter].length : 0}>
               {ready && groups[filter].length>1 && <span className="sr-only">Choose any garment to prepare a fitting</span>}
               {ready && groups[filter].map((look,i)=>{
                 const name=look.from_project ? look.title || "Design" : "Garment "+(i+1);
@@ -428,7 +429,7 @@ export default function MyRunway() {
                   <><Upload size={22}/>Upload a front view of a garment to get started.</>}
               </div>}
               {!ready && !photoLoadError && !rackLoadError && <p role="status">Loading wardrobe…</p>}
-            </div>
+            </WardrobeRail>
             <ImagePicker choose={file=>addGarments([file])} disabled={busy||!ready||uploadCount>=10}/>
             <div className="rw-line">
               <label className="rw-pill"><Upload size={15}/>Upload garments
