@@ -803,6 +803,13 @@ const ProfileSetting = () => {
         return;
       }
 
+      const publicName = cleanText(formData.full_name);
+      const nameChanged = publicName !== cleanText(user?.full_name);
+      if (nameChanged && (publicName.length < 2 || publicName.length > 120 || !/[\p{L}\p{N}]/u.test(publicName))) {
+        setError("Enter a public name with 2–120 characters including a letter or number.");
+        setSuccessMessage("");
+        return;
+      }
       const whatsappNumber = String(formData.whatsapp_number || "").trim();
 
       const whatsappEnabled = toBoolean(
@@ -845,6 +852,7 @@ const ProfileSetting = () => {
       setSuccessMessage("");
 
       const dataToSend = new FormData();
+      if (nameChanged) dataToSend.append("full_name", publicName);
 
       Object.entries(formData).forEach(([key, value]) => {
         /*
@@ -856,6 +864,7 @@ const ProfileSetting = () => {
          * endpoint.
          */
         if (
+          key === "full_name" ||
           key === "email" ||
           key === "whatsapp_number" ||
           key === "whatsapp_contact_enabled"
@@ -988,6 +997,7 @@ const ProfileSetting = () => {
       refreshAuthenticatedDesigner,
       selectedProfileImage,
       setUser,
+      user?.full_name,
       whatsappChanged,
     ],
   );
@@ -1520,8 +1530,8 @@ const ProfileSetting = () => {
 
                   <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2">
                     <div className="flex flex-col gap-2">
-                      <label className="text-[10px] font-bold uppercase tracking-normal text-muted">
-                        Full Name / Studio Name
+                      <label htmlFor="designer-public-name" className="text-[10px] font-bold uppercase tracking-normal text-muted">
+                        Public Name / Studio Name
                       </label>
 
                       <div className="relative">
@@ -1531,7 +1541,11 @@ const ProfileSetting = () => {
                         />
 
                         <input
+                          id="designer-public-name"
                           name="full_name"
+                          minLength={2}
+                          maxLength={120}
+                          aria-describedby="designer-name-hint"
                           type="text"
                           value={formData.full_name}
                           onChange={handleChange}
@@ -1539,6 +1553,9 @@ const ProfileSetting = () => {
                           required
                         />
                       </div>
+                      <p id="designer-name-hint" className="text-[11px] leading-5 text-muted">
+                        Creators see this name on your profile and bookings. Your identity review keeps your registration name.
+                      </p>
                     </div>
 
                     <div className="flex flex-col gap-2">

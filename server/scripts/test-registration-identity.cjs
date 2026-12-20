@@ -37,9 +37,9 @@ test('documents are validated, encrypted and authenticated', async () => {
 
 test('registration saves encrypted ID for creators and designers in the registration transaction', async () => {
   const image = await sharp({create:{width:2,height:2,channels:3,background:'#ffffff'}}).png().toBuffer();
-  for (const role of ['creator','designer']) {
+  for (const [role, migrated] of [['creator',true],['designer',true],['designer',false]]) {
     const calls = [], id = crypto.randomUUID();
-    const client = { async query(sql, values) { calls.push({sql,values}); if (sql.includes('INSERT INTO users')) return {rows:[{id, role}]}; return {rows:[]}; }, release() {} };
+    const client = { async query(sql, values) { calls.push({sql,values}); if (sql.includes('INSERT INTO users')) return {rows:[{id, role}]}; if (migrated && sql.includes("pg_attribute")) return {rows:[{}]}; return {rows:[]}; }, release() {} };
     const db = { async query() { return {rows:[]}; }, async connect() { return client; } };
     const loaded = isolatedServer({db, stripe:{}, overrides:{'utils/sendMail.js':async () => {}}});
     const response = res();
@@ -48,6 +48,8 @@ test('registration saves encrypted ID for creators and designers in the registra
     const saved = calls.find(c => c.sql.includes('INSERT INTO public.registration_identity_reviews'));
     assert.ok(saved); assert.deepEqual(identity.decrypt(saved.values[5]).bytes,image);
     assert.equal(Boolean(saved.values[6]),role === 'designer');
+    assert.equal(saved.values[7], migrated ? base.full_name : undefined);
+    assert.equal(saved.sql.includes("registration_name"),migrated);
     assert.ok(calls.some(c => c.sql === 'COMMIT'));
     assert.ok(calls.some(c => c.sql.includes(role === 'creator' ? 'INSERT INTO creator_profiles' : 'INSERT INTO designer_profiles')));
   }

@@ -1,4 +1,5 @@
 "use strict";
+const designerName = require("../services/designerName");
 
 /**
  * =========================================================
@@ -1068,6 +1069,14 @@ exports.updateProfile = async (req, res) => {
     }
 
     const userRole = normalizeRole(account.role);
+    if (userRole === "designer" && fullName.provided) {
+      const display = await designerName(body.full_name, client);
+      if (display.error) {
+        await client.query("ROLLBACK");
+        return sendError(res, display.status || 400, display.error);
+      }
+      fullName.value = display.name;
+    }
 
     /*=====================================================
     Resolve Effective WhatsApp State

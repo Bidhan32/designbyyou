@@ -46,9 +46,35 @@ async function fixture(role) {
     process.env.CREATOR_SUBSCRIPTION_BASIC_TEST_PRICE_ID = "price_basic_fixture";
     await isolated.pool.query("UPDATE users SET subscription_tier='monthly', subscription_status='active', stripe_subscription_price_id='price_basic_fixture', booking_reward_remainder=65000 WHERE id=$1",[creator.id]);
     const otherDesigner = await fixture("designer");
+    await isolated.pool.query(`INSERT INTO registration_identity_reviews
+      (user_id,registration_name,date_of_birth,city,country,phone,id_document,status)
+      VALUES($1,'Booking Test','1990-01-01','Test','Test','+9779812345678',$2,'verified')`,
+      [designer.id,Buffer.from("fixture")]);
+    async function saveProfile(fields,status) {
+      const form = new FormData();
+      for (const [key,value] of Object.entries(fields)) form.append(key,value);
+      const response = await fetch(origin + "/api/v1/designer/update-profile",{
+        method:"PATCH",headers:{Authorization:"Bearer "+designer.token},body:form,
+      });
+      const json = await response.json();
+      assert.equal(response.status,status,JSON.stringify(json));
+      return json.data;
+    }
+    const studio = "नयाँ Studio";
+    const renamed = await saveProfile({full_name:"  नयाँ   Studio  ",user_id:otherDesigner.id},200);
+    assert.equal(renamed.full_name,studio);
+    assert.equal(renamed.id,designer.id);
+    for (const full_name of ["   ","X","!!!","a".repeat(121)]) await saveProfile({full_name},400);
+    assert.equal((await saveProfile({bio:"New bio"},200)).full_name,studio);
+    assert.equal(expect(await api("/auth/me",designer.token),200).data.full_name,studio);
+    const review = await isolated.pool.query("SELECT registration_name,status FROM registration_identity_reviews WHERE user_id=$1",[designer.id]);
+    assert.deepEqual(review.rows[0],{registration_name:"Booking Test",status:"verified"});
     const unverified = await fixture("designer");
     await isolated.pool.query("UPDATE users SET is_email_verified = false WHERE id = $1", [unverified.id]);
     const directory = expect(await api("/p2p-bookings/designers", creator.token), 200);
+    assert.equal(directory.data.find(row=>row.id===designer.id).full_name,studio);
+    assert.equal(directory.data.find(row=>row.id===otherDesigner.id).full_name,"Booking Test");
+    console.log("PASS Designer public name persists after refresh and leaves identity review and other accounts unchanged");
     const expectedDesigners = [designer.id, otherDesigner.id].sort();
     assert.deepEqual(directory.data.map(row => row.id).sort(), expectedDesigners);
     const showcase = expect(await api("/creator-showcase/top-designers", creator.token), 200);

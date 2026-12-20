@@ -5,7 +5,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 
 exports.pending = async (_req, res) => {
   try {
-    const { rows } = await db.query(`SELECT u.id,u.full_name,u.email,u.role,r.date_of_birth::text AS date_of_birth,r.city,r.country,r.phone,r.created_at,
+    const name = await require("../services/registrationNameReady")(db)
+      ? "COALESCE(r.registration_name,u.full_name)" : "u.full_name";
+    const { rows } = await db.query(`SELECT u.id,${name} AS full_name,u.email,u.role,r.date_of_birth::text AS date_of_birth,r.city,r.country,r.phone,r.created_at,
       (r.certificate IS NOT NULL) AS has_certificate FROM registration_identity_reviews r JOIN users u ON u.id=r.user_id
       WHERE r.status='pending' ORDER BY r.created_at ASC LIMIT 200`);
     res.json({ data: rows });

@@ -2,6 +2,7 @@
 
 const crypto = require("crypto");
 const db = require("../config/db");
+const designerName = require("../services/designerName");
 
 /*=========================================================
 Configuration
@@ -2091,6 +2092,8 @@ exports.updateProfile = async (req, res) => {
 
   const { bio, portfolio_url, address_line, city, country } = req.body || {};
 
+  const display = await designerName(req.body?.full_name, db);
+  if (display.error) return sendError(res, display.status || 400, display.error);
   const rate = req.body?.starting_rate;
   if (rate != null && rate !== "" && (!/^\d+(\.\d{1,2})?$/.test(String(rate)) || Number(rate) < 200 || Number(rate) > 9999999999.99)) {
     return res.status(400).json({ message: "Enter a starting rate of at least $200." });
@@ -2114,32 +2117,14 @@ exports.updateProfile = async (req, res) => {
   try {
     await client.query("BEGIN");
 
-    if (newProfileImage) {
-      await client.query(
-        `
-            UPDATE users
-
-            SET
-              profile_image_url = $1,
-              updated_at = NOW()
-
-            WHERE id = $2
-          `,
-        [newProfileImage, userId],
-      );
-    } else {
-      await client.query(
-        `
-            UPDATE users
-
-            SET
-              updated_at = NOW()
-
-            WHERE id = $1
-          `,
-        [userId],
-      );
-    }
+    await client.query(
+      `UPDATE users
+       SET full_name = COALESCE($1, full_name),
+           profile_image_url = COALESCE($2, profile_image_url),
+           updated_at = NOW()
+       WHERE id = $3`,
+      [display.name, newProfileImage, userId],
+    );
 
     await client.query(
       `

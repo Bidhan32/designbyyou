@@ -1,4 +1,5 @@
 const db = require('../config/db');
+const designerName = require('../services/designerName');
 const Replicate = require('replicate');
 /**
  * 1. GET MY DESIGNER PROFILE
@@ -38,7 +39,9 @@ exports.getMyProfile = async (req, res) => {
  */
 exports.updateProfile = async (req, res) => {
     const designerId = req.user.id;
-    const { full_name, portfolio_url, bio, address_line, city, country } = req.body;
+    const { portfolio_url, bio, address_line, city, country } = req.body;
+    const { name: full_name, error, status } = await designerName(req.body.full_name, db);
+    if (error) return res.status(status || 400).json({ message: error });
     
     // Captures avatar uploads if passed through the Cloudinary middleware file stream
     // Adjusted to ensure fallback parameters do not erase existing data fields

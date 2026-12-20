@@ -334,9 +334,10 @@ exports.register = async (req, res) => {
     );
     const createdUser = newUser.rows[0];
     const userId = createdUser.id;
+    const saveName = await require("../services/registrationNameReady")(client);
     await client.query(`INSERT INTO public.registration_identity_reviews
-      (user_id, date_of_birth, city, country, phone, id_document, certificate)
-      VALUES ($1,$2,$3,$4,$5,$6,$7)`, [userId, body.date_of_birth, String(body.city).trim(), String(body.country).trim(), String(body.phone).trim(), encryptedId, encryptedCertificate]);
+      (user_id, date_of_birth, city, country, phone, id_document, certificate${saveName ? ", registration_name" : ""})
+      VALUES ($1,$2,$3,$4,$5,$6,$7${saveName ? ",$8" : ""})`, [userId, body.date_of_birth, String(body.city).trim(), String(body.country).trim(), String(body.phone).trim(), encryptedId, encryptedCertificate, ...(saveName ? [fullName] : [])]);
     if (role === "creator" && body.referral_code) {
       await require("../services/creatorReferrals").attachReferral(client, userId, body.referral_code);
     }
