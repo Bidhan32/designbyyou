@@ -2,6 +2,7 @@
 
 // Each factory pins its own PayPal origin. No request can supply an API host.
 const axios = require("axios");
+const { withPayPalToken } = require("./paypalAccessToken");
 
 
 function createPayPalSandbox(config) {
@@ -27,21 +28,19 @@ function createClient({ clientId, clientSecret, http = axios }, BASE, merchantId
   if (!clientId || !clientSecret) throw new Error("PayPal credentials are required.");
 
   async function request(method, path, body, requestId) {
-    const token = await http.post(`${BASE}/v1/oauth2/token`, "grant_type=client_credentials", {
+    const response = await withPayPalToken(http, BASE, clientId, clientSecret, () => http.post(`${BASE}/v1/oauth2/token`, "grant_type=client_credentials", {
       auth: { username: clientId, password: clientSecret },
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       timeout: 15000, maxRedirects: 0,
-    });
-    if (!token.data?.access_token) throw new Error("PayPal authentication failed.");
-    const response = await http({
+    }), token => http({
       method, url: `${BASE}${path}`, data: body, timeout: 15000, maxRedirects: 0,
       headers: {
-        Authorization: `Bearer ${token.data.access_token}`,
+        Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
         Prefer: "return=representation",
         ...(requestId ? { "PayPal-Request-Id": requestId } : {}),
       },
-    });
+    }));
     return response.data;
   }
 

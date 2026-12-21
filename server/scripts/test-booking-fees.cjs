@@ -69,7 +69,7 @@ test("checkout, escrow, designer views and settlement agree across a tier upgrad
     await fn({user:{id:designer,role:"designer"},params:{id},body:{reason:"Draft should be private"}},res);
     assert.ok([403,404,409].includes(res.code),res.body?.message);
   }
-  await call(controller.checkPayment,creator,{id});
+  await call(controller.checkPayment,creator,{id},{expected_total_cents:110000,checkout_version:checkout.payment.checkoutVersion});
   const paid=await controller.processEscrowLockInternal({...intent,status:"succeeded",amount_received:intent.amount},db);
   assert.equal(paid.success,true,paid.reason);
   const checkPrivate = row => {

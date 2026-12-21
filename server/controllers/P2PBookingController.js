@@ -601,23 +601,35 @@ function needsProjectFeeRefresh(booking,intent) {
 
 // Reprice only an unpaid Stripe draft, under the booking row lock. Keep the
 // original discount, unlock and earnings terms. Repeating the edit is safe.
-async function updateDraftPrice(row, slot) {
+async function updateDraftPrice(client, row, slot, deadline) {
   if (!row.membership_terms || !row.stripe_payment_intent_id || row.payment_provider === "paypal") return null;
   const stripe = getStripeClient().paymentIntents;
-  let intent = await stripe.retrieve(row.stripe_payment_intent_id);
+  const intent = await stripe.retrieve(row.stripe_payment_intent_id);
   const meta = intent.metadata || {};
-  if (!["requires_payment_method","requires_confirmation"].includes(intent.status) ||
+  if (intent.id !== row.stripe_payment_intent_id || intent.amount_received > 0 ||
+      !["requires_payment_method","requires_confirmation"].includes(intent.status) ||
       meta.booking_id !== row.id || meta.creator_id !== row.creator_id || meta.designer_id !== row.designer_id ||
       intent.currency !== "usd" || Number(meta.base_price_cents) !== moneyToCents(row.agreed_price) ||
       Number(meta.discount_cents ?? 0) !== (row.membership_terms.discount_cents ?? 0) ||
       Number(meta.access_cents ?? 0) !== (row.membership_terms.access_cents ?? 0)) return null;
   const amount = draftTotal(row, slot);
-  if (!matchesDraft(row, intent, slot)) {
-    intent = await stripe.update(intent.id, {
-      amount, metadata: {connection_fee_cents:String(appointmentFee(slot)), total_charge_cents:String(amount)},
-    });
-  }
-  return matchesDraft(row, intent, slot) ? intent : null;
+  const unchanged = sameDateValue(row.scheduled_at, slot) && sameDateValue(row.deadline, deadline);
+  if (unchanged && matchesDraft(row, intent, slot)) return intent;
+
+  // Revoke the old client secret even when the new appointment costs the same.
+  // Do not expose the replacement until cancellation and the DB commit succeed.
+  const replacement = await stripe.create({
+    amount, currency: "usd", automatic_payment_methods: { enabled: true },
+    description: "DesignByYou booking " + row.id,
+    metadata: { ...meta, connection_fee_cents: String(appointmentFee(slot)), total_charge_cents: String(amount) },
+  }, { idempotencyKey: `draft:${intent.id}:${amount}:${slot?.getTime() ?? "none"}:${deadline.getTime()}` });
+  if (!replacement.client_secret || replacement.id === intent.id || replacement.status !== "requires_payment_method" ||
+      !matchesDraft(row, replacement, slot)) return null;
+  const retired = await stripe.cancel(intent.id);
+  if (retired.id !== intent.id || retired.status !== "canceled" || retired.amount_received > 0) return null;
+  await client.query("UPDATE bookings SET stripe_payment_intent_id=$2, provider_payment_id=$2 WHERE id=$1",
+    [row.id, replacement.id]);
+  return replacement;
 }
 
 function buildPaymentSummary(booking, paymentIntent) {
@@ -639,6 +651,7 @@ function buildPaymentSummary(booking, paymentIntent) {
 
   return {
     currency: paymentIntent?.currency || "usd",
+    checkoutVersion: paymentIntent?.id || booking.provider_payment_id,
 
     baseAmount: centsToMoney(baseCents),
     discount: centsToMoney(booking.membership_terms?.discount_cents ?? 0),
@@ -2587,20 +2600,7 @@ exports.createP2PBooking = async (req, res) => {
 
           paymentIntentStatus: paymentIntent.status,
 
-          payment: {
-            currency: "usd",
-
-            baseAmount: price.amount,
-            discount: centsToMoney(terms.discount_cents),
-            accessFee: centsToMoney(terms.access_cents),
-            designerLevel: terms.designer_level,
-
-            connectionFee: centsToMoney(connectionFeeCents),
-
-            totalCharged: centsToMoney(totalChargeCents),
-
-            connectionFeeWaived: connectionFeeCents === 0,
-          },
+          payment: buildPaymentSummary(bookingResult.rows[0], paymentIntent),
         });
       }
     } catch (error) {
@@ -4527,11 +4527,20 @@ exports.checkPayment = async (req, res) => {
       !booking.stripe_payment_intent_id || booking.payment_provider === "paypal") {
     return sendError(res, 409, "Check the payment status in My Bookings before continuing.");
   }
+  const expected = req.body?.expected_total_cents;
+  if (!Number.isSafeInteger(expected) || expected <= 0) {
+    return sendError(res, 400, "A positive payment total in cents is required.");
+  }
+  if (req.body.checkout_version !== booking.stripe_payment_intent_id || booking.dispute_hold ||
+      (booking.payment_provider && booking.payment_provider !== "stripe")) {
+    return sendError(res, 409, "Checkout changed. Reopen it from My Bookings.", "QUOTE_CHANGED");
+  }
   const issue = await validateDraftPayment(db, booking);
   if (issue) return sendError(res, 409, issue.message, issue.code);
   const intent = await getStripeClient().paymentIntents.retrieve(booking.stripe_payment_intent_id);
   if (!matchesDraft(booking, intent, booking.scheduled_at) ||
-      (req.body?.expected_total_cents !== undefined && req.body.expected_total_cents !== intent.amount)) {
+      intent.id !== booking.stripe_payment_intent_id || expected !== intent.amount || intent.amount_received > 0 ||
+      !["requires_payment_method", "requires_confirmation", "requires_action"].includes(intent.status)) {
     return sendError(res,409,"The booking amount changed. Reopen checkout to review the total.","QUOTE_CHANGED");
   }
   return res.status(200).json({ status: "success" });
@@ -4551,6 +4560,12 @@ exports.chooseAppointment = async (req, res) => {
       await client.query("ROLLBACK");
       return sendError(res, 409, "This booking cannot be rescheduled.");
     }
+    if (!row.escrow_locked && (row.dispute_hold ||
+        (req.body.checkout_version !== undefined && req.body.checkout_version !== row.stripe_payment_intent_id) ||
+        (req.body.draft_only === true && !sameDateValue(row.scheduled_at, req.body.previous_slot)))) {
+      await client.query("ROLLBACK");
+      return sendError(res, 409, "This draft changed. Reopen checkout from My Bookings.", "QUOTE_CHANGED");
+    }
     const refresh = req.body.refresh_only === true;
     if (refresh && (row.escrow_locked || row.scheduled_at || slot)) {
       await client.query("ROLLBACK");
@@ -4569,17 +4584,19 @@ exports.chooseAppointment = async (req, res) => {
     }
     if (!row.escrow_locked && row.membership_terms) row.membership_terms.fee_cents = appointmentFee(slot);
     await client.query("UPDATE bookings SET scheduled_at=$1, deadline=$3, membership_terms=$4, stage_started_at=CASE WHEN needs_appointment THEN now() ELSE stage_started_at END, needs_appointment=false, updated_at=now() WHERE id=$2", [slot, id, deadline, row.membership_terms]);
-    let payment;
+    let payment, clientSecret;
     if (!row.escrow_locked) {
-      const intent = await updateDraftPrice(row,slot);
+      const intent = await updateDraftPrice(client, row, slot, deadline);
       if (!intent) {
         await client.query("ROLLBACK");
         return sendError(res,409,"Unable to update this payment. Check its status before continuing.");
       }
       payment = buildPaymentSummary(row,intent);
+      clientSecret = intent.client_secret;
     }
     await client.query("COMMIT");
-    return res.json({ status: "success", payment, deadline });
+    res.set("Cache-Control", "private, no-store");
+    return res.json({ status: "success", payment, deadline, clientSecret });
   } catch (error) {
     await rollbackQuietly(client);
     throw error;

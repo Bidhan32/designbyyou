@@ -144,7 +144,7 @@ async function fixture(role) {
     assert.equal(expect(await api(`/creators/editor-projects/${cloud.id}`, creator.token), 200).data.title, "Updated design");
     console.log("PASS Concurrent autosave creation, version-safe updates, private project listing and reopening");
     expect(await api("/p2p-bookings/verify-escrow", creator.token, { bookingId: booking.id }), 400);
-    expect(await api(`/p2p-bookings/${booking.id}/check-payment`, creator.token, {}), 200);
+    expect(await api(`/p2p-bookings/${booking.id}/check-payment`, creator.token, {expected_total_cents:10000,checkout_version:booking.stripe_payment_intent_id}), 200);
     const pi = intents.get(booking.stripe_payment_intent_id); pi.status = "succeeded"; pi.amount_received = pi.amount;
     assert.equal(result.payment.totalCharged, 100);
     assert.equal(pi.amount, 10000);
@@ -263,26 +263,40 @@ async function fixture(role) {
     const first=new Date(Date.UTC(nextMonth.getUTCFullYear(),nextMonth.getUTCMonth(),-1)).toISOString().slice(0,10);
     const calendar=expect(await api("/p2p-bookings/designers/"+otherDesigner.id+"/appointments?first="+first,creator.token),200);
     assert.ok(calendar.slots.some(s=>s.start===nextMonth.toISOString()&&s.available));
-    const edit=async data=>expect(await api(changePath,creator.token,{draft_only:true,...data}),200);
+    let previous_slot=null, checkout_version=oldIntent.id;
+    const edit=async data=>{
+      const result=expect(await api(changePath,creator.token,{draft_only:true,previous_slot,checkout_version,...data}),200);
+      previous_slot=data.scheduled_at;
+      checkout_version=result.payment.checkoutVersion;
+      return result;
+    };
     const change={scheduled_at:nextMonth, ...(+deadline > +new Date(booked.deadline) ? {extend_deadline:deadline} : {})};
     const appointment=await edit(change);
     assert.equal(appointment.payment.totalCharged,103);
-    assert.equal(oldIntent.amount,10300);
-    assert.equal(oldIntent.metadata.connection_fee_cents,"500");
+    assert.equal(oldIntent.status,"canceled");
+    const current=intents.get(checkout_version);
+    assert.equal(current.amount,10300);
+    assert.equal(current.metadata.connection_fee_cents,"500");
+    assert.equal(appointment.clientSecret,current.client_secret);
+    await edit({scheduled_at:new Date(+nextMonth+1800000)});
+    assert.equal(current.status,"canceled");
+    expect(await api(changePath,creator.token,{scheduled_at:null,draft_only:true,checkout_version:current.id,previous_slot:nextMonth}),409);
+    expect(await api("/p2p-bookings/"+booked.id+"/check-payment",creator.token,{expected_total_cents:10300,checkout_version:current.id}),409);
     assert.equal(expect(await api(resumePath,creator.token),200).payment.connectionFee,5);
-    expect(await api("/p2p-bookings/"+booked.id+"/check-payment",creator.token,{expected_total_cents:9800}),409);
-    expect(await api("/p2p-bookings/"+booked.id+"/check-payment",creator.token,{expected_total_cents:10300}),200);
+    expect(await api("/p2p-bookings/"+booked.id+"/check-payment",creator.token,{expected_total_cents:9800,checkout_version}),409);
+    expect(await api("/p2p-bookings/"+booked.id+"/check-payment",creator.token,{expected_total_cents:10300,checkout_version}),200);
     const projectQuote=await edit({scheduled_at:null});
     assert.equal(projectQuote.payment.totalCharged,98);
-    assert.equal(oldIntent.amount,9800);
-    assert.equal(oldIntent.metadata.connection_fee_cents,"0");
-    assert.equal(oldIntent.metadata.total_charge_cents,"9800");
+    const projectIntent=intents.get(checkout_version);
+    assert.equal(projectIntent.amount,9800);
+    assert.equal(projectIntent.metadata.connection_fee_cents,"0");
+    assert.equal(projectIntent.metadata.total_charge_cents,"9800");
     assert.equal(expect(await api(resumePath,creator.token),200).payment.totalCharged,98);
     await isolated.pool.query("UPDATE bookings SET membership_terms=jsonb_set(membership_terms,'{fee_cents}','500') WHERE id=$1",[booked.id]);
-    await stripe.paymentIntents.update(oldIntent.id,{amount:10300,metadata:{connection_fee_cents:"500",total_charge_cents:"10300"}});
+    await stripe.paymentIntents.update(projectIntent.id,{amount:10300,metadata:{connection_fee_cents:"500",total_charge_cents:"10300"}});
     assert.equal(expect(await api(resumePath,creator.token),200).refreshProjectFee,true);
     assert.equal((await edit({scheduled_at:null,refresh_only:true})).payment.totalCharged,98);
-    assert.equal(oldIntent.amount,9800);
+    assert.equal(intents.get(checkout_version).amount,9800);
     console.log("PASS next-month availability, schedule switching, stale checkout and legacy Project Only repricing");
     const players = [await fixture("creator"), await fixture("creator")];
     const drafts = [];
@@ -291,7 +305,7 @@ async function fixture(role) {
         ...designBooking, client_request_id: crypto.randomUUID(), receiver_id:otherDesigner.id, scheduled_at:start,
       }),201).booking;
       drafts.push(draft);
-      expect(await api(`/p2p-bookings/${draft.id}/check-payment`,player.token,{}),200);
+      expect(await api(`/p2p-bookings/${draft.id}/check-payment`,player.token,{checkout_version:draft.stripe_payment_intent_id,expected_total_cents:intents.get(draft.stripe_payment_intent_id).amount}),200);
       const intent = intents.get(draft.stripe_payment_intent_id);
       Object.assign(intent,{status:"succeeded",amount_received:intent.amount});
     }
@@ -314,8 +328,19 @@ async function fixture(role) {
     assert.equal(await mailCount(),4);
     expect(await api(updateSlot,owner.token,{scheduled_at:null}),409);
     await isolated.pool.query("UPDATE bookings SET created_at=now()-interval '25 hours' WHERE id=$1",[booked.id]);
-    expect(await api(`/p2p-bookings/${booked.id}/check-payment`,creator.token,{}),409);
+    expect(await api(`/p2p-bookings/${booked.id}/check-payment`,creator.token,{checkout_version,expected_total_cents:9800}),409);
     console.log("PASS Private drafts, concurrent slot assignment, recovery without repaying and expired checkout");
+    // A busy configuration endpoint must not consume another user's quota
+    // or prevent the same user from verifying a completed payment.
+    for (let i=0; i<20; i++) expect(await api("/p2p-bookings/paypal/config",outsider.token),200);
+    expect(await api("/p2p-bookings/paypal/config",outsider.token),429);
+    expect(await api("/p2p-bookings/paypal/config",creator.token),200);
+    const checkPath = "/p2p-bookings/"+booked.id+"/check-payment";
+    for (let i=0; i<15; i++) expect(await api(checkPath,outsider.token,{}),404);
+    expect(await api(checkPath,outsider.token,{}),429);
+    expect(await api(checkPath,creator.token,{expected_total_cents:9800,checkout_version}),409);
+    expect(await api("/p2p-bookings/verify-escrow",outsider.token,{}),400);
+    console.log("PASS payment rate limits isolate users and verification routes");
     console.log("Editor booking sandbox: PASSED (real HTTP and disposable PostgreSQL; Stripe mocked, no charges).");
   } finally {
     if (server) await new Promise(resolve => server.close(resolve));

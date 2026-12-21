@@ -28,7 +28,7 @@ exports.prepare = async (req, res) => {
   if (!validId(req.params.id)) return res.status(400).json({ message: "Invalid booking." });
   try {
     const result = await preparePayPalOrder({ db, stripe: new Stripe(process.env.STRIPE_SECRET_KEY),
-      validateDraft: validateDraftPayment, expectedTotal: req.body?.expected_total_cents,
+      validateDraft: validateDraftPayment, checkoutVersion: req.body?.checkout_version, expectedTotal: req.body?.expected_total_cents,
       paypal: paymentClient(config), bookingId: req.params.id, creatorId: req.user.id });
     res.set("Cache-Control", "no-store");
     return res.json(result);

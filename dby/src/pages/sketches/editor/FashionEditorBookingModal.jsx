@@ -1,5 +1,5 @@
 import BookingPayPal from "../../../components/BookingPayPal";
-import BookingPriceLines from "../../../components/BookingPriceLines";
+import { CheckoutSummary } from "../../../components/BookingPriceLines";
 import useDraftAppointment, { refreshProjectFee } from "../../../components/useDraftAppointment";
 import AppointmentPicker from "../../../components/AppointmentPicker";
 /*
@@ -87,10 +87,14 @@ export default function FashionEditorBookingModal({
   const cancelling = useRef(false);
   const [booking, setBooking] = useState(null);
   const [paymentSummary, setPaymentSummary] = useState(null);
-  const appointment = useDraftAppointment(booking, setBooking, setPaymentSummary);
   const [paypalOrder, setPaypalOrder] = useState("");
+  const [paypalSelected, selectPaypal] = useState(false);
   const [paypalPrepared, setPaypalPrepared] = useState(false);
   const [clientSecret, setClientSecret] = useState("");
+  const appointment = useDraftAppointment(booking, setBooking, setPaymentSummary, setClientSecret, paymentSummary?.checkoutVersion);
+  useEffect(() => {
+    if (!open || paypalPrepared) selectPaypal(false);
+  }, [open, paypalPrepared]);
   const [stripeReady, setStripeReady] = useState(false);
   const [paymentReady, setPaymentReady] = useState(false);
   const [verifiedPayment, setVerifiedPayment] = useState(false);
@@ -312,7 +316,7 @@ export default function FashionEditorBookingModal({
     try {
       if (!stripePaymentSucceeded) {
         await API.post(`${BASE}/${encodeURIComponent(booking.id)}/check-payment`, {
-          expected_total_cents:Math.round(paymentSummary.totalCharged*100),
+          checkout_version:paymentSummary.checkoutVersion, expected_total_cents:Math.round(paymentSummary.totalCharged*100),
         });
         const returnUrl = new URL(window.location.href);
         returnUrl.searchParams.set("editor_booking_id", booking.id);
@@ -431,21 +435,10 @@ export default function FashionEditorBookingModal({
           )}
           {phase === "payment" && (
             <div className="space-y-4">
-              <div className={card}>
-                <p className="text-xs font-semibold text-action">Private booking draft saved</p>
-                <p className="mt-1 break-all font-mono text-xs text-muted">Booking #{booking?.id}</p>
-                {paymentSummary && <BookingPriceLines payment={paymentSummary} format={formatDollars} />}
-                <p className="mt-2 text-sm text-muted">{bookingRewardEstimate(paymentSummary?.baseAmount)}</p>
-                <div className="mt-2 flex justify-between border-t border-line pt-2 text-base font-bold"><span>Total charge</span><span>{formatDollars(paymentSummary?.totalCharged)}</span></div>
-              </div>
-              {!paypalPrepared && <div className={card}>
-                <p className="mb-3 text-sm font-semibold">Secure Stripe payment</p>
-                <div ref={paymentHostRef} aria-label="Stripe payment details" />
-                {!stripeReady && <p className="mt-2 text-xs text-muted">Loading secure payment options…</p>}
-              </div>}
               {!stripePaymentSucceeded && !cancelUnconfirmed && <>
                 <AppointmentPicker {...appointment.picker} disabled={busy || paypalPrepared} />
-                <BookingPayPal bookingId={booking.id} total={paymentSummary.totalCharged}
+                {paymentSummary && <CheckoutSummary payment={paymentSummary} bookingId={booking.id} saving={appointment.saving} format={formatDollars} />}
+                <BookingPayPal checkoutVersion={paymentSummary.checkoutVersion} selected={paypalSelected} onSelect={selectPaypal} bookingId={booking.id} total={paymentSummary.totalCharged}
                   order={paypalOrder} prepared={paypalPrepared} blocked={appointment.blocked}
                   busy={busy || appointment.saving} onBusy={setBusy} reload={reloadCheckout}
                   onPrepared={id => {
@@ -457,6 +450,13 @@ export default function FashionEditorBookingModal({
                   }}
                   onPaid={finishPayment} />
               </>}
+              {!paypalPrepared && <div hidden={paypalSelected} className={card}>
+                <p className="mb-3 text-sm font-semibold">Secure Stripe payment</p>
+                <div ref={paymentHostRef} aria-label="Stripe payment details" />
+                {!stripeReady && <p className="mt-2 text-xs text-muted">Loading secure payment options…</p>}
+              </div>}
+              {(stripePaymentSucceeded || cancelUnconfirmed) && paymentSummary && <CheckoutSummary payment={paymentSummary} bookingId={booking.id} format={formatDollars} />}
+              <p className="text-xs text-muted">{bookingRewardEstimate(paymentSummary?.baseAmount)}</p>
               <p className="text-xs text-action">Your draft stays private until payment. Pay Later saves it in My Bookings without reserving an appointment.</p>
             </div>
           )}
@@ -470,12 +470,12 @@ export default function FashionEditorBookingModal({
             </div>
           )}
         </div>
-        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-line p-2 sm:p-4 max-h-[40dvh] overflow-y-auto">
+        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-line p-2 pb-[max(.75rem,env(safe-area-inset-bottom))] sm:p-4 max-h-[40dvh] overflow-y-auto">
           <button type="button" onClick={phase === "payment" ? onClose : requestClose} disabled={busy || appointment.saving || (phase === "payment" && !stripePaymentSucceeded && !cancelUnconfirmed && appointment.blocked)} className={`${BUTTON} border border-line bg-surface text-muted hover:bg-subtle`}>{phase === "details" ? "Cancel" : phase === "payment" && !stripePaymentSucceeded && !cancelUnconfirmed ? "Pay Later" : "Close"}</button>
           {phase === "payment" && !stripePaymentSucceeded && <button type="button" onClick={cancelCheckout} disabled={busy || appointment.saving} className={`${BUTTON} text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950`}>{cancelUnconfirmed ? "Retry cancellation" : "Cancel Booking"}</button>}
           {(phase === "cancelled" || (cancelUnconfirmed && !busy)) && <Link to="/creator/bookings" className={`${BUTTON} text-action`}>My Bookings</Link>}
           {phase === "details" && <button type="submit" form="editor-booking-form" disabled={busy || loadingDesigners || !designers.length} className={`${BUTTON} bg-action text-on-action hover:bg-action hover:text-on-action`}>{busy ? "Saving and creating…" : "Save design & continue to payment"}</button>}
-          {phase === "payment" && !cancelUnconfirmed && !paypalPrepared && <button type="button" onClick={confirmPayment} disabled={busy || !paymentReady || (!stripePaymentSucceeded && appointment.blocked)} className={`${BUTTON} bg-action text-on-action hover:bg-action hover:text-on-action`}>{busy ? "Please wait…" : stripePaymentSucceeded ? "Retry payment verification" : `Pay ${formatDollars(paymentSummary?.totalCharged)}`}</button>}
+          {phase === "payment" && !cancelUnconfirmed && !paypalPrepared && !paypalSelected && <button type="button" onClick={confirmPayment} disabled={busy || !paymentReady || (!stripePaymentSucceeded && appointment.blocked)} className={`${BUTTON} bg-action text-on-action hover:bg-action hover:text-on-action`}>{busy ? "Please wait…" : stripePaymentSucceeded ? "Retry payment verification" : `Pay ${formatDollars(paymentSummary?.totalCharged)}`}</button>}
           {phase === "success" && <Link to={`/creator/bookings/${booking.id}`} className={`${BUTTON} bg-action text-on-action hover:bg-action hover:text-on-action`}>View booking</Link>}
         </footer>
       </section>

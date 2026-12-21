@@ -1,4 +1,4 @@
-import BookingPriceLines from "../../components/BookingPriceLines";
+import BookingPriceLines, { CheckoutSummary } from "../../components/BookingPriceLines";
 import useDraftAppointment, { refreshProjectFee } from "../../components/useDraftAppointment";
 import AppointmentPicker from "../../components/AppointmentPicker";
 "use strict";
@@ -480,7 +480,7 @@ function CheckoutForm({
         return;
       }
       await API.post(`/p2p-bookings/${encodeURIComponent(bookingId)}/check-payment`, {
-        expected_total_cents: Math.round(payment.totalCharged * 100),
+        checkout_version: payment.checkoutVersion, expected_total_cents: Math.round(payment.totalCharged * 100),
       });
       const result = await stripe.confirmCardPayment(clientSecret, {
         payment_method: {
@@ -527,7 +527,7 @@ function CheckoutForm({
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-5">
+    <form onSubmit={handleSubmit} className="space-y-3">
       {/* Card */}
 
       <div>
@@ -559,49 +559,6 @@ function CheckoutForm({
         </div>
       )}
 
-      {/* Authoritative Payment */}
-
-      <div
-        className="overflow-hidden rounded-md border border-line bg-canvas dark:bg-subtle"
-      >
-        <div
-          className="flex items-center justify-between gap-4 border-b border-line px-5 py-4"
-        >
-          <div>
-            <p
-              className="text-xs font-semibold tracking-normal text-muted"
-            >
-              Booking Reference
-            </p>
-
-            <p
-              className="mt-1 font-mono text-xs text-ink dark:text-muted"
-            >
-              #
-              {String(bookingId || "")
-                .slice(0, 8)
-                .toUpperCase()}
-            </p>
-          </div>
-
-          <ShieldCheck size={21} className="text-action" />
-        </div>
-
-        <div className="px-5 py-5 text-sm">
-          <BookingPriceLines payment={payment} format={amount => formatMoney(amount, paymentCurrency)} />
-          <div className="flex items-end justify-between gap-4">
-            <div>
-              <p className="text-xs font-bold tracking-normal text-muted">
-                Total to pay
-              </p>
-            </div>
-            <strong className="shrink-0 font-mono text-2xl text-action">
-              {formatMoney(payment?.totalCharged, paymentCurrency)}
-            </strong>
-          </div>
-        </div>
-      </div>
-
       {/* Payment Button */}
 
       <button
@@ -625,8 +582,7 @@ function CheckoutForm({
       <p
         className="text-center text-xs leading-5 text-muted"
       >
-        Stripe processes the card payment. Designer payment remains governed by
-        the booking workflow and final approval.
+        Card payments are processed securely by Stripe.
       </p>
     </form>
   );
@@ -764,6 +720,10 @@ export default function CreatorCreateBooking() {
   const [payment, setPayment] = useState(null);
 
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [paypalSelected, selectPaypal] = useState(false);
+  useEffect(() => {
+    if (!checkoutOpen || paypalPrepared) selectPaypal(false);
+  }, [checkoutOpen, paypalPrepared]);
 
   const [verifying, setVerifying] = useState(false);
   const [paymentProcessing, setPaymentProcessing] = useState(false);
@@ -775,7 +735,7 @@ export default function CreatorCreateBooking() {
   const [cancelError, setCancelError] = useState("");
   const cancelLock = useRef(false);
   const cancelTrigger = useRef(null);
-  const appointment = useDraftAppointment(createdBooking, setCreatedBooking, setPayment);
+  const appointment = useDraftAppointment(createdBooking, setCreatedBooking, setPayment, setClientSecret, payment?.checkoutVersion);
   const checkoutBusy = appointment.saving || verifying || paymentProcessing || cancelling || paypalBusy;
   const canCancelCheckout = !paymentNeedsVerification &&
     !createdBooking?.escrow_locked && ["pending", "awaiting_payment"].includes(createdBooking?.status);
@@ -1207,6 +1167,7 @@ export default function CreatorCreateBooking() {
       setPaypalOrder(checkout.paypalOrderId || "");
 
       setPayment({
+        checkoutVersion: authoritativePayment.checkoutVersion,
         currency: authoritativePayment?.currency || "usd",
 
         accessFee: authoritativePayment.accessFee,
@@ -2194,7 +2155,7 @@ export default function CreatorCreateBooking() {
                     <p
                       className="text-xs leading-5 text-muted"
                     >
-                      Next, review your total and enter your card details. You will only be charged when you confirm payment.
+                      Next, review your total and choose a payment method. You will only be charged when you confirm payment.
                     </p>
                   </div>
 
@@ -2234,7 +2195,7 @@ export default function CreatorCreateBooking() {
           onMouseDown={dismissCheckout}
         >
           <div
-            className="flex min-h-full items-center justify-center sm:py-8"
+            className="flex min-h-full items-center justify-center"
           >
             <section
               ref={checkoutRef}
@@ -2243,7 +2204,7 @@ export default function CreatorCreateBooking() {
               aria-modal="true"
               aria-label={confirmCancel ? "Cancel booking" : "Secure booking payment"}
               onMouseDown={(event) => event.stopPropagation()}
-              className="relative w-full max-w-lg border border-line bg-surface p-2 pb-[max(.75rem,env(safe-area-inset-bottom))] sm:rounded-md sm:p-4 overflow-clip"
+              className="relative min-w-0 w-full max-w-xl border border-line bg-surface p-3 pb-[max(.75rem,env(safe-area-inset-bottom))] sm:rounded-2xl sm:p-5 overflow-clip"
             >
               <div
                 className="pointer-events-none absolute -right-20 -top-20 h-56 w-56 rounded-full bg-subtle blur-[70px]"
@@ -2270,29 +2231,12 @@ export default function CreatorCreateBooking() {
               )}
               <div hidden={confirmCancel} className="relative z-10">
                 <div
-                  className="flex items-start justify-between gap-5 border-b border-line pb-5"
+                  className="flex items-start justify-between gap-3 border-b border-line pb-3"
                 >
-                  <div>
-                    <p
-                      className="text-xs font-semibold tracking-normal text-action"
-                    >
-                      Secure Checkout
-                    </p>
-
-                    <h2
-                      className="mt-2 font-sans text-3xl"
-                    >
-                      Secure Payment
-                    </h2>
-
-                    <p
-                      className="mt-2 text-xs leading-5 text-muted"
-                    >
-                      {designIdFromUrl && selectedDesigner ? designLabel + " · " + designerName(selectedDesigner) : "Check your total before confirming payment."}
-                    </p>
-                    {baseAmount > 0 && <p className="mt-2 text-xs text-muted">{rewardEstimate}</p>}
+                  <div className="min-w-0 self-center">
+                    <h2 className="flex items-center gap-2 text-xl font-semibold"><ShieldCheck size={20} className="text-action" /> Secure checkout</h2>
+                    {selectedDesigner && <p className="mt-1 truncate text-xs text-muted">{designIdFromUrl && designLabel ? designLabel + " · " : ""}{designerName(selectedDesigner)}</p>}
                   </div>
-
                   <button
                     type="button"
                     disabled={checkoutBusy}
@@ -2304,12 +2248,28 @@ export default function CreatorCreateBooking() {
                   </button>
                 </div>
 
-                <div className="mt-3 sm:mt-6">
-                  {!paymentNeedsVerification && <div className="mb-5">
+                <div className="mt-3">
+                  {!paymentNeedsVerification && <div className="mb-3">
                     <AppointmentPicker {...appointment.picker} disabled={checkoutBusy || paypalPrepared} />
-                    <p className="mt-2 text-xs text-muted">Your preference saves to this draft. Payment reserves the time.</p>
+                    {appointment.picker.value !== "none" && <p className="mt-2 text-xs text-muted">Payment reserves your selected time.</p>}
                   </div>}
-                  {!paypalPrepared && stripePromise ? (
+                  <div className="mb-4">
+                    <CheckoutSummary payment={payment} bookingId={createdBooking.id} saving={appointment.saving}
+                      format={amount => formatMoney(amount, payment.currency)} />
+                  </div>
+                  {!paymentNeedsVerification && !confirmCancel && (
+                    <BookingPayPal checkoutVersion={payment.checkoutVersion} selected={paypalSelected} onSelect={selectPaypal} bookingId={createdBooking.id} total={payment.totalCharged}
+                      prepared={paypalPrepared} order={paypalOrder} blocked={appointment.blocked}
+                      busy={checkoutBusy} onBusy={setPaypalBusy} reload={reloadCheckout}
+                      onPrepared={id => { setPaypalPrepared(true); setPaypalOrder(id); }}
+                      onPaid={data => {
+                        setCheckoutOpen(false);
+                        clientRequestIdRef.current = createClientRequestId();
+                        if (data.needsAppointment) navigate("/creator/bookings/" + createdBooking.id, { replace: true });
+                        else setSuccess(true);
+                      }} />
+                  )}
+                  {!paypalPrepared && !paypalSelected && stripePromise ? (
                     <Elements key={clientSecret} stripe={stripePromise}>
                       <CheckoutForm
                         clientSecret={clientSecret}
@@ -2328,16 +2288,20 @@ export default function CreatorCreateBooking() {
                         onPaymentAccepted={() => setPaymentNeedsVerification(true)}
                       />
                     </Elements>
-                  ) : !paypalPrepared ? (
+                  ) : !paypalPrepared && !paypalSelected ? (
                     <div
                       className="rounded-md border border-line bg-canvas p-4 text-sm leading-6 text-action dark:bg-subtle"
                     >
                       Card payments are temporarily unavailable. Please try again later.
                     </div>
-                  ) : <p className="mb-4 text-sm text-muted">Total to pay: ${Number(payment.totalCharged).toFixed(2)} USD</p>}
+                  ) : null}
+                  {baseAmount > 0 && <details className="mt-2 text-xs text-muted">
+                    <summary className="cursor-pointer py-2">Booking rewards</summary>
+                    {rewardEstimate}
+                  </details>}
                   {canCancelCheckout && (
-                    <div className="mt-3 grid grid-cols-2 gap-2 rounded-md border-t border-line bg-surface py-2 [@media(max-width:639px)_and_(min-height:512px)]:sticky max-sm:bottom-0 max-sm:z-10 max-sm:pb-[max(.5rem,env(safe-area-inset-bottom))]">
-                      <p className="col-span-2 text-center text-xs leading-5 text-muted">Pay Later saves a private draft in My Bookings. It does not reserve an appointment.</p>
+                    <div className="mt-3 grid grid-cols-2 gap-2 rounded-md border-t border-line bg-surface py-2 max-sm:pb-[max(.5rem,env(safe-area-inset-bottom))]">
+                      <p className="col-span-2 text-center text-xs leading-5 text-muted">Pay Later saves a private draft without reserving a time.</p>
                       <button type="button" disabled={checkoutBusy || appointment.blocked} onClick={dismissCheckout}
                         className="rounded-md border border-line py-3 text-sm font-semibold text-ink hover:bg-subtle disabled:opacity-50">
                         Pay Later
@@ -2347,18 +2311,6 @@ export default function CreatorCreateBooking() {
                         Cancel Booking
                       </button>
                     </div>
-                  )}
-                  {!paymentNeedsVerification && !confirmCancel && (
-                    <BookingPayPal bookingId={createdBooking.id} total={payment.totalCharged}
-                      prepared={paypalPrepared} order={paypalOrder} blocked={appointment.blocked}
-                      busy={checkoutBusy} onBusy={setPaypalBusy} reload={reloadCheckout}
-                      onPrepared={id => { setPaypalPrepared(true); setPaypalOrder(id); }}
-                      onPaid={data => {
-                        setCheckoutOpen(false);
-                        clientRequestIdRef.current = createClientRequestId();
-                        if (data.needsAppointment) navigate("/creator/bookings/" + createdBooking.id, { replace: true });
-                        else setSuccess(true);
-                      }} />
                   )}
                 </div>
 

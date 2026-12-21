@@ -23,7 +23,7 @@ globalThis.__booking = { API: {
     if (url.endsWith("/check-payment") || url.endsWith("/cancel-checkout")) return { data: { status: "success" } };
     if (url.endsWith("/create")) {
       if (posts.filter(p => p.url.endsWith("/create")).length === 1) throw new Error("Temporary network failure");
-      return { data: { booking: { id: "booking-1" }, clientSecret: "test_secret", payment: { baseAmount: 100, connectionFee: 0, totalCharged: 100 } } };
+      return { data: { booking: { id: "booking-1" }, clientSecret: "test_secret", payment: { checkoutVersion:"pi_test", baseAmount: 100, connectionFee: 0, totalCharged: 100 } } };
     }
     if (++verificationAttempts === 1) throw new Error("Temporary verification failure");
     return { data: { status: "success" } };
@@ -113,7 +113,7 @@ async function click(text) { const node = [...host.querySelectorAll("button")].f
     if (url.endsWith("/paypal/config")) return { data: { enabled: true, clientId: "fixture" } };
     if (url.endsWith("/payment")) return { data: {
       booking: { id: "booking-1", escrow_locked: captured },
-      payment: { baseAmount: 100, connectionFee: 0, totalCharged: 100 },
+      payment: { checkoutVersion:"pi_test", baseAmount: 100, connectionFee: 0, totalCharged: 100 },
       clientSecret: activeOrder ? null : "new_secret",
       paymentProvider: activeOrder ? "paypal" : "stripe", paypalOrderId: activeOrder,
     } };
@@ -121,7 +121,7 @@ async function click(text) { const node = [...host.querySelectorAll("button")].f
   };
   api.post = async (url, body) => {
     if (url.endsWith("/paypal/prepare")) {
-      assert.deepEqual(body, { expected_total_cents: 10000 });
+      assert.deepEqual(body, { expected_total_cents: 10000, checkout_version: "pi_test" });
       activeOrder = "EDITOR-ORDER";
       return { data: { orderId: activeOrder } };
     }
@@ -147,12 +147,16 @@ async function click(text) { const node = [...host.querySelectorAll("button")].f
   await input("booking-deadline", new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10));
   await act(async () => host.querySelector("fieldset input[aria-label='Project Only']").click());
   await submit();
+  await click("PayPal");
+  assert.ok(host.querySelector('[aria-label="Stripe payment details"]').closest('[hidden]'));
+  assert.doesNotMatch(host.textContent, /Pay \$100/);
   await act(async () => { await sdk.createOrder(); sdk.onCancel(); });
   assert.match(host.textContent, /Pay Later/);
   assert.doesNotMatch(host.textContent, /Pay \$100/);
   assert.equal(captureAttempts, 0);
   await click("Switch to card or change appointment");
   assert.match(host.textContent, /Pay \$100/);
+  await click("PayPal");
   await act(async () => { await sdk.createOrder(); });
   await act(async () => { await Promise.all([1, 2].map(() => sdk.onApprove({ orderID: activeOrder }))); });
   assert.equal(captureAttempts, 1);

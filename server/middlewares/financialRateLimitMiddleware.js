@@ -395,6 +395,11 @@ Exports
 =========================================================*/
 
 module.exports = {
+  checkoutConfigLimiter: createFinancialLimiter({ windowMs: 60000, limit: 20 }),
+  checkoutReadLimiter: createFinancialLimiter({ windowMs: 60000, limit: 30 }),
+  checkoutCheckLimiter: createFinancialLimiter({ windowMs: 60000, limit: 15 }),
+  checkoutVerifyLimiter: createFinancialLimiter({ windowMs: 60000, limit: 20 }),
+  checkoutEditLimiter: createFinancialLimiter({ windowMs: 60000, limit: 20 }),
   bookingReferenceLimiter: createFinancialLimiter({ windowMs: 15 * 60 * 1000, limit: 20 }),
   creatorWalletDepositLimiter,
 

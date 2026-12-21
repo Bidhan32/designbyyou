@@ -4,15 +4,15 @@ import API from "../api/axios";
 export async function refreshProjectFee(data, signal) {
   if (!data?.refreshProjectFee) return data;
   const response = await API.post("/p2p-bookings/"+encodeURIComponent(data.booking.id)+"/appointment",
-    {scheduled_at:null,draft_only:true,refresh_only:true},{signal});
+    {scheduled_at:null,draft_only:true,refresh_only:true,previous_slot:null,checkout_version:data.payment?.checkoutVersion},{signal});
   if (!response.data.payment) throw new Error("Missing payment summary");
-  return {...data, payment:response.data.payment, booking:{...data.booking,
+  return {...data, clientSecret:response.data.clientSecret, payment:response.data.payment, booking:{...data.booking,
     membership_terms:{...data.booking.membership_terms,fee_cents:0}}};
 }
 
 // An empty selection is an incomplete local edit. Only a time or Project Only
 // may replace the saved preference on the existing private draft.
-export default function useDraftAppointment(booking, setBooking, setPayment) {
+export default function useDraftAppointment(booking, setBooking, setPayment, setClientSecret, checkoutVersion) {
   const [edit, setEdit] = useState(null);
   const lock = useRef(false);
   const id = booking?.id;
@@ -32,9 +32,10 @@ export default function useDraftAppointment(booking, setBooking, setPayment) {
     setEdit({ id, value: next, saving: true });
     try {
       const {data} = await API.post("/p2p-bookings/" + encodeURIComponent(id) + "/appointment", {
-        scheduled_at, draft_only: true, ...(extension ? {extend_deadline:extension} : {}),
+        scheduled_at, draft_only: true, previous_slot:booking.scheduled_at || null, checkout_version:checkoutVersion, ...(extension ? {extend_deadline:extension} : {}),
       });
-      if (setPayment && !data.payment) throw new Error("Missing payment summary");
+      if (setPayment && (!data.payment?.checkoutVersion || !data.clientSecret)) throw new Error("Missing payment summary");
+      setClientSecret?.(data.clientSecret);
       setPayment?.(data.payment);
       setBooking(previous => previous?.id === id ? { ...previous, scheduled_at,
         deadline:data.deadline || previous.deadline,

@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import API from "../api/axios";
 
-export default function PayPalSandboxButton({ bookingId, clientId, expectedTotal, onPrepared, onApprove, onBusy, onFailure }) {
+export default function PayPalSandboxButton({ checkoutVersion, bookingId, clientId, expectedTotal, onPrepared, onApprove, onBusy, onFailure }) {
   const container = useRef(null);
   const callbacks = useRef(null);
   useLayoutEffect(() => {
-    callbacks.current = { onPrepared, onApprove, onBusy, onFailure };
+    callbacks.current = { checkoutVersion, onPrepared, onApprove, onBusy, onFailure };
   });
   const [error, setError] = useState("");
 
@@ -33,7 +33,7 @@ export default function PayPalSandboxButton({ bookingId, clientId, expectedTotal
           callbacks.current.onBusy(true);
           try {
             const response = await API.post(`/p2p-bookings/${encodeURIComponent(bookingId)}/paypal/prepare`,
-              {expected_total_cents:expectedTotal});
+              {expected_total_cents:expectedTotal, checkout_version:callbacks.current.checkoutVersion});
             if (disposed || !response.data?.orderId) throw new Error("PayPal order unavailable.");
             callbacks.current.onPrepared(response.data.orderId);
             return response.data.orderId;

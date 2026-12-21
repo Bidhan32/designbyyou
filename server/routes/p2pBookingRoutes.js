@@ -117,6 +117,7 @@ const paypalBookingController = require("../controllers/paypalBookingController"
 
 const {
   p2pBookingCreateLimiter,
+  checkoutConfigLimiter, checkoutReadLimiter, checkoutCheckLimiter, checkoutVerifyLimiter, checkoutEditLimiter,
   bookingReferenceLimiter,
 } = require("../middlewares/financialRateLimitMiddleware");
 
@@ -314,14 +315,14 @@ router.get("/my-hours", ...designerAccess, p2pController.myHours);
 router.put("/my-hours", ...approvedDesignerAccess, p2pController.saveHours);
 router.get("/designers/:id/access", ...creatorAccess, p2pController.getDesignerAccess);
 router.get("/designers", ...creatorAccess, p2pController.getAvailableDesigners);
-router.get("/paypal/config", ...creatorAccess, paypalBookingController.config);
+router.get("/paypal/config", ...creatorAccess, checkoutConfigLimiter, paypalBookingController.config);
 router.post("/:id/paypal/prepare", ...newCreatorBookingAccess, p2pBookingCreateLimiter, paypalBookingController.prepare);
 router.post("/:id/paypal/capture", ...creatorAccess, p2pBookingCreateLimiter, paypalBookingController.capture);
 router.post("/:id/paypal/card", ...creatorAccess, p2pBookingCreateLimiter, paypalBookingController.card);
-router.get("/:id/payment", ...creatorAccess, p2pController.getBookingPayment);
+router.get("/:id/payment", ...creatorAccess, checkoutReadLimiter, p2pController.getBookingPayment);
 router.post("/:id/cancel-checkout", protect, p2pController.cancelCheckout);
-router.post("/:id/check-payment", ...creatorAccess, p2pController.checkPayment);
-router.post("/:id/appointment", ...creatorAccess, p2pController.chooseAppointment);
+router.post("/:id/check-payment", ...creatorAccess, checkoutCheckLimiter, p2pController.checkPayment);
+router.post("/:id/appointment", ...creatorAccess, checkoutEditLimiter, p2pController.chooseAppointment);
 
 /* =========================================================
    Create New P2P Booking
@@ -465,7 +466,7 @@ router.post(
    Controller authorization remains authoritative.
    ========================================================= */
 
-router.post("/verify-escrow", protect, p2pController.verifyEscrowPayment);
+router.post("/verify-escrow", protect, checkoutVerifyLimiter, p2pController.verifyEscrowPayment);
 
 /* =========================================================
    2. Private Booking Contact

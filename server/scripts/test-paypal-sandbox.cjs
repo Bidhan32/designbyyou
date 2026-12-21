@@ -177,13 +177,13 @@ test("switching to PayPal prepares an unpaid order before cancelling Stripe and 
     async cancel() { actions.push("stripe cancelled"); return { id:"pi_1", status: "canceled" }; },
   } };
   const paypal = { async createOrder(args) { actions.push({ create: args }); return { id: "ORDER1" }; } };
-  assert.equal((await preparePayPalOrder({ validateDraft:async()=>null, expectedTotal:1200, db, stripe, paypal, bookingId: "booking-1", creatorId: "creator" })).orderId, "ORDER1");
+  assert.equal((await preparePayPalOrder({ checkoutVersion:"pi_1", validateDraft:async()=>null, expectedTotal:1200, db, stripe, paypal, bookingId: "booking-1", creatorId: "creator" })).orderId, "ORDER1");
   assert.ok(actions.indexOf("stripe cancelled") > actions.findIndex(a => a.create));
   assert.equal(actions.find(a => a.create).create.amountCents, 1200);
   assert.ok(actions.some(a => a.sql?.includes("stripe_payment_intent_id = NULL")));
   actions.length = 0;
   stripe.paymentIntents.retrieve = async () => ({ id: "pi_1", status: "succeeded", metadata: { booking_id: "booking-1", creator_id: "creator" } });
-  await assert.rejects(preparePayPalOrder({ validateDraft:async()=>null, expectedTotal:1200, db, stripe, paypal, bookingId: "booking-1", creatorId: "creator" }));
+  await assert.rejects(preparePayPalOrder({ checkoutVersion:"pi_1", validateDraft:async()=>null, expectedTotal:1200, db, stripe, paypal, bookingId: "booking-1", creatorId: "creator" }));
   assert.ok(!actions.some(a => a.create));
 });
 
@@ -233,4 +233,42 @@ test("cancellation does not cancel an in-flight PayPal capture", async () => {
   payment.status = "created";
   assert.equal((await cancelPayPalBooking({ client, booking, paypal, reason: "cancel", userId: "creator" })).status, "cancelled");
   assert.equal(writes.length, 2);
+});
+
+test("OAuth refreshes are shared, scoped to credentials and origin, and never replay a rejected capture", async () => {
+  const { createMerchantClient } = require("../services/paypalSandbox");
+  let issued = 0, captures = 0;
+  const http = async ({method, headers}) => {
+    if (method === "post") {
+      captures++;
+      throw Object.assign(new Error("revoked"), {response:{status:401}});
+    }
+    return {data:{authorization:headers.Authorization, purchase_units:[{payee:{merchant_id:"ABCDEFGHJKLMN"}}]}};
+  };
+  http.post = async () => ({data:{access_token:"token"+(++issued),expires_in:3600}});
+  const options = {http,clientId:"id",clientSecret:"one"};
+  const sandbox = createPayPalSandbox(options);
+  await Promise.all([sandbox.getOrder("one"),createPayPalSandbox(options).getOrder("two")]);
+  await sandbox.getOrder("three");
+  assert.equal(issued,1);
+  await createPayPalSandbox({...options, clientSecret:"two"}).getOrder("one");
+  await createMerchantClient({...options,mode:"live",merchantId:"ABCDEFGHJKLMN"}).getOrder("one");
+  assert.equal(issued,3);
+  await assert.rejects(sandbox.captureOrder("one","request"),/revoked/);
+  assert.equal(captures,1);
+  assert.equal((await sandbox.getOrder("one")).authorization,"Bearer token4");
+});
+
+test("failed and nearly expired PayPal tokens are not reused", async () => {
+  let issued = 0;
+  const http = async () => ({data:{}});
+  http.post = async () => {
+    if (++issued === 1) throw new Error("unavailable");
+    return {data:{access_token:"short",expires_in:30}};
+  };
+  const client = createPayPalSandbox({http,clientId:"id",clientSecret:"test"});
+  await assert.rejects(client.getOrder("one"),/unavailable/);
+  await client.getOrder("one");
+  await client.getOrder("one");
+  assert.equal(issued,3);
 });

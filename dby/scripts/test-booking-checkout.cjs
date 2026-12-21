@@ -18,7 +18,7 @@ const slot = new Date(now.getFullYear(),now.getMonth()+1,12,10,0);
 let deadline = new Date(+slot + 30*60000).toISOString();
 const later = new Date(now.getFullYear(),now.getMonth()+1,13,10,0);
 let scheduled = null;
-const quote=()=>({baseAmount:100,connectionFee:scheduled?5:0,totalCharged:scheduled?105:100,currency:"usd"});
+const quote=()=>({checkoutVersion:paypalOrderId || "pi_test",baseAmount:100,connectionFee:scheduled?5:0,totalCharged:scheduled?105:100,currency:"usd"});
 let rejectSlot = false;
 let paypalEnabled=false, paypalOrderId, sdk, paypalCaptures=0;
 let cancellations = 0, finishCancel;
@@ -40,6 +40,7 @@ globalThis.__checkout = {
     post: async (url, body) => {
       if (url.endsWith('/paypal/prepare')) {
         assert.equal(body.expected_total_cents,10000);
+        assert.equal(body.checkout_version,"pi_test");
         paypalOrderId="ORDER1";
         return {data:{orderId:paypalOrderId}};
       }
@@ -58,13 +59,17 @@ globalThis.__checkout = {
         if (rejectSlot) throw {response:{data:{message:'Slot just taken'}}};
         scheduled = body.scheduled_at;
         if(body.extend_deadline) deadline=body.extend_deadline;
-        return {data:{status:'success',payment:quote(),deadline}};
+        return {data:{status:'success',payment:quote(),clientSecret:'pi_test_secret',deadline}};
       }
       if (url === `/p2p-bookings/${id}/cancel-checkout`) {
         cancellations++;
         return new Promise(resolve => { finishCancel = resolve; });
       }
-      if (url === `/p2p-bookings/${id}/check-payment`) return { data: { status: "success" } };
+      if (url === `/p2p-bookings/${id}/check-payment`) {
+        assert.equal(body.checkout_version,"pi_test");
+        assert.equal(body.expected_total_cents,Math.round(quote().totalCharged*100));
+        return { data: { status: "success" } };
+      }
       assert.equal(url, '/p2p-bookings/verify-escrow');
       verifies++;
       if (failVerify) throw new Error('Confirmation temporarily unavailable');
@@ -136,6 +141,10 @@ globalThis.__checkout = {
   await act(async()=>times()[0].click());
   assert.equal(scheduled,slot.toISOString());
   assert.ok(button('Pay $105.00'));
+  assert.ok(times()[0].closest('[hidden]'));
+  await click('Change time');
+  assert.equal(times()[0].closest('[hidden]'),null);
+  await click('Done');
   await click('Pay Later');
   assert.ok(choice('Designer Appointment').checked);
   assert.equal(times()[0].getAttribute('aria-pressed'),'true');
@@ -206,6 +215,14 @@ globalThis.__checkout = {
   paypalEnabled=true;
   window.paypal={Buttons(options){sdk=options;return {render:async()=>{},close(){}};}};
   await mount();
+  assert.equal(sdk, undefined);
+  await click("PayPal");
+  assert.equal(button("Pay $100.00"),undefined);
+  assert.match(document.querySelector('[aria-label="Payment summary"]').textContent,/100.00/);
+  assert.ok(!paypalOrderId);
+  await click("Credit / debit card");
+  assert.ok(button("Pay $100.00"));
+  await click("PayPal");
   await act(async()=>{assert.equal(await sdk.createOrder(),"ORDER1");sdk.onCancel();});
   assert.ok(button("Cancel Booking"));
   await click("Pay Later");
@@ -214,6 +231,7 @@ globalThis.__checkout = {
   assert.ok(button("Retry PayPal payment confirmation"));
   await click("Switch to card or change appointment");
   assert.ok(button("Pay $100.00"));
+  await click("PayPal");
   await act(async()=>{await sdk.createOrder();});
   await act(async()=>{await sdk.onApprove({orderID:"ORDER1"});});
   assert.equal(paypalCaptures,1);

@@ -21,13 +21,15 @@ function paymentClient(config) {
 }
 
 // The row lock serializes switching, expiry, cancellation and settlement.
-async function preparePayPalOrder({ db, stripe, bookingId, creatorId, paypal, validateDraft, expectedTotal }) {
+async function preparePayPalOrder({ db, stripe, bookingId, creatorId, paypal, validateDraft, expectedTotal, checkoutVersion }) {
   const client = await db.connect();
   try {
     await client.query("BEGIN");
     const { rows: [booking] } = await client.query("SELECT * FROM bookings WHERE id = $1 FOR UPDATE", [bookingId]);
     if (!booking || booking.creator_id !== creatorId) throw new Error("Booking not found.");
     if (booking.dispute_hold || booking.escrow_locked || !["pending", "awaiting_payment"].includes(booking.status)) throw new Error("This booking cannot accept another payment.");
+    const version = booking.payment_provider === "paypal" ? booking.provider_payment_id : booking.stripe_payment_intent_id;
+    if (!version || checkoutVersion !== version) throw conflict("Checkout changed. Reopen it from My Bookings.");
     const terms = booking.membership_terms;
     const base = Math.round(Number(booking.agreed_price) * 100);
     const values = [base, terms?.discount_cents, terms?.fee_cents, terms?.access_cents ?? 0];

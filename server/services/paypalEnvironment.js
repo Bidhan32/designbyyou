@@ -1,4 +1,5 @@
 "use strict";
+const { withPayPalToken } = require("./paypalAccessToken");
 
 // Checkout requires an explicit production opt-in. Webhooks and refunds stay available during a pause.
 const productionWebhook = "https://api.dby.studio/api/v1/webhooks/paypal";
@@ -70,14 +71,13 @@ async function checkRegistration(env, http = require("axios")) {
   const report = readiness(env);
   if (report.issues.length) throw new Error("Resolve environment checks first.");
   const api = http.create({baseURL:"https://api-m.paypal.com",timeout:15000,maxRedirects:0});
-  const token = await api.post("/v1/oauth2/token", "grant_type=client_credentials", {
+  const {data} = await withPayPalToken(http, "https://api-m.paypal.com",
+    env.PAYPAL_LIVE_CLIENT_ID, env.PAYPAL_LIVE_CLIENT_SECRET, () => api.post("/v1/oauth2/token", "grant_type=client_credentials", {
     auth:{username:env.PAYPAL_LIVE_CLIENT_ID,password:env.PAYPAL_LIVE_CLIENT_SECRET},
     headers:{"Content-Type":"application/x-www-form-urlencoded"},
-  });
-  if (!token.data?.access_token) throw new Error("Authentication failed.");
-  const {data} = await api.get("/v1/notifications/webhooks/" + env.PAYPAL_LIVE_WEBHOOK_ID, {
-    headers:{Authorization:"Bearer " + token.data.access_token},
-  });
+  }), token => api.get("/v1/notifications/webhooks/" + env.PAYPAL_LIVE_WEBHOOK_ID, {
+    headers:{Authorization:"Bearer " + token},
+  }));
   return data?.id === env.PAYPAL_LIVE_WEBHOOK_ID && data.url === productionWebhook &&
     Array.isArray(data.event_types) && webhookEvents.every(name=>data.event_types.some(t=>t.name === name || t.name === "*"));
 }

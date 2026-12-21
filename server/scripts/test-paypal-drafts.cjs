@@ -67,18 +67,28 @@ test("PayPal drafts share checkout terms, stay private and recover after switchi
     brief_text:"A custom garment with fitted sleeves.",deadline:new Date(Date.now()+7*86400000).toISOString(),scheduled_at,
   },201)).booking.id;
   const project=await create(null);
-  const quote={expected_total_cents:10000};
-  await call(pp.prepare,project,{expected_total_cents:10500},409);
+  const version = async id => (await call(booking.getBookingPayment,id)).payment.checkoutVersion;
+  const quote={expected_total_cents:10000,checkout_version:await version(project)};
+  for (const total of [undefined,null,0,-1,1.5,"10000",Number.MAX_SAFE_INTEGER+1]) {
+    await call(booking.checkPayment,project,{...quote,expected_total_cents:total},400);
+  }
+  await call(booking.checkPayment,project,{expected_total_cents:10000},409);
+  await call(booking.checkPayment,project,{...quote,expected_total_cents:9999},409);
+  await call(booking.checkPayment,project,quote);
+  await call(pp.prepare,project,{...quote,expected_total_cents:10500},409);
   await call(pp.prepare,project,quote,409,designer);
   assert.equal(orders.size,0);
   const first=await call(pp.prepare,project,quote);
   assert.equal((await call(booking.getBookingPayment,project)).paypalOrderId,first.orderId);
-  assert.equal((await call(pp.prepare,project,quote)).orderId,first.orderId);
+  assert.equal((await call(pp.prepare,project,{...quote,checkout_version:first.orderId})).orderId,first.orderId);
   await call(pp.card,project,first);
   const restored=await call(booking.getBookingPayment,project);
   assert.ok(restored.clientSecret);
-  await call(booking.checkPayment,project,quote);
-  const second=await call(pp.prepare,project,quote);
+  await call(booking.checkPayment,project,quote,409);
+  await call(pp.prepare,project,quote,409);
+  const fresh={...quote,checkout_version:restored.payment.checkoutVersion};
+  await call(booking.checkPayment,project,fresh);
+  const second=await call(pp.prepare,project,fresh);
   assert.notEqual(second.orderId,first.orderId);
   await call(pp.capture,project,{...quote,...first},409);
   await call(booking.cancelCheckout,project);
@@ -87,13 +97,13 @@ test("PayPal drafts share checkout terms, stay private and recover after switchi
   assert.equal(captures,0);
   const expired=await create(null);
   await db.query("UPDATE bookings SET created_at=now()-interval '30 days' WHERE id=$1",[expired]);
-  await call(pp.prepare,expired,quote,409);
+  await call(pp.prepare,expired,{...quote,checkout_version:await version(expired)},409);
   await call(booking.cancelCheckout,expired);
 
   await db.query("UPDATE users SET subscription_tier='monthly',subscription_status='active',stripe_subscription_price_id='price_pro_fixture' WHERE id=$1",[creator]);
   await db.query("INSERT INTO bookings(creator_id,designer_id,brief_text,agreed_price,deadline,status) VALUES($1,$2,'Earlier completed commission',200,now(),'completed')",[creator,designer]);
   const id=await create(slot.toISOString());
-  const discounted={expected_total_cents:10300};
+  const discounted={expected_total_cents:10300,checkout_version:await version(id)};
   const approval=await call(pp.prepare,id,discounted);
   const order=orders.get(approval.orderId);
   assert.equal(order.purchase_units[0].amount.value,"103.00");
@@ -126,7 +136,7 @@ test("PayPal drafts share checkout terms, stay private and recover after switchi
   await call(booking.chooseAppointment,id,{scheduled_at:null});
   assert.ok((await db.query("SELECT * FROM booking_emails")).rowCount>0);
   const card=await create(null);
-  const switchOrder=await call(pp.prepare,card,{expected_total_cents:9800});
+  const switchOrder=await call(pp.prepare,card,{expected_total_cents:9800,checkout_version:await version(card)});
   await call(pp.card,card,switchOrder);
   const {booking:cardDraft}=await call(booking.getBookingPayment,card);
   const intent=intents.get(cardDraft.stripe_payment_intent_id);
