@@ -48,6 +48,7 @@ export function nextStep(booking, role) {
   if (status === "refund_failed") return "Contact support with this booking ID. Do not make another payment.";
   if (status === "refund_pending") return "Wait for refund confirmation. No further design work is needed.";
   if (status === "cancellation_pending") return "Wait for cancellation and payment checks to finish.";
+  if (booking.tracking_stage==="manufactured") return "Manufacturing is complete. Any handover arrangements are handled directly.";
   if (activeManufacturing(booking)) return manufacturingAction(booking,role);
   if (completed.has(status)) return designer ? "This booking is complete. Review the earnings in your wallet." : "This booking is complete. You can access the delivered files below.";
   if (closed.has(status)) return "No further work is required. Check the cancellation and payment details below.";
@@ -72,6 +73,8 @@ export const trackingLabels={
   completed:"Project completed", cancelled:"Booking cancelled", refunded:"Booking refunded",
   designing:"Design in progress",prototype_work:"Preparing prototype",making:"Production in progress",
   quality_check:"Quality check", note:"Progress update", final_design:"Preparing final design",
+  reply:"Creator response",delay:"Delay reported",admin_note:"Support follow-up",resolved:"Issue resolved",
+  manufactured:"Manufacturing complete",
   manufacturing_requested:"Manufacturing requested", manufacturing_accepted:"Manufacturing accepted",
   withdrawn:"Manufacturing request withdrawn", declined:"Manufacturing declined", packing:"Packing", shipped:"Shipped",
   shipment_update:"Shipment details updated",received:"Creator confirmed receipt",
@@ -79,20 +82,19 @@ export const trackingLabels={
 
 export const manufacturingSteps = [
   ["manufacturing_requested","Requested"],["manufacturing_accepted","Accepted"],
-  ["making","Production"],["quality_check","Quality check"],["packing","Packing"],
-  ["shipped","Shipped"],["received","Received"],
+  ["making","Production"],["quality_check","Quality check"],["manufactured","Complete"],
 ];
 
 export function activeManufacturing(booking) {
   return completed.has(normalize(booking.status)) && !booking.scheduled_at &&
-    manufacturingSteps.some(([kind])=>kind!=="received" && kind===booking.tracking_stage);
+    manufacturingSteps.some(([kind])=>kind!=="manufactured" && kind===booking.tracking_stage);
 }
 
 export function manufacturingAction(booking,role) {
   const designer=role==="designer";
   switch(booking.tracking_stage) {
     case "manufacturing_requested": return designer ? "Review the manufacturing request." : "Waiting for the designer to respond.";
-    case "shipped": return designer ? "Waiting for the creator to confirm receipt." : "Track your package and confirm when it arrives.";
+
     default: return designer ? "Update the creator on manufacturing progress." : "Follow the designer’s production updates.";
   }
 }

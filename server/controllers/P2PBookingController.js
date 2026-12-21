@@ -3166,7 +3166,7 @@ exports.getUnifiedPeerPipeline = async (req, res) => {
       try {
         const events = await db.query(`SELECT DISTINCT ON (booking_id) booking_id,kind
           FROM booking_tracking_events WHERE booking_id=ANY($1::uuid[])
-          AND kind NOT IN ('note','shipment_update') ORDER BY booking_id,id DESC`,[ids]);
+          AND kind NOT IN ('note','shipment_update','reply','delay','admin_note','resolved') ORDER BY booking_id,id DESC`,[ids]);
         for (const event of events.rows) stages.set(event.booking_id,event.kind);
       } catch(error) {
         if (error.code!=="42P01") throw error;

@@ -305,15 +305,15 @@ test("large fabric repeats store once and restore in every layer even with reord
   assert.deepEqual(useFashionEditorStore.getState().objects.item.metadata,metadata);
 });
 
-test("manufacturing stays active until delivery or request closure",async()=>{
+test("manufacturing stays active until manufacturing completion or request closure",async()=>{
   const {activeManufacturing,nextStep}=await import("../src/components/bookingProgress.js");
-  for (const stage of ["manufacturing_requested","manufacturing_accepted","making","quality_check","packing","shipped"]) {
+  for (const stage of ["manufacturing_requested","manufacturing_accepted","making","quality_check"]) {
     const booking={status:"completed",tracking_stage:stage};
     assert.ok(activeManufacturing(booking));
     assert.ok(!nextStep(booking,"creator").includes("booking is complete"));
     assert.equal(activeManufacturing({...booking,scheduled_at:"2027-01-01"}),false);
   }
-  for (const stage of ["received","declined","withdrawn","completed"]) {
+  for (const stage of ["manufactured","received","declined","withdrawn","completed"]) {
     assert.equal(activeManufacturing({status:"completed",tracking_stage:stage}),false);
   }
 });

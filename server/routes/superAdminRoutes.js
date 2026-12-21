@@ -92,6 +92,11 @@ router.get("/finance/bank-accounts/:bankAccountId", adminMfa.requireFresh, super
 // All administrative writes and individual bank-detail reads need recent proof.
 router.use((req, res, next) => ["GET", "HEAD"].includes(req.method) ? next() : adminMfa.requireFresh(req,res,next));
 router.use("/finance/manual-payouts/:payoutId", adminMfa.requireFresh);
+const projects=require("../controllers/projectTracking");
+router.get("/projects",adminMfa.requireFresh,projects.list);
+router.get("/projects/:id",adminMfa.requireFresh,projects.detail);
+router.get("/projects/:id/photos/:event",adminMfa.requireFresh,projects.adminPhoto);
+router.post("/projects/:id/follow-up",projects.intervene);
 router.get("/finance/disputes", adminMfa.requireFresh, superCtrl.listBookingDisputes);
 router.get("/finance/follow-ups", adminMfa.requireFresh, superCtrl.listBookingFollowUps);
 router.post("/finance/disputes/:id/reconcile", superCtrl.reconcileBookingDispute);

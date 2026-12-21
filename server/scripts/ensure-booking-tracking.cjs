@@ -6,12 +6,13 @@ const {loadMigrations,migrationStatus,applyMigrations}=require("../database/migr
 async function ensureTracking(client) {
   const migrations=loadMigrations(path.join(__dirname,"../database/migrations"));
   const {pending}=await migrationStatus(client,migrations);
-  const allowed=["0061_booking_tracking.sql","0062_tracking_notifications.sql"];
+  const allowed=["0061_booking_tracking.sql","0062_tracking_notifications.sql","0063_project_updates.sql"];
   if (pending.some(name=>allowed.includes(name))) {
     if (pending.some(name=>!allowed.includes(name))) throw new Error("Unrelated migrations pending. Review db:status before deploying.");
     await applyMigrations(client,migrations);
   }
-  const {rows:[state]}=await client.query(`SELECT to_regclass('public.booking_tracking_events') IS NOT NULL AND
+  const {rows:[state]}=await client.query(`SELECT to_regclass('public.project_tracking_summary') IS NOT NULL AND
+    to_regclass('public.booking_tracking_events') IS NOT NULL AND
     (SELECT count(*) FROM pg_trigger WHERE tgenabled IN ('O','A') AND
       ((tgrelid='public.bookings'::regclass AND tgname='booking_tracking_milestone') OR
        (tgrelid=to_regclass('public.booking_tracking_events') AND tgname='booking_tracking_mail'))) = 2 AS ready`);

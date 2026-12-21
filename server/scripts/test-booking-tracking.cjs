@@ -10,7 +10,7 @@ test("paused and unpaid bookings block updates",()=>{
   assert.deepEqual(actionsFor({status:"completed",dispute_hold:true},[{kind:"shipped"}],"creator"),[]);
 });
 
-test("private tracking, revisions, digital delivery, shipping and receipt in an isolated database",async t=>{
+test("private tracking, revisions, private photos, delay resolution and included manufacturing in an isolated database",async t=>{
   require("dotenv").config({quiet:true});
   const sandbox=await require("./support/sandbox-database.cjs").sandboxDatabase();
   t.after(()=>sandbox.dispose());
@@ -39,7 +39,7 @@ test("private tracking, revisions, digital delivery, shipping and receipt in an 
   for(const status of ["review_prototype","progress","review_prototype","final_production","review_final","final_production","review_final"])await change(status);
   history=await read();
   assert.deepEqual(history.events.slice(2).map(e=>e.kind),["prototype_submitted","prototype_revision","prototype_submitted","prototype_approved","files_submitted","final_revision","files_submitted"]);
-  assert.deepEqual(history.actions,[]);
+  assert.deepEqual(history.actions,["reply","delay"]);
   const creatorUpdate=(version,kind)=>tracking(db,id,creator,"creator",{version,kind});
   await assert.rejects(creatorUpdate(history.version,"manufacturing_requested"),{trackingStatus:409});
   assert.deepEqual(actionsFor({status:"completed",scheduled_at:new Date()},[],"creator"),[]);
@@ -53,26 +53,57 @@ test("private tracking, revisions, digital delivery, shipping and receipt in an 
   history=await creatorUpdate(history.version,"manufacturing_requested");
   await assert.rejects(post(history.version,"shipped"),{trackingStatus:409});
   history=await post(history.version,"manufacturing_accepted");
-  for(const step of ["making","quality_check","packing"])history=await post(history.version,step);
-  await assert.rejects(post(history.version,"shipped"),{trackingStatus:400});
-  history=await post(history.version,"shipped",{carrier:"Example",tracking_number:"001"});
-  await assert.rejects(tracking(db,id,designer,"creator",{version:history.version}),{trackingStatus:403});
-  history=await creatorUpdate(history.version,"received");
-  assert.equal(history.events.at(-1).kind,"received");
+  const dbPath=require.resolve("../config/db");
+  require.cache[dbPath]={exports:db};
+  const admin=require("../controllers/projectTracking");
+  const adminId=randomUUID();
+  function endpoint(fn,user,body={},event,query={}) {
+    const res={set(){return this},type(){return this},send(data){return data},json(data){return data},
+      status(status){this.code=status;return this},sendStatus(code){return code}};
+    return fn({user:{id:user,fullName:"Test"},params:{id,event},query,body},res);
+  }
+  await assert.rejects(post(history.version,"making",{estimated_completion:"2020-02-31"}),{trackingStatus:400});
+  await assert.rejects(post(history.version,"making",{photo:"data:image/jpeg;base64,AAA"}),{trackingStatus:400});
+  const jpeg=await require("sharp")({create:{width:24,height:24,channels:3,background:"red"}}).jpeg().toBuffer();
+  history=await post(history.version,"making",{photo:"data:image/jpeg;base64,"+jpeg.toString("base64"),estimated_completion:"2038-05-05"});
+  assert.equal(history.dates.completion,"2038-05-05");
+  assert.ok(history.events.at(-1).has_photo);
+  assert.equal(history.events.at(-1).progress_photo,undefined);
+  assert.equal(await endpoint(admin.photo,randomUUID(),{},history.version),404);
+  assert.ok(Buffer.isBuffer(await endpoint(admin.photo,creator,{},history.version)));
+  history=await tracking(db,id,creator,"creator",{version:history.version,kind:"reply",note:"Looks good"});
+  history=await tracking(db,id,creator,"creator",{version:history.version,kind:"delay",note:"Please check progress"});
+  const delayed=await endpoint(admin.list,adminId,{},null,{filter:"delayed"});
+  assert.equal(delayed.data[0].stage,"making");
+  assert.equal(delayed.data[0].reported,true);
+  assert.equal(delayed.data[0].agreed_price,undefined);
+  const resolution={version:history.version,kind:"resolved",note:"Revised plan confirmed"};
+  assert.equal((await endpoint(admin.intervene,adminId,resolution)).status,"success");
+  assert.equal((await endpoint(admin.detail,adminId)).data.project.reported,false);
+  assert.equal((await db.query("SELECT * FROM admin_activity WHERE target_id=$1 AND actor_id=$2",[id,adminId])).rowCount,1);
+  history=await read();
+  await assert.rejects(post(history.version,"manufactured"),{trackingStatus:409});
+  history=await post(history.version,"quality_check");
+  for(const kind of ["packing","shipped","shipment_update"])await assert.rejects(post(history.version,kind),{trackingStatus:409});
+  history=await post(history.version,"manufactured");
+  assert.equal(history.events.at(-1).kind,"manufactured");
   assert.deepEqual(history.actions,[]);
+  assert.deepEqual((await read()).actions,[]);
+  await assert.rejects(creatorUpdate(history.version,"received"),{trackingStatus:409});
   await assert.rejects(post(history.version,"note",{note:"late"}),{trackingStatus:409});
+  assert.deepEqual((await db.query("SELECT status,escrow_locked,agreed_price FROM bookings WHERE id=$1",[id])).rows[0],{status:"completed",escrow_locked:false,agreed_price:"200.00"});
   const queued=await db.query("SELECT * FROM booking_emails WHERE event LIKE 'tracking:%'");
   assert.equal(queued.rows.filter(row=>row.event.endsWith(":prototype_submitted") && row.recipient==="creator").length,2);
   assert.ok(queued.rows.some(row=>row.event.endsWith(":manufacturing_requested") && row.recipient==="designer"));
-  assert.ok(queued.rows.some(row=>row.event.endsWith(":received") && row.recipient==="designer"));
+  assert.ok(queued.rows.some(row=>row.event.endsWith(":manufactured") && row.recipient==="creator"));
   const sent=[];
-  const mailPath=require.resolve("../utils/sendMail"), dbPath=require.resolve("../config/db");
+  const mailPath=require.resolve("../utils/sendMail");
   require.cache[mailPath]={exports:async mail=>sent.push(mail)};
   require.cache[dbPath]={exports:db};
   const {deliverNext}=require("../services/bookingEmailWorker");
   for(let i=0;i<queued.rowCount+10 && await deliverNext();i++) {}
   assert.equal(sent.length,queued.rowCount);
-  assert.ok(sent.some(msg=>msg.email===creator+"@example.invalid" && msg.subject.includes("has shipped") &&
+  assert.ok(sent.some(msg=>msg.email===creator+"@example.invalid" && msg.subject.includes("Manufacturing complete") &&
     msg.text.includes("/creator/bookings/"+id) && !msg.text.includes("Example")));
   assert.ok(sent.some(msg=>msg.email===designer+"@example.invalid" && msg.subject.includes("manufacturing request")));
   assert.deepEqual((await db.query("SELECT status,escrow_locked FROM bookings WHERE id=$1",[id])).rows[0],{status:"completed",escrow_locked:false});

@@ -1090,7 +1090,7 @@ export default function CreatorBookings() {
     for (const booking of bookings) {
       const status = normalizeStatus(booking?.status);
 
-      if (CREATOR_ACTION_STATUSES.has(status) || (activeManufacturing(booking) && booking.tracking_stage==="shipped")) {
+      if (CREATOR_ACTION_STATUSES.has(status)) {
         actionRequired += 1;
       }
 

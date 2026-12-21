@@ -6,6 +6,7 @@ const actions = {
   account_status: "Account status",
   account_role: "Account role",
   bank_verification: "Bank verification",
+  project_tracking: "Project tracking",
   showcase_publish: "Showcase publish",
   manual_payout: "Manual payout",
 };

@@ -61,6 +61,7 @@ const BOOKING_STATUS = Object.freeze({
 });
 
 function matchesTab(tab,booking) {
+  if(tab.id==="manufacturing")return activeManufacturing(booking);
   return activeManufacturing(booking) ? tab.id==="active" : tab.statuses.includes(normalizeStatus(booking.status));
 }
 
@@ -85,6 +86,11 @@ const TAB_DEFINITIONS = Object.freeze([
       BOOKING_STATUS.REFUND_PENDING,
       BOOKING_STATUS.REFUND_FAILED,
     ],
+  },
+  {
+    id:"manufacturing",
+    label:"Manufacturing",
+    statuses:[],
   },
   {
     id: "completed",
@@ -499,7 +505,7 @@ function DesignerBookings() {
       total: bookings.length,
 
       actionRequired: bookings.filter((booking) =>
-        (activeManufacturing(booking) && booking.tracking_stage!=="shipped") ||
+        activeManufacturing(booking) ||
         [
           BOOKING_STATUS.PENDING,
           BOOKING_STATUS.FUNDED,
