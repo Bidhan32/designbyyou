@@ -133,3 +133,25 @@ footer { border-top: 1px solid var(--ui-line); font-size: 12px; flex-wrap: wrap;
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+.tools-section .tool-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.tools-section .tool { display:flex; flex-direction:column; align-items:stretch; min-width:0; }
+.tools-section .tool-image { aspect-ratio: 16/10; height:auto; }
+.tools-section .tool-copy { display:flex; flex:1; flex-direction:column; gap:10px; }
+.tools-section .tool-copy p, #guest-login p { color:var(--ui-muted); font-size:14px; margin:0 0 6px; }
+.tool-copy textarea { resize:vertical; border:1px solid var(--ui-line); background:var(--ui-canvas); color:inherit; padding:10px; font:inherit; font-size:16px; border-radius:8px; min-width:0; width:100%; }
+.tool-copy .button, #guest-login .button { margin-top:auto; min-height:44px; font-size:14px; cursor:pointer; }
+#guest-login { width:min(400px,92vw); border:1px solid var(--ui-line); background:var(--ui-canvas); color:var(--ui-ink); border-radius:16px; padding:24px; }
+#guest-login::backdrop { background:#0009; }
+#guest-login p { margin:12px 0; }
+#guest-login .button { display:flex; margin-top:8px; }
+#guest-login button { color:inherit; background:none; border:0; width:100%; padding:14px 0 0; cursor:pointer; }
+@media(max-width:820px) {
+  .tools-section .tool-grid { grid-template-columns:1fr; }
+  .tools-section .tool { display:grid; grid-template-columns:32% minmax(0,1fr); }
+  .tools-section .tool-image { height:100%; aspect-ratio:auto; }
+}
+@media(max-width:540px) {
+  .tools-section .tool { display:flex; }
+  .tools-section .tool-image { height:auto; aspect-ratio:2/1; }
+}

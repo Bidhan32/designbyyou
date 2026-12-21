@@ -1,3 +1,4 @@
+import { trialAuthPath, creatorDestination } from "../../guestTrial";
 import React, { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import API from "../../api/axios";
@@ -59,7 +60,7 @@ export default function VerifyOTP() {
       if (session?.status !== "success" || !session.data?.id) throw new Error("Unable to load account");
       login(session.data, pendingAccess.current);
       saveSession(EMAIL_KEY, ""); saveSession("pending_verification_login", "");
-      navigate(session.data.role === "creator" ? "/creator/showcase" : session.data.role === "designer" ? "/designer/explore" : "/unauthorized", { replace: true });
+      navigate(session.data.role === "creator" ? creatorDestination() : session.data.role === "designer" ? "/designer/explore" : "/unauthorized", { replace: true });
     } catch (err) { failure(err, "We couldn’t verify this code. Try again or request a new one."); }
     finally { setLoading(false); }
   };
@@ -80,7 +81,7 @@ export default function VerifyOTP() {
   };
   if (verified) return <AuthLayout title="Email verified" subtitle="Your email verification is complete.">
     <div className="auth-stack"><AuthNotice>{verifiedMessage}</AuthNotice>
-      <Link to="/login" replace state={{ email: email.trim().toLowerCase() }} className="auth-button">Continue to sign in</Link>
+      <Link to={trialAuthPath("/login")} replace state={{ email: email.trim().toLowerCase() }} className="auth-button">Continue to sign in</Link>
     </div>
   </AuthLayout>;
   return <AuthLayout title="Verify your email" subtitle="Enter the code from your verification email." step="2 of 2 · Email verification">
@@ -93,7 +94,7 @@ export default function VerifyOTP() {
         {resending ? "Requesting code…" : cooldown ? "Resend in " + cooldown + "s" : "Resend code"}
       </button></div>
       <p className="auth-help">Check your spam folder and confirm the email address above.</p>
-      <p className="auth-divider"><Link to="/login" state={{ email }} className="auth-link">Back to sign in</Link></p>
+      <p className="auth-divider"><Link to={trialAuthPath("/login")} state={{ email }} className="auth-link">Back to sign in</Link></p>
     </form>
   </AuthLayout>;
 }

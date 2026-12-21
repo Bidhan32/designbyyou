@@ -74,6 +74,29 @@ async function check(name, run) { await run(); console.log(`PASS ${name}`); chec
     globalThis.__authUI.respond = async () => ({ data: { status: "success", user: { role: "creator" }, token: "test-token" } });
     await submit(); assert.equal(location.pathname, "/creator/showcase"); assert.equal(calls[0][1].email, "user@example.com"); assert.ok(globalThis.__authUI.loggedIn);
   });
+  await check("Guest login resumes only a matching, unexpired creator tool", async () => {
+    const id = crypto.randomUUID();
+    window.history.replaceState({}, "", "/login?trial=" + id);
+    try {
+      for (const [tool,created,target] of [
+        ["text-to-image",Date.now(),"/creator/tools/text-to-image"],
+        ["sketch-to-image",Date.now(),"/creator/tools/sketch-to-image"],
+        ["editor",Date.now(),"/creator/fashion-editor"],
+        ["editor",0,"/creator/showcase"],
+        ["https://example.org",Date.now(),"/creator/showcase"]
+      ]) {
+        await mount(pages.Login);
+        sessionStorage.setItem("dby:trial", JSON.stringify({id, tool, created}));
+        await input("login-email", "user@example.com"); await input("login-password", "Password-123");
+        globalThis.__authUI.respond = async () => ({ data: { status:"success", user:{role:"creator"}, token:"test-token" } });
+        await submit();
+        assert.equal(location.pathname, target);
+      }
+    } finally {
+      sessionStorage.removeItem("dby:trial");
+      window.history.replaceState({}, "", "/");
+    }
+  });
   await check("Only unverified login goes to verification; suspended and rate-limited accounts stay on sign-in", async () => {
     for (const [status, code] of [[403, "EMAIL_NOT_VERIFIED"], [403, "ACCOUNT_SUSPENDED"], [429, "LOGIN_RATE_LIMITED"]]) {
       await mount(pages.Login); await input("login-email", "test@example.com"); await input("login-password", "Password-123");

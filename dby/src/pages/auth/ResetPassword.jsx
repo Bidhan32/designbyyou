@@ -1,3 +1,4 @@
+import { trialAuthPath } from "../../guestTrial";
 "use strict";
 
 /*
@@ -311,7 +312,7 @@ const ResetPassword = () => {
 
   if (success) return <AuthLayout title="Password updated" subtitle="Sign in with your new password.">
     <div className="auth-stack"><AuthNotice>Your password has been changed. Previous sessions are no longer valid.</AuthNotice>
-      <Link to="/login" replace state={{ email: formData.email }} className="auth-button">Continue to sign in</Link></div>
+      <Link to={trialAuthPath("/login")} replace state={{ email: formData.email }} className="auth-button">Continue to sign in</Link></div>
   </AuthLayout>;
   return <AuthLayout title="Reset your password" subtitle="Enter your reset code and choose a new password.">
     <form onSubmit={handleReset} className="auth-form" noValidate aria-busy={loading}>
@@ -322,7 +323,7 @@ const ResetPassword = () => {
       <AuthField id="reset-confirm" label="Confirm new password" name="confirmPassword" type="password" value={formData.confirmPassword} onChange={handleChange} autoComplete="new-password" required disabled={loading} />
       <AuthNotice error>{error}</AuthNotice>
       <AuthSubmit busy={loading} busyLabel="Updating password…">Reset password</AuthSubmit>
-      <div className="auth-row"><Link to="/forgot-password" state={{ email: formData.email }} className="auth-link">Request a new code</Link><Link to="/login" state={{ email: formData.email }} className="auth-link">Back to sign in</Link></div>
+      <div className="auth-row"><Link to={trialAuthPath("/forgot-password")} state={{ email: formData.email }} className="auth-link">Request a new code</Link><Link to={trialAuthPath("/login")} state={{ email: formData.email }} className="auth-link">Back to sign in</Link></div>
     </form>
   </AuthLayout>;
 };

@@ -38,6 +38,25 @@ for (const reduced of [false, true]) {
   assert.equal(play.getAttribute('aria-pressed'), 'false');
   assert.equal(pending, null);
   for (const image of doc.images) assert.ok(fs.existsSync(path.join(__dirname, '../public', new URL(image.src).pathname)));
+  assert.equal(doc.querySelector(".tool-large a").pathname, "/try/fashion-editor");
+  const dialog = doc.querySelector("#guest-login");
+  dialog.showModal = () => { dialog.open = true; };
+  for (const tool of ["text-to-image","sketch-to-image"]) {
+    const form = doc.querySelector('form[data-trial="'+tool+'"]');
+    assert.equal(form.querySelector("input[type=file]"), null);
+    const prompt = "A velvet dress with a pleated skirt";
+    form.querySelector("textarea").value = prompt;
+    form.querySelector("button").click();
+    assert.ok(dialog.open);
+    const trial = JSON.parse(window.sessionStorage.getItem("dby:trial"));
+    assert.equal(trial.tool, tool);
+    assert.equal(trial.prompt, prompt);
+    for (const link of dialog.querySelectorAll("a")) {
+      assert.equal(link.search, "?trial="+trial.id);
+      assert.ok(!link.href.includes("velvet"));
+    }
+    dialog.open = false;
+  }
   dom.window.close();
 }
 console.log('PASS: homepage demo stages, colour controls, pause/replay, native video controls and local images.');

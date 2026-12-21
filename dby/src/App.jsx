@@ -66,6 +66,7 @@ src/components/ProtectedRoute.jsx
 change ONLY this import path.
 */
 
+import { creatorDestination, trialAuthPath } from "./guestTrial";
 import ProtectedRoute from "./components/ProtectedRoute";
 
 /*=========================================================
@@ -265,6 +266,16 @@ Other internal roles:
 → /unauthorized
 =========================================================*/
 
+function GuestEntry({ editor = false }) {
+  const { user, loading } = useAuth();
+  if (loading) return <SessionLoadingScreen />;
+  if (user?.role === "creator") {
+    return <Navigate replace to={editor ? "/creator/fashion-editor" : creatorDestination()} />;
+  }
+  if (user) return <HomeRedirect />;
+  return editor ? <FashionEditor guest /> : <Navigate replace to={trialAuthPath("/login")} />;
+}
+
 function HomeRedirect() {
   const { user, loading } = useAuth();
 
@@ -415,6 +426,8 @@ function App() {
               Public Authentication Routes
               =========================================*/}
 
+              <Route path="/try/fashion-editor" element={<GuestEntry editor />} />
+              <Route path="/try/continue" element={<GuestEntry />} />
               <Route path="/register" element={<Register />} />
 
               <Route path="/verify-otp" element={<VerifyOTP />} />

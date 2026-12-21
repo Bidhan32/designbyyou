@@ -1,3 +1,4 @@
+import useTrialPrompt from "../../components/useTrialPrompt";
 import { ImagePicker } from "./MyImages";
 import SaveImage from "../../components/SaveImage";
 import { RunwayAdd, SketchCompare } from "./SketchReview";
@@ -88,7 +89,8 @@ export default function CreatorSketchToImage() {
   const [preparing, setPreparing] = useState(false);
   const pending = useRef(null);
   const sketch = sketches.length > 0;
-  const [instruction, setInstruction] = useState("");
+  const trialPrompt = useTrialPrompt("sketch-to-image");
+  const [instruction, setInstruction] = useState(trialPrompt);
   const [fabric, setFabric] = useState("as-drawn");
   const [generating, setGenerating] = useState(false);
   const [job, setJob] = useState(null);
@@ -423,9 +425,9 @@ export default function CreatorSketchToImage() {
               </div>
             </div>
             {job?.created_at && <p className="mt-3 text-xs text-muted">{niceDate(job.created_at)} · {job.fabric} · {job.generation_mode}</p>}
-            {output && (!pieces.length || individual) && <DesignWorkspace key={output}
+            {output && (!pieces.length || individual) && <DesignWorkspace key={"workspace-"+output}
               designId={"sketch-"+job.id+"-"+index} front={output} sketch={original} fabric={job.fabric}/>}
-            {output && (!pieces.length || individual) && <RunwayAdd key={output} src={output}/>}
+            {output && (!pieces.length || individual) && <RunwayAdd key={"runway-"+output} src={output}/>}
             {output&&<SaveImage key={job.id} tool="Sketch to Image" generatedAt={job.created_at} src={output}
               label={individual?"Garment "+(index+1):pieces.length?"Combined image":"Result"}
               all={pieces.length?[{src:outputUrl(job),label:"Combined image"},...pieces.map((url,i)=>({src:validImageUrl(url),label:"Garment "+(i+1)}))]:[]}/>}

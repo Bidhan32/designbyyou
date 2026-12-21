@@ -33,7 +33,7 @@
     <div class="hero-copy">
       <h1 id="hero-title">You don’t just wear it.<br><em>You create it.</em></h1>
       <p class="lead">Turn your ideas into a sketch, convert it into an image and see it from every angle in 3D. Try it on virtually. Book and co-create with our exclusive designers.</p>
-      <div class="actions"><a class="button primary" href="/register">Start designing ↗</a><a class="text-link" href="#studio">Try the jacket demo</a></div>
+      <div class="actions"><a class="button primary" href="/try/fashion-editor">Start designing ↗</a><a class="text-link" href="#studio">Try the jacket demo</a></div>
     </div>
     <div class="film">
       <video id="studio-film" src="/images/home/studio.mp4?v=2" poster="/images/home/studio.webp?v=2" muted playsinline loop controls preload="none" aria-label="A woman sketches an emerald gown, previews it in 3D, tries it on virtually and browses designers"></video>
@@ -57,9 +57,38 @@
   <section class="tools-section wrap" id="tools" aria-labelledby="tools-title">
     <div class="section-heading"><h2 id="tools-title">Design tools</h2></div>
     <div class="tool-grid">
-      <article class="tool tool-large"><div class="tool-image"><img src="/images/creator-tools/fashion-editor.webp" alt="Fashion design editor concept" width="800" height="600" loading="lazy" decoding="async"></div><div class="tool-copy"><h3>Fashion Editor</h3><p>Place artwork on a template and check its placement from every angle.</p><a href="/register">Explore the Fashion Editor</a></div></article>
-      <article class="tool"><div class="tool-image"><img src="/images/creator-tools/sketch-to-image.webp" alt="Sketch-to-image fashion concept illustration" width="600" height="600" loading="lazy" decoding="async"></div><div class="tool-copy"><h3>Sketch to image</h3><p>Turn a line drawing into a garment concept to explore its shape and details.</p><a href="/register">Discover creative tools</a></div></article>
+      <article class="tool tool-large">
+        <div class="tool-image"><img src="/images/creator-tools/fashion-editor.webp" alt="Garment in the Fashion Editor" width="800" height="600" loading="lazy" decoding="async"></div>
+        <div class="tool-copy"><h3>Fashion Editor</h3>
+          <p>Sketch, layer fabrics and preview garments in 3D. Sign in to save or export.</p>
+          <a class="button" href="/try/fashion-editor">Try Fashion Editor</a>
+        </div>
+      </article>
+      <article class="tool">
+        <div class="tool-image"><img src="/images/creator-tools/sketch-to-image.webp" alt="" width="800" height="600" loading="lazy" decoding="async"></div>
+        <form class="tool-copy" data-trial="sketch-to-image" action="/login">
+          <h3><label for="sketch-to-image">Sketch to Image</label></h3>
+          <textarea id="sketch-to-image" rows="3" maxlength="500" placeholder="Keep the lace-up front and black contrast sleeves..."></textarea>
+          <p>Sign in to add your sketch and generate.</p><button class="button" type="submit">Generate</button>
+        </form>
+      </article>
+      <article class="tool">
+        <div class="tool-image"><img src="/images/creator-tools/text-to-image.webp" alt="" width="800" height="600" loading="lazy" decoding="async"></div>
+        <form class="tool-copy" data-trial="text-to-image" action="/login">
+          <h3><label for="text-to-image">Text to Image</label></h3>
+          <textarea id="text-to-image" rows="3" maxlength="1200" placeholder="A moss green linen jacket with wide lapels..."></textarea>
+          <p>Sign in to generate from your description.</p><button class="button" type="submit">Generate</button>
+        </form>
+      </article>
     </div>
+    <dialog id="guest-login" aria-labelledby="guest-title">
+      <h3 id="guest-title">Sign in to generate your design</h3>
+      <p>Continue with a creator account. You can review your prompt before using credits.</p>
+      <p role="alert" hidden>Allow browser storage to carry your prompt over, or copy it before signing in.</p>
+      <a class="button" href="/login">Sign in</a>
+      <a class="button" href="/register">Create account</a>
+      <form method="dialog"><button type="submit">Continue browsing</button></form>
+    </dialog>
   </section>
   <section class="problems wrap" id="problems" aria-labelledby="problems-title">
     <h2 id="problems-title">Problems we solve</h2>

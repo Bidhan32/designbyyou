@@ -1,3 +1,4 @@
+import { beginDesignTrial, currentTrial, finishTrial } from "../../../guestTrial";
 import { useConfirmation } from "../../../components/ConfirmationProvider";
 import { fashionPreviewForm, previewPng } from "../../../components/fashionPreview";
 import { prepareHandoff, prepareModelHandoff, toolPath, useToolHandoff } from "../../../components/toolHandoff";
@@ -1969,7 +1970,29 @@ function checkFabricEdit(state,object,document=state.document) {
   assertProjectSize({document,layers:state.layers,objects:compactImageObjects(objects),symmetry:state.symmetry},4096);
 }
 
-function FashionEditor() {
+function FashionEditor({ guest = false }) {
+  const accessDialog = useRef(null);
+  const [incoming] = useState(() => {
+    if (guest || window.location.pathname !== CREATOR_EDITOR_ROUTE) return null;
+    const trial = currentTrial();
+    return trial?.tool === "editor" ? trial : null;
+  });
+  const requireCreator = useCallback(() => {
+    if (!guest) return false;
+    accessDialog.current?.showModal();
+    return true;
+  }, [guest]);
+  useEffect(() => {
+    if (!guest) return;
+    const onSave = event => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s") return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!accessDialog.current?.open) requireCreator();
+    };
+    window.addEventListener("keydown", onSave, true);
+    return () => window.removeEventListener("keydown", onSave, true);
+  }, [guest, requireCreator]);
   const confirmAction = useConfirmation();
   const navigate = useNavigate();
 
@@ -2338,9 +2361,24 @@ function FashionEditor() {
     return () => { window.removeEventListener("online", update); window.removeEventListener("offline", update); };
   }, []);
   const initialProjectId = useRef(routeProjectId);
-  useEffect(() => { if (!initialProjectId.current) newDocument(); }, [newDocument]);
+  React.useLayoutEffect(() => {
+    if (initialProjectId.current) return;
+    if (!incoming?.project) {
+      newDocument();
+      return;
+    }
+    loadProject(incoming.project);
+    useFashionEditorStore.setState(state => ({ persistence: { ...state.persistence, dirty: true } }));
+    finishTrial(incoming.id);
+  }, [incoming, loadProject, newDocument]);
 
-  const { drafts: recoveryDrafts, error: draftError, saved: markDraftSaved, discard: discardDraft } = useDraftRecovery(useFashionEditorStore, signedInUser?.id);
+  function continueDesign(path) {
+    const suffix = beginDesignTrial(getProjectData({ compact: true }));
+    accessDialog.current?.close();
+    navigate(path + suffix, { replace: true });
+  }
+
+  const { drafts: recoveryDrafts, error: draftError, saved: markDraftSaved, discard: discardDraft } = useDraftRecovery(useFashionEditorStore, guest ? null : signedInUser?.id);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
 
   const [showcaseShareOpen, setShowcaseShareOpen] = useState(false);
@@ -3140,7 +3178,7 @@ function FashionEditor() {
     setCloudProjectVersion(null);
     setProjectLoading(false);
     setProjectSaving(false);
-    navigate(CREATOR_EDITOR_ROUTE, {
+    if (!guest) navigate(CREATOR_EDITOR_ROUTE, {
       replace: true,
     });
 
@@ -3150,6 +3188,7 @@ function FashionEditor() {
   }, [confirmReplaceDocument, newDocument, navigate, fitCanvas, showToast]);
 
   const handleOpenProject = useCallback(() => {
+    if (requireCreator()) return;
     if (saveInFlightRef.current) return;
     setMobileMenuOpen(false);
 
@@ -3184,7 +3223,7 @@ function FashionEditor() {
 
         setCloudProjectId(null);
         setCloudProjectVersion(null);
-        navigate(CREATOR_EDITOR_ROUTE, {
+        if (!guest) navigate(CREATOR_EDITOR_ROUTE, {
           replace: true,
         });
 
@@ -3206,6 +3245,10 @@ function FashionEditor() {
 
   const handleSaveProject = useCallback(
     async (projectOverride = null, options = {}) => {
+      if (guest) {
+        if (!options.silent) requireCreator();
+        return null;
+      }
       setMobileMenuOpen(false);
 
       if (!navigator.onLine) {
@@ -3403,10 +3446,10 @@ function FashionEditor() {
 
   useCloudAutosave({
     dirty: persistence.dirty, revision, saving: projectSaving,
-    blocked: !online || projectLoading || saveConflict || Boolean(routeProjectId && (String(routeProjectId) !== String(cloudProjectId) || !cloudProjectVersion)),
+    blocked: guest || !online || projectLoading || saveConflict || Boolean(routeProjectId && (String(routeProjectId) !== String(cloudProjectId) || !cloudProjectVersion)),
     failed: Boolean(persistence.error), onSave: handleSaveProject,
   });
-  const cloudSaveLabel = !online ? "Offline" : projectLoading ? "Loading" : projectSaving ? "Saving..."
+  const cloudSaveLabel = guest ? "Guest · Not saved" : !online ? "Offline" : projectLoading ? "Loading" : projectSaving ? "Saving..."
     : saveConflict ? "Save conflict" : persistence.error ? "Save failed"
     : persistence.dirty ? "Changes pending" : cloudProjectId ? "Saved to cloud" : "Autosave on";
   const restoreDraft = (row) => {
@@ -3429,6 +3472,7 @@ function FashionEditor() {
     showToast("Draft recovered as a separate copy. The original draft remains until you remove it.");
   };
   const handleOpenProjects = async () => {
+    if (requireCreator()) return;
     if (saveInFlightRef.current) return;
     if (useFashionEditorStore.getState().persistence.dirty) {
       const saved = await handleSaveProject(null, { silent: true });
@@ -3450,7 +3494,7 @@ function FashionEditor() {
   // Do not infer payment success from URL parameters or client-side state.
   const stripeReturnHandledRef = useRef(false);
   useEffect(() => {
-    if (stripeReturnHandledRef.current) return;
+    if (guest || stripeReturnHandledRef.current) return;
     const params = new URLSearchParams(window.location.search);
     const bookingId = params.get("editor_booking_id");
     if (!bookingId || !/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(bookingId)) return;
@@ -3469,6 +3513,7 @@ function FashionEditor() {
   }, [showToast]);
 
   const handleDownloadProject = useCallback(() => {
+    if (requireCreator()) return;
     setMobileMenuOpen(false);
 
     try {
@@ -3491,6 +3536,7 @@ function FashionEditor() {
   }, [getProjectData, showToast]);
 
   const handleOpenCreatorShowcase = useCallback(() => {
+    if (requireCreator()) return;
     setMobileMenuOpen(false);
 
     if (persistence.dirty) {
@@ -3742,6 +3788,7 @@ function FashionEditor() {
   );
 
   const handleExportPng = useCallback(() => {
+    if (requireCreator()) return;
     setMobileMenuOpen(false);
 
     if (exporting) {
@@ -4003,6 +4050,7 @@ function FashionEditor() {
   ]);
 
   const handleOpenShowcaseShare = useCallback(() => {
+    if (requireCreator()) return;
     setMobileMenuOpen(false);
 
     if (
@@ -4314,6 +4362,7 @@ function FashionEditor() {
 
 
   const handleOpenDesignerBooking = useCallback(() => {
+    if (requireCreator()) return;
     setMobileMenuOpen(false);
     if (projectLoading || projectSaving || saveInFlightRef.current || showcaseSharing) return;
     if (objectCount <= 0) {
@@ -4362,6 +4411,7 @@ function FashionEditor() {
   }
 
   async function openDesignWorkspace(useImage=false){
+    if (requireCreator()) return;
     try{
       if(!objectCount)return showToast("Add a garment or image first.");
       const image=useImage?selectedImageObject:null;
@@ -4377,6 +4427,7 @@ function FashionEditor() {
   }
 
   const handleOpenCreativeTool = async (destination, sourceImage, modelBlob) => {
+    if (requireCreator()) return;
     if (preparingTool.current) return;
     if (projectLoading || projectSaving || saveInFlightRef.current) return showToast("Please wait for the project to finish loading or saving.");
     if (!signedInUser?.id) {
@@ -4423,6 +4474,7 @@ function FashionEditor() {
     =====================================================*/
 
   const handleGenerateAiFashionPreview = useCallback(async () => {
+    if (requireCreator()) return;
     setMobileMenuOpen(false);
 
     if (aiFashionGenerating || aiFashionControllerRef.current) {
@@ -4584,6 +4636,7 @@ function FashionEditor() {
   ]);
 
   const handleOpenAiFashionImage = useCallback(() => {
+    if (requireCreator()) return;
     const imageUrl = String(aiFashionResult?.imageUrl || "").trim();
 
     if (!imageUrl) {
@@ -4594,6 +4647,7 @@ function FashionEditor() {
   }, [aiFashionResult]);
 
   const handleSaveAiFashionImage = useCallback(async () => {
+    if (requireCreator()) return;
     const imageUrl = String(aiFashionResult?.imageUrl || "").trim();
 
     if (!imageUrl || aiFashionSaving) {
@@ -4660,6 +4714,7 @@ function FashionEditor() {
   }, [aiFashionResult, aiFashionSaving, documentData.name, showToast]);
 
   const handleOpenAiFashionPreview = useCallback(() => {
+    if (requireCreator()) return;
     setMobileMenuOpen(false);
     setAiReference(selectedClothingTemplate && objectCount === 1 ? "garment" : "canvas");
     setAiFashionPreviewOpen(true);
@@ -5286,7 +5341,7 @@ function FashionEditor() {
   useToolHandoff(file => {
     imageInputModeRef.current = { mode: "place", objectId: null };
     importImageFile(file);
-  }, !projectLoading);
+  }, !guest && !projectLoading);
 
   function handleImageFileChange(event) {
     const file = event.target.files?.[0];
@@ -11769,6 +11824,21 @@ function FashionEditor() {
 
   return (
     <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-surface text-ink">
+      {guest && <>
+        {!focusMode && <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line bg-subtle px-3 text-xs">
+          <a className="py-3 underline" href="/">Home</a>
+          <span>Guest editor<span className="hidden sm:inline"> · Sign in to save, download or share</span></span>
+          <button type="button" className="min-h-11 font-bold text-action" onClick={requireCreator}>Sign in</button>
+        </div>}
+        <dialog ref={accessDialog} role="dialog" aria-modal="true" aria-labelledby="guest-access-title"
+          className="m-auto w-[min(92vw,400px)] rounded-2xl border border-line bg-surface p-6 text-ink backdrop:bg-black/60">
+          <h2 id="guest-access-title" className="text-xl font-bold">Keep your design</h2>
+          <p className="my-4 text-sm text-muted">Sign in with a creator account to save, export, share or use AI tools. Keep this tab open and finish signing in within an hour to continue your design.</p>
+          <button type="button" className="min-h-11 w-full rounded-lg bg-action font-semibold text-on-action" onClick={() => continueDesign("/login")}>Sign in</button>
+          <button type="button" className="mt-2 min-h-11 w-full rounded-lg border border-line font-semibold" onClick={() => continueDesign("/register")}>Create account</button>
+          <button type="button" className="mt-1 min-h-11 w-full text-sm" onClick={() => accessDialog.current.close()}>Continue as guest</button>
+        </dialog>
+      </>}
       {draftError && <div role="alert" className="shrink-0 bg-subtle p-3 text-sm text-action">{draftError}</div>}
       {recoveryDrafts.length > 0 && <div className="shrink-0 border-b border-line bg-surface p-2 text-sm">
         <button type="button" className="underline" aria-expanded={recoveryOpen} onClick={() => setRecoveryOpen(value => !value)}>
@@ -13180,7 +13250,7 @@ function FashionEditor() {
       </footer>}
 
       {/* Phase 5.1B: private booking; independent of Showcase sharing. */}
-      <FashionEditorBookingModal
+      {!guest && <FashionEditorBookingModal
         open={designerBookingOpen}
         onClose={handleCloseDesignerBooking}
         onSaveProject={handleSaveProject}
@@ -13190,7 +13260,7 @@ function FashionEditor() {
           if (type === "booking_created") showToast("Private draft saved. Pay to send your request to the designer.");
           if (type === "payment_verified") showToast("Booking paid and private design attached successfully.");
         }}
-      />
+      />}
 
       {/* Creator Showcase share modal */}
 

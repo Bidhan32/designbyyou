@@ -1,3 +1,4 @@
+import { trialAuthPath } from "../../guestTrial";
 "use strict";
 
 /*
@@ -81,7 +82,7 @@ const ForgotPassword = () => {
 
       saveSession("pending_password_reset_email", normalizedEmail);
 
-      navigate("/reset-password", {
+      navigate(trialAuthPath("/reset-password"), {
         replace: false,
 
         state: {
@@ -153,7 +154,7 @@ const ForgotPassword = () => {
       <AuthNotice error>{error}</AuthNotice>
       <AuthSubmit busy={loading} busyLabel="Requesting code…">Send reset code</AuthSubmit>
       <p className="auth-help">If an account uses this email, you’ll receive a six-digit code. Check your spam folder too.</p>
-      <p className="auth-divider"><Link to="/login" state={{ email }} className="auth-link">Back to sign in</Link></p>
+      <p className="auth-divider"><Link to={trialAuthPath("/login")} state={{ email }} className="auth-link">Back to sign in</Link></p>
     </form>
   </AuthLayout>;
 };

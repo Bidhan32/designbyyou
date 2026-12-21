@@ -1,3 +1,4 @@
+import { trialAuthPath } from "../../guestTrial";
 import { optimizeImage } from "../../components/optimizeImage.js";
 "use strict";
 /*
@@ -154,7 +155,7 @@ const Register = () => {
     } catch {
       // Router state still carries the email when storage is unavailable.
     }
-    navigate("/verify-otp", {
+    navigate(trialAuthPath("/verify-otp"), {
       state: {
         email,
         message:
@@ -279,7 +280,7 @@ const Register = () => {
       } catch {
         // Navigation state will still carry the email.
       }
-      navigate("/verify-otp", {
+      navigate(trialAuthPath("/verify-otp"), {
         replace: true,
         state: {
           email,
@@ -382,11 +383,11 @@ const Register = () => {
       </div></details>
       <AuthNotice error>{error}</AuthNotice>
       {existingEmail && <div className="auth-stack"><p className="auth-help">Already registered? Sign in, or finish verifying your email.</p>
-        <div className="auth-row"><Link to="/login" state={{ email: existingEmail }} className="auth-link">Sign in</Link><button type="button" className="auth-link" disabled={loading} onClick={handleContinueVerification}>Verify email</button></div>
+        <div className="auth-row"><Link to={trialAuthPath("/login")} state={{ email: existingEmail }} className="auth-link">Sign in</Link><button type="button" className="auth-link" disabled={loading} onClick={handleContinueVerification}>Verify email</button></div>
       </div>}
       <AuthSubmit busy={loading} busyLabel="Creating account…">Create account</AuthSubmit>
       <p className="auth-help">Next, enter the verification code sent to your email.</p>
-      <p className="auth-divider">Already have an account? <Link to="/login" className="auth-link">Sign in</Link></p>
+      <p className="auth-divider">Already have an account? <Link to={trialAuthPath("/login")} className="auth-link">Sign in</Link></p>
     </form>
   </AuthLayout>;
 };

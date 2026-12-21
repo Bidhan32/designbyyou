@@ -1,3 +1,4 @@
+import useTrialPrompt from "../../components/useTrialPrompt";
 import { ImagePicker } from "./MyImages";
 import ExpandResult from "../../components/ExpandResult";
 import SavedToolResults from "./SavedToolResults";
@@ -183,7 +184,8 @@ export default function CreatorTextToImage() {
 
   const [reference, setReference] = useState(null);
   useToolHandoff(setReference);
-  const [prompt, setPrompt] = useState("");
+  const trialPrompt = useTrialPrompt("text-to-image");
+  const [prompt, setPrompt] = useState(trialPrompt);
 
   const [aspectRatio, setAspectRatio] = useState("3:4");
 

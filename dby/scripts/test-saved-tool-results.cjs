@@ -9,18 +9,19 @@ const path = require("node:path");
 async function run() {
   global.window = new JSDOM("<div id='root'></div>", {url:"http://localhost"}).window;
   global.document = window.document;
+  global.sessionStorage = window.sessionStorage;
   global.IS_REACT_ACT_ENVIRONMENT = true;
   window.HTMLElement.prototype.scrollIntoView = () => {};
   const root = createRoot(document.querySelector("#root"));
   for (const page of ["SketchToImage","TextToImage","VirtualTryOn","MultiViewGenerator"]) {
     const bundle = await esbuild.build({
       entryPoints: [path.resolve(__dirname, "../src/pages/Creator/Creator"+page+".jsx")],
-      jsx:"automatic", platform:"node", packages:"external", format:"cjs", write:false, bundle:true,
+      jsx:"automatic", loader:{".css":"empty"}, platform:"node", packages:"external", format:"cjs", write:false, bundle:true,
       plugins:[{name:"fixtures",setup(build){
-        build.onResolve({filter:/components\/|api\/axios/}, args=>args.path.endsWith("generationImage") ? undefined : ({path:args.path,namespace:"mock"}));
+        build.onResolve({filter:/components\/|api\/axios|DesignWorkspace$|MyImages$/}, args=>/generationImage$|useTrialPrompt$/.test(args.path) ? undefined : ({path:args.path,namespace:"mock"}));
         build.onLoad({filter:/.*/,namespace:"mock"}, args=>({contents:args.path.includes("axios")
           ? "export default {get:(...args)=>global.mockApi.get(...args),post:(...args)=>global.mockApi.post(...args)}"
-          : "export default function Stub(){return null}; export function useToolHandoff(){};export function useConfirmation(){};"}));
+          : "export default function Stub(){return null}; export function ImagePicker(){return null}; export function useToolHandoff(){};export function useConfirmation(){};"}));
       }}]
     });
     const mod = {};
@@ -34,6 +35,17 @@ async function run() {
     global.mockApi = {get:async()=>({data:{data:[job]}})};
     async function mount(key) {
       await React.act(async()=>root.render(React.createElement(MemoryRouter,{key}, React.createElement(mod.exports.default))));
+    }
+    if (["SketchToImage", "TextToImage"].includes(page)) {
+      const tool = page === "SketchToImage" ? "sketch-to-image" : "text-to-image";
+      const id = crypto.randomUUID();
+      const prompt = "Keep the contrast sleeves and laced front";
+      sessionStorage.setItem("dby:trial", JSON.stringify({tool, id, prompt, created: Date.now()}));
+      window.history.replaceState({}, "", "/?trial=" + id);
+      await mount(page+"-trial");
+      assert.equal(document.querySelector(page === "SketchToImage" ? "#sketch-instruction" : "#t2i-prompt").value, prompt);
+      assert.equal(sessionStorage.getItem("dby:trial"), null);
+      window.history.replaceState({}, "", "/");
     }
     await mount(page);
     const toggle = Array.from(document.querySelectorAll("button")).find(b=>b.textContent.includes("Saved results"));

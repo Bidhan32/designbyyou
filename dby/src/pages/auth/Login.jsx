@@ -1,3 +1,4 @@
+import { trialAuthPath, creatorDestination } from "../../guestTrial";
 "use strict";
 /*
 =========================================================
@@ -119,7 +120,7 @@ const Login = () => {
         .trim()
         .toLowerCase();
       if (role === "creator") {
-        navigate("/creator/showcase", {
+        navigate(creatorDestination(), {
           replace: true,
         });
         return;
@@ -175,7 +176,7 @@ const Login = () => {
         } catch (resendError) {
           message = resendError.response?.data?.message || "We couldn’t request a code. Use Resend code below to try again.";
         }
-        navigate("/verify-otp", {
+        navigate(trialAuthPath("/verify-otp"), {
           replace: true,
           state: {
             email,
@@ -257,13 +258,13 @@ const Login = () => {
           onChange={handleChange} autoComplete="email" inputMode="email" placeholder="you@example.com" required disabled={loading} />
         <AuthField id="login-password" label="Password" name="password" type="password" value={formData.password}
           onChange={handleChange} autoComplete="current-password" required disabled={loading}
-          action={<Link className="auth-link" to="/forgot-password" state={{ email: formData.email }}>Forgot password?</Link>} />
+          action={<Link className="auth-link" to={trialAuthPath("/forgot-password")} state={{ email: formData.email }}>Forgot password?</Link>} />
         {needsCode && <AuthField id="admin-code" label="Authenticator code" value={authenticatorCode}
           onChange={event => setAuthenticatorCode(event.target.value)} autoComplete="one-time-code"
           inputMode="numeric" maxLength={6} required disabled={loading} />}
         <AuthNotice error>{error}</AuthNotice>
         <AuthSubmit busy={loading} busyLabel="Signing in…">Sign in</AuthSubmit>
-        <p className="auth-divider">New to DesignByYou? <Link to="/register" className="auth-link">Create an account</Link></p>
+        <p className="auth-divider">New to DesignByYou? <Link to={trialAuthPath("/register")} className="auth-link">Create an account</Link></p>
       </form>
     </AuthLayout>
   );

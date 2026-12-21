@@ -92,3 +92,26 @@
     syncPlayback();
   }).observe(film);
 })();
+
+document.querySelectorAll('form[data-trial]').forEach(form => {
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const dialog = document.getElementById('guest-login');
+    const tool = form.dataset.trial;
+    let suffix = '';
+    try {
+      const id = crypto.randomUUID();
+      sessionStorage.setItem('dby:trial', JSON.stringify({
+        id, tool, prompt: form.querySelector('textarea').value, created: Date.now()
+      }));
+      suffix = '?trial=' + id;
+      if (localStorage.getItem('token')) {
+        location.assign('/try/continue' + suffix);
+        return;
+      }
+    } catch { /* Still allow sign-in with storage blocked. */ }
+    dialog.querySelector('[role=alert]').hidden = Boolean(suffix);
+    dialog.querySelectorAll('a').forEach(link => { link.search = suffix; });
+    dialog.showModal();
+  });
+});
