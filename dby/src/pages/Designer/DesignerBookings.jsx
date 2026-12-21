@@ -1,3 +1,4 @@
+import {activeManufacturing,manufacturingAction,trackingLabels} from "../../components/bookingProgress";
 import DesignerHours from "../../components/DesignerHours";
 import MetricList from "../../components/MetricList";
 import { deadlineMessage as getDeadlineMessage, paymentLabel } from "../../components/bookingProgress";
@@ -58,6 +59,10 @@ const BOOKING_STATUS = Object.freeze({
   DELIVERED: "delivered",
   CANCELLED: "cancelled",
 });
+
+function matchesTab(tab,booking) {
+  return activeManufacturing(booking) ? tab.id==="active" : tab.statuses.includes(normalizeStatus(booking.status));
+}
 
 const TAB_DEFINITIONS = Object.freeze([
   {
@@ -482,7 +487,7 @@ function DesignerBookings() {
   const tabCounts = useMemo(() => {
     return TAB_DEFINITIONS.reduce((counts, tab) => {
       counts[tab.id] = bookings.filter((booking) =>
-        tab.statuses.includes(normalizeStatus(booking.status)),
+        matchesTab(tab,booking),
       ).length;
 
       return counts;
@@ -494,6 +499,7 @@ function DesignerBookings() {
       total: bookings.length,
 
       actionRequired: bookings.filter((booking) =>
+        (activeManufacturing(booking) && booking.tracking_stage!=="shipped") ||
         [
           BOOKING_STATUS.PENDING,
           BOOKING_STATUS.FUNDED,
@@ -513,6 +519,7 @@ function DesignerBookings() {
       ).length,
 
       completed: bookings.filter((booking) =>
+        !activeManufacturing(booking) &&
         [BOOKING_STATUS.COMPLETED, BOOKING_STATUS.DELIVERED].includes(
           normalizeStatus(booking.status),
         ),
@@ -529,7 +536,7 @@ function DesignerBookings() {
 
     return [...bookings]
       .filter((booking) =>
-        activeDefinition.statuses.includes(normalizeStatus(booking.status)),
+        matchesTab(activeDefinition,booking),
       )
       .filter((booking) => {
         if (!query) {
@@ -726,6 +733,12 @@ function DesignerBookings() {
 
                 const actionDetails = getNextAction(status);
 
+                if (activeManufacturing(booking)) {
+                  statusDetails.label="Design complete";
+                  actionDetails.label="View manufacturing";
+                  actionDetails.detail=manufacturingAction(booking,"designer");
+                  statusDetails.description=actionDetails.detail;
+                }
                 const StatusIcon = statusDetails.icon;
 
                 const ActionIcon = actionDetails.icon;
@@ -758,6 +771,11 @@ function DesignerBookings() {
                             <StatusIcon size={13} />
                             {statusDetails.label}
                           </span>
+                          {trackingLabels[booking.tracking_stage] && (
+                            <span className="rounded-md border border-line bg-subtle px-3 py-1.5 text-xs font-semibold text-action">
+                              {trackingLabels[booking.tracking_stage]}
+                            </span>
+                          )}
 
                           <span className="rounded-md border border-line bg-canvas px-3 py-1.5 font-mono text-[11px] uppercase tracking-[0.15em] text-muted dark:bg-subtle">
                             {String(booking.id || "")

@@ -16,6 +16,7 @@
     "test:stripe:sandbox": "node scripts/stripe-sandbox.cjs",
     "test:stripe:delivery": "node scripts/stripe-delivery.cjs",
     "test:stripe:browser": "node scripts/stripe-browser.cjs",
+    "prestart": "node scripts/ensure-booking-tracking.cjs",
     "start": "node index.js",
     "dev": "nodemon index.js",
     "db:inspect": "node scripts/database.cjs inspect",

@@ -400,6 +400,7 @@ module.exports = {
   checkoutCheckLimiter: createFinancialLimiter({ windowMs: 60000, limit: 15 }),
   checkoutVerifyLimiter: createFinancialLimiter({ windowMs: 60000, limit: 20 }),
   checkoutEditLimiter: createFinancialLimiter({ windowMs: 60000, limit: 20 }),
+  bookingTrackingLimiter: createFinancialLimiter({ windowMs: 15 * 60 * 1000, limit: 30 }),
   bookingReferenceLimiter: createFinancialLimiter({ windowMs: 15 * 60 * 1000, limit: 20 }),
   creatorWalletDepositLimiter,
 

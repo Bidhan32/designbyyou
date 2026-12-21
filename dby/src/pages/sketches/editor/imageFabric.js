@@ -41,15 +41,27 @@ export function silhouette(image) {
 
 const previewBuffers=new WeakMap();
 export function drawFabric(canvas,image,marks,settings,preview=false){
+  drawFabricLayers(canvas,image,[{marks,settings}],preview ? 0 : null);
+}
+
+export function drawFabricLayers(canvas,image,layers,active=null){
+  const preview=active!==null;
   const {width:w,height:h}=canvas;
   const ctx=canvas.getContext("2d");
   ctx.clearRect(0,0,w,h);
   ctx.drawImage(image,0,0,w,h);
-  let buffers=preview && previewBuffers.get(canvas);
+  let buffers=previewBuffers.get(canvas);
   if(!buffers || buffers.layer.width!==w || buffers.layer.height!==h){
     buffers={layer:surface(w,h)};
-    if(preview)previewBuffers.set(canvas,buffers);
+    previewBuffers.set(canvas,buffers);
   }
+  for (const [i,item] of layers.entries()) {
+    if (!item.hidden && item.marks.length) composite(ctx,image,item,buffers,w,h,preview,i);
+  }
+  if(preview && !layers[active]?.hidden) drawGuide(ctx,layers[active]?.marks || [],w,h);
+}
+
+function composite(ctx,image,{marks,settings},buffers,w,h,preview,index) {
   const layer=buffers.layer, paint=layer.getContext("2d");
   paint.globalCompositeOperation="source-over";
   paint.fillStyle="#000";
@@ -71,7 +83,7 @@ export function drawFabric(canvas,image,marks,settings,preview=false){
     }
   }
   if(!preview && !paint.getImageData(0,0,w,h).data.some((value,i)=>i%4===3 && value>0))
-    throw new Error("The selection is empty. Draw over the area to cover.");
+    throw new Error(`Layer ${index+1} is empty. Draw a selection or clear that layer.`);
   paint.globalCompositeOperation="source-in";
   paint.fillStyle=settings.colour;
   if(settings.tile){
@@ -104,7 +116,9 @@ export function drawFabric(canvas,image,marks,settings,preview=false){
   ctx.globalCompositeOperation="source-atop";
   ctx.drawImage(layer,0,0);
   ctx.restore();
-  if(preview){
+}
+
+function drawGuide(ctx,marks,w,h){
     const last=marks.at(-1);
     if(last?.type==="outline"){
       ctx.save();ctx.beginPath();
@@ -114,7 +128,6 @@ export function drawFabric(canvas,image,marks,settings,preview=false){
       for(const [x,y] of last.points)ctx.fillRect(x*w-3,y*h-3,6,6);
       ctx.restore();
     }
-  }
 }
 
 export function imageFile(canvas,name){

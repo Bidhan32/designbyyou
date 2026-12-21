@@ -384,7 +384,7 @@ function resourceSnapshotsEqual(
     );
 }
 
-function useCachedImage(source) {
+export function useCachedImage(source) {
     const [
         snapshot,
         setSnapshot

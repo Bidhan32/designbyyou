@@ -1,3 +1,4 @@
+import { isCustomFabric } from "./CustomFabric.js";
 import { textiles, shading, paintTextile, paintShade } from "./TextileBrush.js";
 
 // Geometry is in document units. Store the path and style, never a bitmap per repeat.
@@ -18,7 +19,9 @@ export const fashionBrushes = [
 ].map(([id,name,size,pitch,color]) => ({id,name,size,pitch,color,group:"Trims",opacity:1,spacing:1}))
   .concat(textiles,shading);
 
-export const fashionPreset = id => fashionBrushes.find(item => item.id === id);
+export const fashionPreset = id => isCustomFabric(id)
+  ? {id, name:"Custom fabric", group:"Fabrics", size:96, spacing:1, opacity:1, color:"#ffffff"}
+  : fashionBrushes.find(item => item.id === id);
 const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
 export function fashionPath(points, straight) {
   if (!straight || points.length <= 4) return points;
@@ -53,9 +56,9 @@ export function repeatAlong(points, pitch, visit) {
   }
 }
 
-export function paintFashion(ctx, points, {id, size, spacing, color}) {
+export function paintFashion(ctx, points, {id, size, spacing, color, tile}) {
   const preset = fashionPreset(id);
-  if (!preset || !points.length) return;
+  if (!preset || !points.length || (isCustomFabric(id) && !tile)) return;
   const width = clamp(Number(size) || preset.size, 2, 300);
   const pitch = width * preset.pitch * clamp(Number(spacing) || 1, .55, 3);
   ctx.save();
@@ -64,7 +67,7 @@ export function paintFashion(ctx, points, {id, size, spacing, color}) {
   if (preset.group !== "Trims") {
     const paint = preset.group === "Fabrics" ? paintTextile : paintShade;
     try {
-      paint(ctx,points,id,color || preset.color,width,clamp(Number(spacing)||1,.25,3));
+      paint(ctx,points,id,color || preset.color,width,clamp(Number(spacing)||1,.25,3),tile);
     } finally { ctx.restore(); }
     return;
   }

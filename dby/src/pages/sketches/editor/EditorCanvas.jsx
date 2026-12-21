@@ -709,6 +709,9 @@ function EditorCanvas(
 
   const editingPenAnchors = useFashionEditorStore(state => state.activeTool === EDITOR_TOOLS.PEN && ["add", "delete"].includes(state.shape.penMode));
   const activeTool = useFashionEditorStore((state) => state.activeTool);
+  const brushSize = useFashionEditorStore(state =>
+    state.activeTool === EDITOR_TOOLS.BRUSH ? state.brush.size : 0);
+  const brushRingRef = useRef(null);
 
   const activeLayer = useFashionEditorStore(
     (state) =>
@@ -1311,9 +1314,15 @@ function EditorCanvas(
   const publishPointerPosition = useCallback(() => {
     const information = getPointerInformation();
 
-    if (information) {
-      onPointerPositionChangeRef.current?.(information);
+    const ring = brushRingRef.current;
+    if (ring) {
+      ring.hidden = !information?.insideDocument;
+      if (!ring.hidden) {
+        const { x, y } = information.screenPoint;
+        ring.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
+      }
     }
+    if (information) onPointerPositionChangeRef.current?.(information);
 
     return information;
   }, [getPointerInformation]);
@@ -1853,6 +1862,9 @@ function EditorCanvas(
     (event) => {
       publishPointerPosition();
 
+      if (brushRingRef.current && getNativeEvent(event)?.pointerType === "touch") {
+        brushRingRef.current.hidden = true;
+      }
       if (endTouchGesture(event, "end")) {
         return;
       }
@@ -1868,6 +1880,7 @@ function EditorCanvas(
 
   const handlePointerCancel = useCallback(
     (event) => {
+      if (brushRingRef.current) brushRingRef.current.hidden = true;
       if (endTouchGesture(event, "cancel")) {
         return;
       }
@@ -1891,6 +1904,8 @@ function EditorCanvas(
   );
 
   const handlePointerLeave = useCallback((event) => {
+    if (brushRingRef.current) brushRingRef.current.hidden = true;
+    onPointerPositionChangeRef.current?.(null);
     managerRef.current?.handlePointerLeave(event);
   }, []);
 
@@ -2555,6 +2570,17 @@ function EditorCanvas(
           </Group>
         </Layer>
       </Stage>
+
+      {/* Outside Konva so the guide never appears in saved images or exports. */}
+      {brushSize * zoom >= 4 && !isTouchGesturing && !isPanning && !isSpacePressed && (
+        <div ref={brushRingRef} hidden aria-hidden="true"
+          className="pointer-events-none absolute left-0 top-0 rounded-full border border-white"
+          style={{
+            width: brushSize * zoom, height: brushSize * zoom,
+            borderRadius: "50%", boxShadow: "0 0 0 1px #0009, inset 0 0 0 1px #0006",
+          }}
+        />
+      )}
 
       {editingTextObject && (
         <TextEditOverlay

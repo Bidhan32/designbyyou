@@ -38,7 +38,10 @@ import TrimsDialog from "./TrimsDialog";
 import MockupStudio from "./MockupStudio";
 import {splitBoard} from "./paintSelection";
 import DesignWorkspace from "../../Creator/DesignWorkspace";
+import { assertProjectSize } from "./fabricStorage";
+import { replaceMasks } from "./garmentMaskLayers";
 import FashionBrushDialog from "./FashionBrushDialog";
+import { isCustomFabric } from "../brushes/CustomFabric";
 import { fashionPreset } from "../brushes/StampBrush";
 import ImageFabricDialog from "./ImageFabricDialog";
 import GarmentMaskDialog from "./GarmentMaskDialog";
@@ -1961,6 +1964,11 @@ function ClothingMultiRegionColourPanel({
 Fashion Editor
 =========================================================*/
 
+function checkFabricEdit(state,object,document=state.document) {
+  const objects=object?{...state.objects,[object.id]:object}:state.objects;
+  assertProjectSize({document,layers:state.layers,objects:compactImageObjects(objects),symmetry:state.symmetry},4096);
+}
+
 function FashionEditor() {
   const confirmAction = useConfirmation();
   const navigate = useNavigate();
@@ -2259,7 +2267,17 @@ function FashionEditor() {
   const cameraMemory = useRef(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const [pointerInformation, setPointerInformation] = useState(null);
+  // Updating the desktop coordinate readout must not rerender the editor
+  // on every pen sample. The drawing layer schedules its own preview frames.
+  const coordinatesRef = useRef(null);
+  const setPointerInformation = useCallback(info => {
+    const node = coordinatesRef.current;
+    if (!node) return;
+    const label = info?.insideDocument
+      ? `X ${Math.round(info.documentPoint.x)} Y ${Math.round(info.documentPoint.y)}`
+      : "";
+    if (node.textContent !== label) node.textContent = label;
+  }, []);
 
   const [toast, setToast] = useState(null);
 
@@ -3249,6 +3267,7 @@ function FashionEditor() {
       setSaving?.(true);
 
       try {
+        assertProjectSize(project);
         let response;
 
         if (cloudProjectId) {
@@ -4832,6 +4851,9 @@ function FashionEditor() {
       const requestedUpdates =
         updates && typeof updates === "object" ? updates : {};
 
+      if (requestedUpdates.metadata?.clothingArtworkLayers && requestedUpdates.src) {
+        checkFabricEdit(state,{...currentObject,...requestedUpdates});
+      }
       const nextX = numberOr(requestedUpdates.x ?? currentObject.x, 0);
 
       const nextY = numberOr(requestedUpdates.y ?? currentObject.y, 0);
@@ -5175,6 +5197,10 @@ function FashionEditor() {
             throw new Error("The selected image cannot be replaced.");
           }
 
+          if (operation?.fabricMask) checkFabricEdit(state,{
+            ...currentObject,src:asset.dataUrl,source:asset.dataUrl,dataUrl:asset.dataUrl,imageSource:asset.dataUrl,
+            metadata:{...currentObject.metadata,fabricMask:operation.fabricMask},
+          });
           updateObject(
             currentObject.id,
             {
@@ -5203,6 +5229,7 @@ function FashionEditor() {
               metadata: {
                 ...(currentObject.metadata || {}),
                 paintStudio: operation?.mockup || null,
+                fabricMask: operation?.fabricMask || null,
 
                 originalFileName: asset.fileName,
 
@@ -5227,6 +5254,9 @@ function FashionEditor() {
           return;
         }
 
+        if(operation?.placement?.fabricMask) checkFabricEdit(useFashionEditorStore.getState(),{
+          id:"__new_mask_copy__",type:"image",src:asset.dataUrl,metadata:{fabricMask:operation.placement.fabricMask},
+        });
         await ImageTool.queueAsset(operation?.placement ? { ...asset, ...operation.placement } : asset);
 
         setActiveTool(EDITOR_TOOLS.IMAGE);
@@ -5987,6 +6017,8 @@ function FashionEditor() {
           if (!source) throw new Error("Unable to generate the garment text image.");
         } else if (kind === "studio") {
           if(!payload?.state || !payload.panels || originalId!==payload.objectId)return false;
+        } else if (kind === "pattern" && payload?.maskPanels) {
+          if (payload.objectId !== originalId) return false;
         } else if (kind === "pattern" && payload?.panels && payload.tile) {
           source = payload.tile;
         } else {
@@ -6019,6 +6051,13 @@ function FashionEditor() {
           if(kind==="studio"){
             if(!payload.panels[regionId] && !stack.studio)continue;
             const next={...stack,studio:payload.panels[regionId]||null};
+            nextLayers[regionId]=next;
+            updates.push([regionId,next]);
+            continue;
+          }
+          if (kind==="pattern" && payload?.maskPanels) {
+            const next=replaceMasks(stack,payload.maskPanels[regionId]);
+            if(getPatternLayers(next).length>24) throw new Error("A panel can have up to 24 patterns.");
             nextLayers[regionId]=next;
             updates.push([regionId,next]);
             continue;
@@ -7586,7 +7625,13 @@ function FashionEditor() {
   }, [setActiveTool, selectedClothingArtworkEditable, selectedImageObject, selectedImageLocked,
     selectedObjects, objects, layers, showToast]);
 
-  const fashionBrush = fashionPreset(brush.fashion?.id);
+  const customId = isCustomFabric(brush.fashion?.id) ? brush.fashion.id : null;
+  const fashionBrush = customId ? documentData.fabricBrushes?.find(item=>item.id===customId)
+    : fashionPreset(brush.fashion?.id);
+  // Undoing an import or switching projects must not leave an invisible brush active.
+  useEffect(()=>{
+    if (customId && !fashionBrush) setBrushSettings({fashion:null});
+  },[customId,fashionBrush,setBrushSettings]);
   const selectedStroke = selectedObjects.length === 1 && selectedObjects[0]?.type === OBJECT_TYPES.BRUSH &&
     fashionPreset(selectedObjects[0]?.fashion?.id) ? selectedObjects[0] : null;
   function openFashionBrushes(stroke = null) {
@@ -7601,7 +7646,20 @@ function FashionEditor() {
       } : {},
     });
   }
-  function applyFashionBrush({id, name, color, size, spacing, opacity, straight}) {
+  function applyFashionBrush({id, name, color, size, spacing, opacity, straight}, fabric) {
+    if (fabric) {
+      const state = useFashionEditorStore.getState();
+      if (!state.document.fabricBrushes?.some(item=>item.id===id)) {
+        try {
+          checkFabricEdit(state,null,{...state.document,fabricBrushes:[fabric,...(state.document.fabricBrushes||[])]});
+        } catch(error) { return showToast(error.message,"error"); }
+        state.addFabricBrush(fabric);
+      }
+      if (!useFashionEditorStore.getState().document.fabricBrushes?.some(item=>item.id===id)) {
+        return showToast("Could not add this fabric. Try another image.", "error");
+      }
+      color = colours.primary;
+    }
     const fashion = {id, name, spacing, straight};
     if (fashionDialog.target) {
       const stroke = objects[fashionDialog.target];
@@ -13103,12 +13161,7 @@ function FashionEditor() {
         </div>
 
         <div className="flex shrink-0 items-center gap-4">
-          {pointerInformation?.insideDocument && (
-            <span className="hidden lg:inline">
-              X {Math.round(pointerInformation.documentPoint.x)} Y{" "}
-              {Math.round(pointerInformation.documentPoint.y)}
-            </span>
-          )}
+          <span ref={coordinatesRef} className="hidden lg:inline empty:!hidden" />
 
           <span>{zoomPercentage}%</span>
 
@@ -13905,13 +13958,14 @@ function FashionEditor() {
         }});
       }}/>}
       {maskImageId && selectedImageObject?.id === maskImageId && <ImageFabricDialog
+        saved={selectedImageObject.metadata?.fabricMask}
         placeCopy={Boolean(selectedImageObject.metadata?.paintStudio)}
         source={selectedImageObject.src || selectedImageObject.dataUrl || selectedImageObject.source || selectedImageObject.imageSource || selectedImageObject.asset?.dataUrl}
         onClose={()=>setMaskImageId(null)}
-        onApply={file=>importImageFile(file,selectedImageObject.metadata?.paintStudio?
-          {mode:"place",placement:{placementWidth:selectedImageObject.width,placementHeight:selectedImageObject.height}}:
-          {mode:"replace",objectId:maskImageId})}/>}
-      {fashionDialog && <FashionBrushDialog initial={fashionDialog.initial} editing={Boolean(fashionDialog.target)}
+        onApply={(file,fabricMask)=>importImageFile(file,selectedImageObject.metadata?.paintStudio?
+          {mode:"place",placement:{fabricMask,placementWidth:selectedImageObject.width,placementHeight:selectedImageObject.height}}:
+          {mode:"replace",objectId:maskImageId,fabricMask})}/>}
+      {fashionDialog && <FashionBrushDialog fabrics={documentData.fabricBrushes} initial={fashionDialog.initial} editing={Boolean(fashionDialog.target)}
         onTrims={()=>{setFashionDialog(null);setTrimsOpen(true);}}
         onApply={applyFashionBrush} onClose={()=>setFashionDialog(null)}/>}
       {trimsOpen && <TrimsDialog
@@ -13932,7 +13986,7 @@ function FashionEditor() {
           }
         }}/>}
       {maskGarmentId && maskGarmentId === selectedImageObject?.id && selectedClothingArtworkEditable &&
-        <GarmentMaskDialog template={selectedClothingTemplate} regions={selectedClothingArtworkRegions}
+        <GarmentMaskDialog objectId={maskGarmentId} stacks={selectedClothingArtworkLayers} template={selectedClothingTemplate} regions={selectedClothingArtworkRegions}
           colours={selectedClothingColours} artwork={selectedClothingArtwork}
           onApply={handleMultiRegionArtworkApply} onClose={() => setMaskGarmentId(null)} />}
       <GarmentTemplateBrowser

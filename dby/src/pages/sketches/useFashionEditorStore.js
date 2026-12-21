@@ -1,3 +1,5 @@
+import { mapFabricSources } from "./editor/fabricStorage.js";
+import { validFabric } from "./brushes/CustomFabric.js";
 import { create } from "zustand";
 
 /*=========================================================
@@ -432,6 +434,10 @@ export function createDefaultDocument(
                 "string"
                 ? overrides.background
                 : "#ffffff",
+
+        fabricBrushes: Array.isArray(overrides.fabricBrushes)
+            ? overrides.fabricBrushes.filter(validFabric).map(({id,name,src})=>({id,name,src}))
+            : [],
 
         unit:
             overrides.unit ||
@@ -1217,6 +1223,7 @@ export function compactImageObjects(objects) {
     function compact(object) {
         if (object?.type !== "image" || !object.src?.startsWith?.("data:image/")) return object;
         const copy = { ...object };
+        if (copy.metadata) copy.metadata=mapFabricSources(copy.metadata);
         for (const key of imageAliases) {
             if (copy[key] === copy.src) delete copy[key];
         }
@@ -1322,6 +1329,7 @@ export function normalizeProjectData(
                 );
 
             if (normalizedObject.type === "image" && normalizedObject.src?.startsWith?.("data:image/")) {
+                if (normalizedObject.metadata) normalizedObject.metadata=mapFabricSources(normalizedObject.metadata,true);
                 for (const key of imageAliases) {
                     if (!(key in normalizedObject)) normalizedObject[key] = normalizedObject.src;
                 }
@@ -2090,6 +2098,15 @@ export const useFashionEditorStore =
                             })
                         );
                     },
+
+                addFabricBrush: fabric => {
+                    if (!validFabric(fabric)) return;
+                    commitContentChange("Add fabric brush", state => {
+                        const brushes = state.document.fabricBrushes || [];
+                        if (brushes.some(item => item.id === fabric.id)) return null;
+                        return {document:{...state.document, fabricBrushes:[fabric, ...brushes]}};
+                    });
+                },
 
                 setDocumentBackground:
                     background => {

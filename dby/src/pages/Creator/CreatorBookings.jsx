@@ -1,3 +1,4 @@
+import {activeManufacturing,manufacturingAction,trackingLabels} from "../../components/bookingProgress";
 import MetricList from "../../components/MetricList";
 import { paymentLabel, canResumePayment } from "../../components/bookingProgress";
 "use strict";
@@ -1067,7 +1068,7 @@ export default function CreatorBookings() {
     };
 
     for (const booking of bookings) {
-      const tab = getTabForStatus(booking?.status);
+      const tab = (activeManufacturing(booking) ? "active" : getTabForStatus(booking?.status));
 
       counts[tab] += 1;
     }
@@ -1089,7 +1090,7 @@ export default function CreatorBookings() {
     for (const booking of bookings) {
       const status = normalizeStatus(booking?.status);
 
-      if (CREATOR_ACTION_STATUSES.has(status)) {
+      if (CREATOR_ACTION_STATUSES.has(status) || (activeManufacturing(booking) && booking.tracking_stage==="shipped")) {
         actionRequired += 1;
       }
 
@@ -1098,8 +1099,8 @@ export default function CreatorBookings() {
       }
 
       if (
-        status === BOOKING_STATUS.COMPLETED ||
-        status === BOOKING_STATUS.DELIVERED
+        !activeManufacturing(booking) && (status === BOOKING_STATUS.COMPLETED ||
+        status === BOOKING_STATUS.DELIVERED)
       ) {
         completed += 1;
       }
@@ -1124,7 +1125,7 @@ export default function CreatorBookings() {
     const query = searchQuery.trim().toLowerCase();
 
     return [...bookings]
-      .filter((booking) => getTabForStatus(booking?.status) === activeTab)
+      .filter((booking) => (activeManufacturing(booking) ? "active" : getTabForStatus(booking?.status)) === activeTab)
       .filter((booking) => {
         if (!query) {
           return true;
@@ -1569,6 +1570,12 @@ export default function CreatorBookings() {
                   actionDetails.detail = "Open this booking to choose a time without paying again.";
                 }
 
+                if (activeManufacturing(booking)) {
+                  statusDetails.label="Design complete";
+                  actionDetails.label="View manufacturing";
+                  actionDetails.detail=manufacturingAction(booking,"creator");
+                  statusDetails.description=actionDetails.detail;
+                }
                 const StatusIcon = statusDetails.icon;
 
                 const ActionIcon = actionDetails.icon;
@@ -1624,6 +1631,11 @@ export default function CreatorBookings() {
 
                             {statusDetails.label}
                           </span>
+                          {trackingLabels[booking.tracking_stage] && (
+                            <span className="rounded-md border border-line bg-subtle px-3 py-1.5 text-xs font-semibold text-action">
+                              {trackingLabels[booking.tracking_stage]}
+                            </span>
+                          )}
 
                           <span
                             className="rounded-md border border-line bg-canvas px-3 py-1.5 font-mono text-xs tracking-normal text-muted dark:bg-subtle"

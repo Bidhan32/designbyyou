@@ -2328,6 +2328,7 @@ export function createImageObject({
 
         metadata: {
             ...(asset.paintStudio ? {paintStudio:asset.paintStudio} : {}),
+            ...(asset.fabricMask ? {fabricMask:asset.fabricMask} : {}),
             tool:
                 EDITOR_TOOLS.IMAGE,
 

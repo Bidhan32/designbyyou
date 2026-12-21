@@ -118,7 +118,7 @@ const paypalBookingController = require("../controllers/paypalBookingController"
 const {
   p2pBookingCreateLimiter,
   checkoutConfigLimiter, checkoutReadLimiter, checkoutCheckLimiter, checkoutVerifyLimiter, checkoutEditLimiter,
-  bookingReferenceLimiter,
+  bookingReferenceLimiter, bookingTrackingLimiter,
 } = require("../middlewares/financialRateLimitMiddleware");
 
 const {
@@ -547,6 +547,9 @@ router.put("/:id/try-on-reference", ...newCreatorBookingAccess, bookingReference
 router.get("/:id/design-snapshot", protect, p2pController.getBookingDesignSnapshot);
 
 router.get("/:id/whatsapp-contact", protect, p2pController.getWhatsAppContact);
+router.get("/:id/tracking", protect, p2pController.getTracking);
+router.post("/:id/tracking", ...approvedDesignerAccess, bookingTrackingLimiter, p2pController.postTracking);
+router.post("/:id/tracking/creator", ...creatorAccess, bookingTrackingLimiter, p2pController.creatorTracking);
 
 /* =========================================================
    3. Designer Contract Decisions

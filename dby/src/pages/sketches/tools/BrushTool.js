@@ -735,12 +735,9 @@ function getContainerRectangle(
 
 function getScreenPointFromSample(
     sample,
-    context
+    context,
+    rectangle = getContainerRectangle(context)
 ) {
-    const rectangle =
-        getContainerRectangle(
-            context
-        );
 
     const clientX =
         Number(
@@ -898,10 +895,7 @@ function createBrushPoint(
     options = {}
 ) {
     const screenPoint =
-        getScreenPointFromSample(
-            sample,
-            context
-        );
+        getScreenPointFromSample(sample, context, options.rectangle);
 
     if (
         !screenPoint
@@ -1066,9 +1060,13 @@ function getEventSamples(
                 coalescedEvents.length >
                     0
             ) {
-                return coalescedEvents.slice(
-                    -MAX_COALESCED_SAMPLES
-                );
+                const samples = coalescedEvents.slice(-MAX_COALESCED_SAMPLES);
+                const last = samples.at(-1);
+                if (Number.isFinite(nativeEvent.clientX) && Number.isFinite(nativeEvent.clientY) &&
+                    (last.clientX !== nativeEvent.clientX || last.clientY !== nativeEvent.clientY)) {
+                    samples.push(nativeEvent);
+                }
+                return samples;
             }
         } catch {
             // Fall back to the original event.
@@ -1111,6 +1109,13 @@ function resolveStrokeSettings(
 
     return {
         ...brushState,
+
+        // Fashion strokes inherit a technical pen preset. Smooth the interior
+        // without pulling the tip behind the pointer or moving the endpoints.
+        ...(brushState.fashion && {
+            streamline: 0,
+            smoothing: Math.min(0.4, numberOr(brushState.smoothing, 0.4)),
+        }),
 
         presetId:
             brushState.presetId ||
@@ -1891,10 +1896,7 @@ export function createBrushTool(
             );
     }
 
-    function addEventPoints(
-        event,
-        context
-    ) {
+    function addEventPoints(event, context, finishing = false) {
         if (
             !session
         ) {
@@ -1929,18 +1931,19 @@ export function createBrushTool(
         let addedCount =
             0;
 
-        getEventSamples(
-            event
-        ).forEach(
-            sample => {
+        // Read layout once per event, including high-frequency pen batches.
+        const rectangle = getContainerRectangle(context);
+        const samples = getEventSamples(event);
+        samples.forEach(
+            (sample, index) => {
                 const point =
                     createBrushPoint(
                         sample,
                         context,
                         state,
                         {
-                            clampToDocument:
-                                true,
+                            rectangle,
+                            clampToDocument: true,
 
                             symmetry:
                                 session.symmetry,
@@ -1951,10 +1954,7 @@ export function createBrushTool(
 
                 if (
                     point &&
-                    session.engine
-                        .addPoint(
-                            point
-                        )
+                    session.engine.addPoint(point, finishing && index === samples.length - 1)
                 ) {
                     addedCount +=
                         1;
@@ -2098,12 +2098,8 @@ export function createBrushTool(
                 numberOr(
                     options.minimumPointDistance,
 
-                    numberOr(
-                        strokeSettings.size,
-                        4
-                    ) *
-                    0.015 /
-                    zoom
+                    // A broad brush still needs sub-pixel screen precision.
+                    Math.min(0.75, numberOr(strokeSettings.size, 4) * 0.015) / zoom
                 )
             );
 
@@ -2305,10 +2301,7 @@ export function createBrushTool(
         as non-cancelable after gesture handling.
         */
 
-        addEventPoints(
-            event,
-            context
-        );
+        addEventPoints(event, context, true);
 
         clearPreviewFrame();
 

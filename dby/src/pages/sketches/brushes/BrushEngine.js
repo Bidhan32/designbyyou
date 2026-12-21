@@ -2370,6 +2370,15 @@ export function processBrushStroke(
                 .streamline
         );
 
+    // Streamlining may lag behind the pointer. Anchor both the live
+    // preview and committed stroke to the latest sampled position.
+    if (streamlinedPoints.length > 1) {
+        const tip = reducedPoints.at(-1);
+        streamlinedPoints[streamlinedPoints.length - 1] = {
+            ...streamlinedPoints.at(-1), x: tip.x, y: tip.y,
+        };
+    }
+
     const smoothedPoints =
         smoothBrushPoints(
             streamlinedPoints,
@@ -3068,9 +3077,7 @@ export class BrushEngine {
         return true;
     }
 
-    addPoint(
-        point
-    ) {
+    addPoint(point, finalSample = false) {
         if (
             !this.activeStroke
         ) {
@@ -3114,10 +3121,9 @@ export class BrushEngine {
                 normalizedPoint
             );
 
-        if (
-            distance <
-            this.minimumPointDistance
-        ) {
+        // Keep even a tiny release movement, but leave a stationary tap
+        // as one point so it renders as a round dab.
+        if (distance === 0 || (!finalSample && distance < this.minimumPointDistance)) {
             /*
             Preserve the newest pressure and
             timestamp without adding a large
@@ -3222,9 +3228,7 @@ export class BrushEngine {
         }
 
         if (finalPoint) {
-            this.addPoint(
-                finalPoint
-            );
+            this.addPoint(finalPoint, true);
         }
 
         const processedStroke =

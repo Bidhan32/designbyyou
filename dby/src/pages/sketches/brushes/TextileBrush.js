@@ -149,12 +149,12 @@ function path(ctx,points) {
   if(points.length===2) ctx.lineTo(points[0]+.01,points[1]);
 }
 
-export function paintTextile(ctx,points,id,color,width,scale) {
-  const tile=textileTile(id,color,ctx.canvas);
+export function paintTextile(ctx,points,id,color,width,scale,customTile) {
+  const tile=customTile || textileTile(id,color,ctx.canvas);
   const pattern=ctx.createPattern(tile,"repeat");
   // Establish the path first so only the weave scales, never the stroke.
   path(ctx,points);
-  const ratio=scale*(id==="lace"?112:92)/side;
+  const ratio=scale*(id==="lace"?112:92)/Math.max(tile.width,tile.height);
   ctx.scale(ratio,ratio);
   ctx.lineWidth=width/ratio;
   ctx.strokeStyle=pattern;

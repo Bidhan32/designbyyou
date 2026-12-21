@@ -1,3 +1,4 @@
+import BookingTracking from "../../components/BookingTracking";
 import useDraftAppointment from "../../components/useDraftAppointment";
 import TryOnPhotoHint from "./TryOnPhotoHint";
 import { useGenerationSelection } from "../../components/generationImage";
@@ -1303,6 +1304,8 @@ export default function CreatorBookingDetail() {
         </section>
 
         <div className="mb-7"><BookingNextStep booking={booking} role="creator" /></div>
+
+        <BookingTracking booking={booking} setBooking={setBooking} role="creator" />
 
         {/* Cancelled */}
 

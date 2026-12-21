@@ -36,7 +36,7 @@ function payoutFor(booking, nextCount) {
 const visibleFields = [
   "id", "creator_id", "designer_id", "design_id", "booking_type", "brief_text", "deadline",
   "status", "escrow_locked", "dispute_hold", "created_at", "updated_at", "scheduled_at",
-  "creator_timezone", "stage_started_at", "follow_up_at", "alterations_remaining",
+  "tracking_stage", "creator_timezone", "stage_started_at", "follow_up_at", "alterations_remaining",
   "prototype_file_url", "prototype_message", "prototype_model_url", "prototype_tryon_image_url",
   "delivery_file_url", "delivery_message", "delivery_model_url", "delivery_tryon_image_url",
   "revision_notes", "cancellation_reason", "cancelled_at", "refund_status", "refunded_at",

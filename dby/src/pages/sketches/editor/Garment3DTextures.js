@@ -254,7 +254,11 @@ export function normalizeRegionArtworkStack(value, legacyEntry = null) {
       return {
         id: String(entry.id || `${prefix}-${Date.now()}`).slice(0, 100),
         ...(prefix === "pattern" && entry.outline ? { outline: entry.outline } : {}),
-        ...(prefix === "pattern" && validPanelBox(entry.panelBox) ? { panelBox: entry.panelBox } : {}),
+        ...(prefix === "pattern" && validPanelBox(entry.panelBox) ? {
+          panelBox: entry.panelBox,
+          ...(entry.hidden === true ? {hidden:true} : {}),
+          ...(Number.isInteger(entry.maskOrder) ? {maskOrder:entry.maskOrder} : {}),
+        } : {}),
         type: prefix === "pattern" ? "pattern" : "image",
         source: entry.source,
         text: typeof entry.text === "string" ? sanitizeGarmentText(entry.text) : undefined,
@@ -300,7 +304,7 @@ export function normalizeRegionArtworkStack(value, legacyEntry = null) {
 export async function flattenRegionArtworkStack(templateId, regionId, input) {
   if (!isGarmentRegion(regionId, templateId)) return null;
   const stack = normalizeRegionArtworkStack(input);
-  const patterns = getPatternLayers(stack);
+  const patterns = getPatternLayers(stack).filter(item=>!item.hidden);
   const panelBox = stack.studio?.panelBox || patterns.find(item => item.panelBox)?.panelBox;
   const box = panelBox || getClothingTemplateArtworkBox(templateId, regionId);
   if (!box) return null;

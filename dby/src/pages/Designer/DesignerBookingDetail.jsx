@@ -1,3 +1,4 @@
+import BookingTracking from "../../components/BookingTracking";
 import BookingNextStep from "../../components/BookingNextStep";
 import { deadlineMessage as getDeadlineMessage, canCancelBooking, paymentLabel } from "../../components/bookingProgress";
 import BookingDesignAttachment from "../../components/BookingDesignAttachment";
@@ -1646,6 +1647,8 @@ function DesignerBookingDetail() {
             </div>
           )}
         </section>
+
+        <BookingTracking booking={booking} setBooking={setBooking} role="designer" />
 
         {/*=================================================
         Main details grid

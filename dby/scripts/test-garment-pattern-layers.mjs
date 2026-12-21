@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
+import {emptyMask,readMasks,maskPanels,replaceMasks} from "../src/pages/sketches/editor/garmentMaskLayers.js";
 import { validOutline, clipOutline } from "../src/pages/sketches/editor/garmentMask.js";
 import { CLOTHING_TEMPLATES, createClothingTemplateSvg, getClothingTemplateArtworkRegions } from "../src/pages/sketches/templates/ClothingTemplates.js";
 import { getPatternLayers, withPatternLayers } from "../src/pages/sketches/editor/GarmentPatternLayers.js";
@@ -11,6 +12,40 @@ const first = { id: "first", source: "data:image/png;base64,AA", type: "pattern"
 const second = { id: "second", source: "data:image/png;base64,AQ", type: "pattern" };
 const logo = { id: "logo", source: "data:image/png;base64,Ag" };
 const box = { width: 100, height: 100 };
+
+test("mask layers survive reopening and edits across panels without replacing other artwork",()=>{
+  const boxes={front:{...box,x:0,y:0},back:{...box,x:100,y:0}};
+  const whole={...emptyMask(),mode:"all",source:first.source,opacity:.65};
+  const patch={...emptyMask(),selected:["front"],points:[[0,0],[50,0],[50,50]],source:second.source,hidden:true};
+  const panels=maskPanels([whole,patch],boxes,{});
+  const before={logos:[logo],texts:[logo],patterns:[first]};
+  const stacks={front:replaceMasks(before,panels.front),back:replaceMasks({},panels.back)};
+  const reopened=readMasks(JSON.parse(JSON.stringify(stacks)),["back","front"]);
+  assert.equal(reopened.length,2);
+  assert.equal(reopened[0].opacity,.65);
+  assert.equal(reopened[1].hidden,true);
+  assert.deepEqual(reopened[1].points,patch.points);
+  const edits=maskPanels([reopened[1],reopened[0]],boxes,stacks);
+  assert.deepEqual(edits.front.map(item=>item.id),[patch.id,whole.id]);
+  const cleared=maskPanels([],boxes,stacks);
+  assert.deepEqual(cleared,{front:[],back:[]});
+  const result=replaceMasks(stacks.front,cleared.front);
+  assert.deepEqual(result.patterns,[first]);
+  assert.deepEqual(result.logos,[logo]);
+  assert.deepEqual(result.texts,[logo]);
+  assert.throws(()=>maskPanels([{...patch,points:[]}],boxes,stacks));
+});
+
+test("expanding a split mask never gives two layers the same panel ID",()=>{
+  const panelBox={...box,x:0,y:0};
+  const shared={...first,panelBox,scale:1,opacity:1,rotation:0};
+  const stacks={front:{patterns:[shared]},back:{patterns:[{...shared,scale:2}]}};
+  const split=readMasks(stacks,["front","back"]);
+  split[0].mode="all";
+  const panels=maskPanels(split,{front:panelBox,back:panelBox},stacks);
+  assert.equal(new Set(panels.back.map(p=>p.id)).size,2);
+  assert.equal(panels.back.filter(p=>p.id!==split[0].id).length,1);
+});
 
 test("each garment has exactly one drawable path for every artwork panel", () => {
   for (const template of CLOTHING_TEMPLATES.filter(t => t.editableArtwork)) {

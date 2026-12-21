@@ -48,6 +48,7 @@ export function nextStep(booking, role) {
   if (status === "refund_failed") return "Contact support with this booking ID. Do not make another payment.";
   if (status === "refund_pending") return "Wait for refund confirmation. No further design work is needed.";
   if (status === "cancellation_pending") return "Wait for cancellation and payment checks to finish.";
+  if (activeManufacturing(booking)) return manufacturingAction(booking,role);
   if (completed.has(status)) return designer ? "This booking is complete. Review the earnings in your wallet." : "This booking is complete. You can access the delivered files below.";
   if (closed.has(status)) return "No further work is required. Check the cancellation and payment details below.";
   if (status === "pending" || status === "funded") {
@@ -62,4 +63,36 @@ export function nextStep(booking, role) {
   if (status === "final_production") return designer ? "Prepare and submit the final files for review." : "Wait for the final files. Payment is released when you approve completion.";
   if (["review_final", "review"].includes(status)) return designer ? "Wait for the creator's final review. They may approve completion or request changes." : "Review the final files below. Approving completion releases payment; request changes if needed.";
   return "Refresh for the latest status. Contact support if the next step remains unclear.";
+}
+
+export const trackingLabels={
+  accepted:"Designer accepted", prototype_submitted:"Prototype ready for review",
+  prototype_revision:"Prototype changes requested", prototype_approved:"Prototype approved",
+  final_revision:"Final changes requested", files_submitted:"Final files submitted for review",
+  completed:"Project completed", cancelled:"Booking cancelled", refunded:"Booking refunded",
+  designing:"Design in progress",prototype_work:"Preparing prototype",making:"Production in progress",
+  quality_check:"Quality check", note:"Progress update", final_design:"Preparing final design",
+  manufacturing_requested:"Manufacturing requested", manufacturing_accepted:"Manufacturing accepted",
+  withdrawn:"Manufacturing request withdrawn", declined:"Manufacturing declined", packing:"Packing", shipped:"Shipped",
+  shipment_update:"Shipment details updated",received:"Creator confirmed receipt",
+};
+
+export const manufacturingSteps = [
+  ["manufacturing_requested","Requested"],["manufacturing_accepted","Accepted"],
+  ["making","Production"],["quality_check","Quality check"],["packing","Packing"],
+  ["shipped","Shipped"],["received","Received"],
+];
+
+export function activeManufacturing(booking) {
+  return completed.has(normalize(booking.status)) && !booking.scheduled_at &&
+    manufacturingSteps.some(([kind])=>kind!=="received" && kind===booking.tracking_stage);
+}
+
+export function manufacturingAction(booking,role) {
+  const designer=role==="designer";
+  switch(booking.tracking_stage) {
+    case "manufacturing_requested": return designer ? "Review the manufacturing request." : "Waiting for the designer to respond.";
+    case "shipped": return designer ? "Waiting for the creator to confirm receipt." : "Track your package and confirm when it arrives.";
+    default: return designer ? "Update the creator on manufacturing progress." : "Follow the designer’s production updates.";
+  }
 }

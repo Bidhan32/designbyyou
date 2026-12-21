@@ -21,6 +21,8 @@ import {
     Line,
     Path
 } from "react-konva";
+import { useCachedImage } from "./ImageObject";
+import { isCustomFabric } from "../brushes/CustomFabric";
 import { fashionPath, fashionPreset, paintFashion } from "../brushes/StampBrush";
 
 import {
@@ -1102,7 +1104,15 @@ const StampGeometry =
 Brush Object
 =========================================================*/
 
-const FashionGeometry = memo(function FashionGeometry({object, color, strokeWidth, strokeOpacity, commonAttributes}) {
+function CustomFabricGeometry(props) {
+    const id = props.object.fashion.id;
+    const src = useFashionEditorStore(state => state.document.fabricBrushes?.find(item => item.id === id)?.src);
+    const resource = useCachedImage(src);
+    if (!src || resource.source !== src || !resource.image) return null;
+    return <FashionGeometry {...props} tile={resource.image} />;
+}
+
+const FashionGeometry = memo(function FashionGeometry({object, tile, color, strokeWidth, strokeOpacity, commonAttributes}) {
     const points = fashionPath(toFlatPoints(object.flatPoints || object.points || []), object.fashion.straight);
     if (points.length < 2) return null;
     let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
@@ -1121,7 +1131,7 @@ const FashionGeometry = memo(function FashionGeometry({object, color, strokeWidt
         sceneFunc={context => {
             context.save();
             context.translate(-x,-y);
-            paintFashion(context._context, points, {...object.fashion, color, size:strokeWidth});
+            paintFashion(context._context, points, {...object.fashion, tile, color, size:strokeWidth});
             context.restore();
         }}
         hitFunc={(context, shape) => {
@@ -1969,7 +1979,9 @@ function BrushObject({
                 handleDragEnd
             }
         >
-            {fashionPreset(object.fashion?.id) ? (
+            {isCustomFabric(object.fashion?.id) ? (
+                <CustomFabricGeometry {...{object, color, strokeWidth, strokeOpacity, commonAttributes}} />
+            ) : fashionPreset(object.fashion?.id) ? (
                 <FashionGeometry {...{object, color, strokeWidth, strokeOpacity, commonAttributes}} />
             ) : <>
             {renderMode ===

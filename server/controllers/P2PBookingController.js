@@ -3159,10 +3159,24 @@ exports.getUnifiedPeerPipeline = async (req, res) => {
       [userId],
     );
 
+    // Keep the original booking list available during a rolling migration.
+    const stages = new Map();
+    const ids = pipeline.rows.filter(row=>!row.scheduled_at && !row.needs_appointment).map(row=>row.id);
+    if (ids.length) {
+      try {
+        const events = await db.query(`SELECT DISTINCT ON (booking_id) booking_id,kind
+          FROM booking_tracking_events WHERE booking_id=ANY($1::uuid[])
+          AND kind NOT IN ('note','shipment_update') ORDER BY booking_id,id DESC`,[ids]);
+        for (const event of events.rows) stages.set(event.booking_id,event.kind);
+      } catch(error) {
+        if (error.code!=="42P01") throw error;
+      }
+    }
     return res.status(200).json({
       status: "success",
 
       data: pipeline.rows.map(row => {
+        row.tracking_stage=stages.get(row.id) || null;
         if (row.designer_id === userId) return designerBooking(row);
         const { credited, designer_share_percent, ...booking } = row;
         return booking;
@@ -3191,6 +3205,26 @@ Security:
 - response is explicitly non-cacheable
 =========================================================
 */
+
+function trackingHandler(role) {
+  return async (req,res)=>{
+    const user=getAuthenticatedUserId(req);
+    if (!isUuid(user)) return sendError(res,401,"Authentication is required.");
+    if (!isUuid(req.params.id)) return sendError(res,400,"A valid booking ID is required.");
+    try {
+      const data=await require("../services/bookingTracking").tracking(db,req.params.id,user,role,req.body);
+      res.set("Cache-Control","private, no-store");
+      return res.json({status:"success",data});
+    } catch(error) {
+      if(error.trackingStatus)return sendError(res,error.trackingStatus,error.message);
+      console.error("Booking tracking failed",error.code);
+      return sendError(res,500,"Unable to load booking activity. Please try again.");
+    }
+  };
+}
+exports.getTracking=trackingHandler(null);
+exports.postTracking=trackingHandler("designer");
+exports.creatorTracking=trackingHandler("creator");
 
 exports.getWhatsAppContact = async (req, res) => {
   const userId = getAuthenticatedUserId(req);

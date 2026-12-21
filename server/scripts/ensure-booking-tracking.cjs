@@ -1,0 +1,35 @@
+const path=require("node:path");
+const {Pool}=require("pg");
+const {connectionConfig}=require("../database/schema-tools.cjs");
+const {loadMigrations,migrationStatus,applyMigrations}=require("../database/migration-engine.cjs");
+
+async function ensureTracking(client) {
+  const migrations=loadMigrations(path.join(__dirname,"../database/migrations"));
+  const {pending}=await migrationStatus(client,migrations);
+  const allowed=["0061_booking_tracking.sql","0062_tracking_notifications.sql"];
+  if (pending.some(name=>allowed.includes(name))) {
+    if (pending.some(name=>!allowed.includes(name))) throw new Error("Unrelated migrations pending. Review db:status before deploying.");
+    await applyMigrations(client,migrations);
+  }
+  const {rows:[state]}=await client.query(`SELECT to_regclass('public.booking_tracking_events') IS NOT NULL AND
+    (SELECT count(*) FROM pg_trigger WHERE tgenabled IN ('O','A') AND
+      ((tgrelid='public.bookings'::regclass AND tgname='booking_tracking_milestone') OR
+       (tgrelid=to_regclass('public.booking_tracking_events') AND tgname='booking_tracking_mail'))) = 2 AS ready`);
+  if (!state.ready) throw new Error("Booking tracking schema is incomplete.");
+}
+
+async function run() {
+  const pool=new Pool(connectionConfig());
+  try {
+    const client=await pool.connect();
+    try { await ensureTracking(client); } finally { client.release(); }
+  } finally { await pool.end(); }
+}
+
+if (require.main===module && process.env.RAILWAY_SERVICE_ID) {
+  run().catch(error=>{
+    console.error("Booking tracking prestart failed.",error.code || error.message);
+    process.exitCode=1;
+  });
+}
+module.exports={ensureTracking};
