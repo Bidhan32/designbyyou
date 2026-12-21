@@ -56,7 +56,13 @@ export default function PayPalSandboxButton({ checkoutVersion, bookingId, client
     else {
       script.addEventListener("load", load);
       script.addEventListener("error", fail);
-      if (!existing) { script.src = src; script.dataset.dbyPaypalSdk = "true"; document.head.appendChild(script); }
+      if (!existing) {
+        const nonce = document.querySelector("script[nonce]")?.nonce;
+        if (nonce) {
+          script.nonce = nonce;
+          script.dataset.cspNonce = nonce;
+        }
+        script.src = src; script.dataset.dbyPaypalSdk = "true"; document.head.appendChild(script); }
     }
     return () => { disposed = true; script.removeEventListener("load", load); script.removeEventListener("error", fail); buttons?.close?.(); };
   }, [bookingId, clientId, expectedTotal]);

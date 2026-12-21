@@ -229,6 +229,7 @@ const ResetPassword = () => {
             */
 
       try { localStorage.removeItem("token");
+      localStorage.removeItem("dby:csrf");
 
       localStorage.removeItem("user"); } catch { /* AuthContext is also notified below. */ }
 

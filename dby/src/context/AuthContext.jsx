@@ -1,3 +1,4 @@
+import { clearTrial, reconcileTrial } from "../guestTrial";
 import { AuthContext } from "./AuthContext.helpers.js";
 "use strict";
 
@@ -35,8 +36,9 @@ function clearBookingDrafts() {
 }
 
 function clearStoredAuth() {
+  clearTrial();
   clearBookingDrafts();
-  localStorage.removeItem("token");
+  localStorage.removeItem("dby:csrf");
 
   localStorage.removeItem("user");
 }
@@ -60,7 +62,8 @@ export const AuthProvider = ({ children }) => {
   }, [user]);
   useEffect(() => {
     const sync = event => {
-      if (event.key === "token" || event.key === null) {
+      if (event.key === "dby:csrf" || event.key === null) {
+        clearTrial();
         clearBookingDrafts();
         window.location.reload();
       }
@@ -74,9 +77,15 @@ export const AuthProvider = ({ children }) => {
     =====================================================*/
 
   const loadUser = useCallback(async () => {
-    const token = localStorage.getItem("token");
+    // Discard credentials from earlier bearer-based releases.
+    if (localStorage.getItem("token")) {
+      localStorage.removeItem("token");
+      if (!localStorage.getItem("dby:csrf")) localStorage.removeItem("user");
+    }
+    const csrf = localStorage.getItem("dby:csrf");
 
-    if (!token) {
+    if (!csrf) {
+      reconcileTrial(null);
       clearBookingDrafts();
       setUser(null);
       setSessionError(null);
@@ -88,7 +97,8 @@ export const AuthProvider = ({ children }) => {
     setLoading(true);
     try {
       const currentUser = await requestSession(API, localStorage);
-      if (currentUser === null) clearBookingDrafts();
+      if (currentUser === null) { clearBookingDrafts(); clearTrial(); }
+      else if (currentUser) reconcileTrial(currentUser);
       if (currentUser !== undefined) setUser(currentUser);
       setSessionError(null);
     } catch (error) {
@@ -151,8 +161,8 @@ export const AuthProvider = ({ children }) => {
     Login
     =====================================================*/
 
-  const login = useCallback((userData, token) => {
-    if (!token || !userData) {
+  const login = useCallback((userData, csrfToken) => {
+    if (!csrfToken || !userData) {
       throw new Error("Login response is missing authentication data.");
     }
 
@@ -160,7 +170,7 @@ export const AuthProvider = ({ children }) => {
     clearBookingDrafts();
     sessionStorage.removeItem("session-ended");
     setDeadline(null);
-    localStorage.setItem("token", token);
+    localStorage.setItem("dby:csrf", csrfToken);
 
     /*
                 Kept temporarily for compatibility.
@@ -170,6 +180,7 @@ export const AuthProvider = ({ children }) => {
 
     localStorage.setItem("user", JSON.stringify(userData));
 
+    reconcileTrial(userData, true);
     setUser(userData);
   }, []);
 
@@ -178,7 +189,7 @@ export const AuthProvider = ({ children }) => {
     =====================================================*/
 
   const logout = useCallback(async () => {
-    const token = localStorage.getItem("token");
+    const csrf = localStorage.getItem("dby:csrf");
     clearStoredAuth();
 
     setUser(null);
@@ -189,11 +200,11 @@ export const AuthProvider = ({ children }) => {
             */
 
     try {
-      if (token) await API.post("/auth/logout", {}, { headers: { Authorization: `Bearer ${token}` }, timeout: 5000 });
+      if (csrf) await API.post("/auth/logout", {}, { headers: { "X-CSRF-Token": csrf }, timeout: 5000 });
     } catch {
       // Local logout still works offline; server expiry remains enforced.
     } finally {
-      if (!localStorage.getItem("token")) window.location.assign("/login");
+      if (!localStorage.getItem("dby:csrf")) window.location.assign("/login");
     }
   }, []);
 
@@ -204,16 +215,20 @@ export const AuthProvider = ({ children }) => {
     =====================================================*/
 
   const refreshUser = useCallback(async () => {
-    const token = localStorage.getItem("token");
+    const csrf = localStorage.getItem("dby:csrf");
 
-    if (!token) {
+    if (!csrf) {
+      clearTrial();
       setUser(null);
 
       return null;
     }
 
     const currentUser = await requestSession(API, localStorage);
-    if (currentUser !== undefined) setUser(currentUser);
+    if (currentUser !== undefined) {
+      if (currentUser) reconcileTrial(currentUser); else clearTrial();
+      setUser(currentUser);
+    }
     setSessionError(null);
     return currentUser;
   }, []);

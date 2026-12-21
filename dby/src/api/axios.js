@@ -18,6 +18,7 @@ const API = axios.create({
   baseURL: import.meta.env.VITE_API_URL || "http://localhost:8080/api/v1",
 
   timeout: 30000,
+  withCredentials: true,
 });
 
 /*=========================================================
@@ -26,13 +27,13 @@ Request Interceptor
 
 API.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem("token");
-
-    if (token && !config.headers?.Authorization) {
-      config.headers = config.headers || {};
-
-      config.headers.Authorization = `Bearer ${token}`;
+    const target = new URL(API.getUri(config), window.location.origin);
+    if (target.origin !== new URL(API.defaults.baseURL, window.location.origin).origin) {
+      throw new Error("Unexpected API destination.");
     }
+    config.headers["X-DBY-Request"] = "web";
+    const csrf = localStorage.getItem("dby:csrf");
+    if (csrf && !config.headers["X-CSRF-Token"]) config.headers["X-CSRF-Token"] = csrf;
 
     return config;
   },
@@ -47,6 +48,7 @@ Session Failure Codes
 =========================================================*/
 
 const INVALID_SESSION_CODES = new Set([
+  "AUTHENTICATION_REQUIRED",
   "SESSION_ENDED",
   "TOKEN_EXPIRED",
   "INVALID_TOKEN",
@@ -93,15 +95,15 @@ API.interceptors.response.use(
         ACCOUNT_NOT_FOUND
         -------------------------------------------------*/
 
-    const sentToken = error.config?.headers?.Authorization;
-    const currentToken = localStorage.getItem("token");
-    if (currentToken && sentToken === `Bearer ${currentToken}` && code === "ADMIN_STEP_UP_REQUIRED") {
+    const sentToken = error.config?.headers?.["X-CSRF-Token"];
+    const currentToken = localStorage.getItem("dby:csrf");
+    if (currentToken && sentToken === currentToken && code === "ADMIN_STEP_UP_REQUIRED") {
       window.dispatchEvent(new Event("auth:admin-verification"));
     }
-    if (currentToken && sentToken === `Bearer ${currentToken}` &&
+    if (currentToken && sentToken === currentToken &&
         ((status === 401 && INVALID_SESSION_CODES.has(code)) ||
-         (status === 403 && code === "ACCOUNT_SUSPENDED"))) {
-      localStorage.removeItem("token");
+         (status === 403 && ["ACCOUNT_SUSPENDED", "SESSION_MISMATCH"].includes(code)))) {
+      localStorage.removeItem("dby:csrf");
 
       localStorage.removeItem("user");
 

@@ -144,8 +144,10 @@ function getJwtSecret() {
   }
   return secret;
 }
-async function signToken(id, role, tokenVersion, factor) {
-  return require("../services/authSessions").issue(id, role, tokenVersion, getJwtSecret(), factor);
+const {startBrowserSession, clearBrowserSession} = require("../middlewares/browserSession");
+function signIn(res, id, role, tokenVersion, factor) {
+  return startBrowserSession(res, csrf =>
+    require("../services/authSessions").issue(id, role, tokenVersion, getJwtSecret(), factor, csrf));
 }
 /*=========================================================
 1. REGISTER
@@ -591,7 +593,7 @@ exports.verifyEmail = async (req, res) => {
       status: "success",
       message: designerWaiting ? "Email verified. Your designer account must be approved by an admin before you can sign in." : "Email verified successfully. You can now sign in.",
       ...(loginChallenge && !designerWaiting && ["creator", "designer"].includes(normalizeRole(result.rows[0].role))
-        ? { token: await signToken(result.rows[0].id, normalizeRole(result.rows[0].role), Number(result.rows[0].token_version)) }
+        ? await signIn(res, result.rows[0].id, normalizeRole(result.rows[0].role), Number(result.rows[0].token_version))
         : {}),
     });
   } catch (error) {
@@ -908,7 +910,7 @@ exports.login = async (req, res) => {
         message: "Unable to load this account.",
       });
     }
-    const token = await signToken(
+    const session = await signIn(res,
       preUser.id,
       role,
       Number(preUser.token_version ?? 0),
@@ -916,7 +918,7 @@ exports.login = async (req, res) => {
     );
     return res.status(200).json({
       status: "success",
-      token,
+      ...session,
       user,
     });
   } catch (error) {
@@ -1274,6 +1276,7 @@ exports.resetPassword = async (req, res) => {
         message: "Invalid or expired reset code.",
       });
     }
+    clearBrowserSession(res);
     return res.status(200).json({
       status: "success",
       message:

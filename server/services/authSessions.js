@@ -4,10 +4,10 @@ const jwt = require("jsonwebtoken");
 const db = require("../config/db");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-async function issue(id, role, tokenVersion, secret, factor = null) {
+async function issue(id, role, tokenVersion, secret, factor = null, csrf = null) {
   const sid = crypto.randomUUID();
   // Preserve shorter configured lifetimes, but never exceed 24 hours.
-  const candidate = jwt.sign({ id, role, tokenVersion, sid }, secret, {
+  const candidate = jwt.sign({ id, role, tokenVersion, sid, ...(csrf ? { csrf } : {}) }, secret, {
     algorithm: "HS256", expiresIn: process.env.JWT_EXPIRES_IN || "24h",
   });
   const claims = jwt.decode(candidate);
@@ -51,6 +51,7 @@ async function status(req, res) {
 async function logout(req, res, next) {
   try {
     await db.query("UPDATE auth_sessions SET revoked_at=clock_timestamp() WHERE id=$1 AND user_id=$2", [req.auth.sessionId,req.user.id]);
+    require("../middlewares/browserSession").clearBrowserSession(res);
     res.json({ status: "success" });
   } catch (error) { next(error); }
 }

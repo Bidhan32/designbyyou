@@ -12,7 +12,7 @@ const AdminLayout = () => {
     
     useEffect(() => {
         const verifySession = () => {
-            const token = localStorage.getItem('token');
+            const token = localStorage.getItem('dby:csrf');
             if (!token) {
                 // Using .replace ensures they can't "Back" into the dashboard
                 window.location.replace('/login');

@@ -1,8 +1,8 @@
 // Only input events renew a session. Polling, rendering and autosave never do.
 export function monitorSession({ api, storage, target = window, documentTarget = document, onDeadline }) {
-  const token = storage.getItem("token");
+  const token = storage.getItem("dby:csrf");
   let stopped = false, busy = false, dirty = false, lastSent = 0;
-  const current = () => !stopped && storage.getItem("token") === token;
+  const current = () => !stopped && storage.getItem("dby:csrf") === token;
   async function check() {
     if (!current() || busy) return;
     busy = true;
@@ -10,8 +10,8 @@ export function monitorSession({ api, storage, target = window, documentTarget =
     dirty = false;
     try {
       const response = touch
-        ? await api.post("/auth/session/activity", {}, { headers: { Authorization: `Bearer ${token}` } })
-        : await api.get("/auth/session", { headers: { Authorization: `Bearer ${token}` } });
+        ? await api.post("/auth/session/activity", {}, { headers: { "X-CSRF-Token": token } })
+        : await api.get("/auth/session", { headers: { "X-CSRF-Token": token } });
       if (current()) onDeadline(response.data.session.idle_expires_at);
     } catch {
       // The API interceptor handles confirmed expiry. An outage is not a logout.

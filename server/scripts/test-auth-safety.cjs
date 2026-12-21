@@ -8,7 +8,7 @@ process.env.OTP_SECRET = crypto.randomBytes(32).toString("hex");
 process.env.NODE_ENV = "test";
 const id = crypto.randomUUID();
 const current = { id, role: "creator", is_email_verified: true, approval_status: "approved", token_version: 0 };
-function response() { return { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } }; }
+function response() { return { set(){return this}, cookie(name,value,options){this.cookieData={name,value,options}}, clearCookie(){}, statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } }; }
 function challenge(payload = {}, expiresIn = "10m") {
   return jwt.sign({ id, email: "test@example.invalid", purpose: "email_verification_login", version: 0, ...payload }, process.env.JWT_SECRET, { algorithm: "HS256", expiresIn });
 }
@@ -114,7 +114,7 @@ for (const [name, value] of [["expired", () => challenge({}, -1)], ["wrong email
 test("only atomic code consumption with a login challenge can issue a session", async () => {
   const s = setup(); const res = response();
   await s.controller.verifyEmail({ body: { email: "test@example.invalid", otp: "123456", login_challenge: challenge() } }, res);
-  assert.equal(res.statusCode, 200); assert.equal(jwt.verify(res.body.token, process.env.JWT_SECRET).tokenVersion, 0);
+  assert.equal(res.statusCode, 200); assert.equal(res.body.token, undefined); assert.equal(res.cookieData.options.httpOnly,true); assert.equal(jwt.verify(res.cookieData.value, process.env.JWT_SECRET).csrf, res.body.csrfToken);
   assert.match(s.calls[0].sql, /token_version = \$4/); assert.match(s.calls[0].sql, /<> 'suspended'/);
   assert.equal(s.calls[0].values[2], id);
   const standalone = response(); await setup().controller.verifyEmail({ body: { email: "test@example.invalid", otp: "123456" } }, standalone);
@@ -227,4 +227,40 @@ test("issued sessions cap long JWT lifetimes at 24 hours without storing the bea
     const short = jwt.verify(await sessions.issue(id,"creator",0,process.env.JWT_SECRET),process.env.JWT_SECRET);
     assert.equal(short.exp-short.iat,7200);
   } finally { if(previous === undefined) delete process.env.JWT_EXPIRES_IN; else process.env.JWT_EXPIRES_IN=previous; }
+});
+
+test("production session cookie is host-only, secure, HttpOnly and cleared with matching scope",async()=>{
+  const original=process.env.NODE_ENV;
+  try {
+    process.env.NODE_ENV="production";
+    const browser=require("../middlewares/browserSession");
+    const res=response();
+    const session=await browser.startBrowserSession(res, csrf=>token({csrf}));
+    const {name,value,options}=res.cookieData;
+    assert.equal(name,"__Host-dby_session");
+    assert.ok(options.secure && options.httpOnly && options.expires instanceof Date);
+    assert.equal(options.path,"/");
+    assert.equal(options.domain,undefined);
+    assert.equal(options.sameSite,"lax");
+    assert.equal(session.token,undefined);
+    assert.equal(jwt.verify(value,process.env.JWT_SECRET).csrf,session.csrfToken);
+    const result=await protect(setup(),value);
+    assert.equal(result.next,false);
+    assert.equal(result.res.statusCode,403);
+    res.clearCookie=(key,opts)=>{assert.equal(key,name);assert.deepEqual({...opts,expires:options.expires},options);};
+    browser.clearBrowserSession(res);
+  } finally {process.env.NODE_ENV=original;}
+});
+
+test("session writes require a trusted origin and browser header",()=>{
+  const guard=require("../middlewares/browserSession").guardBrowserWrites(origin=>origin==="https://dby.studio");
+  for(const origin of [undefined,"null","https://unrelated.invalid","https://dby.studio"]) {
+    for(const header of [undefined,"web"]){
+      const res=response();
+      let allowed=false;
+      guard({method:"POST",path:"/auth/login",headers:{origin,"x-dby-request":header}},res,()=>{allowed=true;});
+      assert.equal(allowed,origin==="https://dby.studio" && header==="web");
+      if(!allowed)assert.equal(res.statusCode,403);
+    }
+  }
 });

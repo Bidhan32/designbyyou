@@ -25,6 +25,7 @@ jobs:
       - run: npm run build
       - run: npm run check:bundle
       - run: node scripts/test-static-serving.cjs
+      - run: node --test scripts/test-browser-security.cjs scripts/test-guest-security.mjs scripts/test-guest-editor.cjs
   backend:
     runs-on: ubuntu-latest
     services:

@@ -1,3 +1,4 @@
+import { validateGuestProject } from "./guestProject";
 import { beginDesignTrial, currentTrial, finishTrial } from "../../../guestTrial";
 import { useConfirmation } from "../../../components/ConfirmationProvider";
 import { fashionPreviewForm, previewPng } from "../../../components/fashionPreview";
@@ -1972,6 +1973,7 @@ function checkFabricEdit(state,object,document=state.document) {
 
 function FashionEditor({ guest = false }) {
   const accessDialog = useRef(null);
+  const [transferError, setTransferError] = useState("");
   const [incoming] = useState(() => {
     if (guest || window.location.pathname !== CREATOR_EDITOR_ROUTE) return null;
     const trial = currentTrial();
@@ -2367,15 +2369,29 @@ function FashionEditor({ guest = false }) {
       newDocument();
       return;
     }
-    loadProject(incoming.project);
-    useFashionEditorStore.setState(state => ({ persistence: { ...state.persistence, dirty: true } }));
-    finishTrial(incoming.id);
+    try {
+      validateGuestProject(incoming.project);
+      loadProject(incoming.project);
+      useFashionEditorStore.setState(state => ({ persistence: { ...state.persistence, dirty: true } }));
+    } catch {
+      newDocument();
+      setTransferError("We could not verify your guest design. No changes were saved.");
+    } finally {
+      finishTrial(incoming.id);
+    }
   }, [incoming, loadProject, newDocument]);
 
   function continueDesign(path) {
-    const suffix = beginDesignTrial(getProjectData({ compact: true }));
-    accessDialog.current?.close();
-    navigate(path + suffix, { replace: true });
+    try {
+      const project = getProjectData({ compact: true });
+      validateGuestProject(project);
+      const suffix = beginDesignTrial(project);
+      accessDialog.current?.close();
+      newDocument();
+      navigate(path + suffix, { replace: true });
+    } catch {
+      setTransferError("Your design is still open. Check the images and keep the project under 25 MB before continuing.");
+    }
   }
 
   const { drafts: recoveryDrafts, error: draftError, saved: markDraftSaved, discard: discardDraft } = useDraftRecovery(useFashionEditorStore, guest ? null : signedInUser?.id);
@@ -11830,8 +11846,9 @@ function FashionEditor({ guest = false }) {
           <span>Guest editor<span className="hidden sm:inline"> · Sign in to save, download or share</span></span>
           <button type="button" className="min-h-11 font-bold text-action" onClick={requireCreator}>Sign in</button>
         </div>}
-        <dialog ref={accessDialog} role="dialog" aria-modal="true" aria-labelledby="guest-access-title"
+        <dialog onClose={() => setTransferError("")} ref={accessDialog} role="dialog" aria-modal="true" aria-labelledby="guest-access-title"
           className="m-auto w-[min(92vw,400px)] rounded-2xl border border-line bg-surface p-6 text-ink backdrop:bg-black/60">
+          {transferError && <p role="alert">{transferError}</p>}
           <h2 id="guest-access-title" className="text-xl font-bold">Keep your design</h2>
           <p className="my-4 text-sm text-muted">Sign in with a creator account to save, export, share or use AI tools. Keep this tab open and finish signing in within an hour to continue your design.</p>
           <button type="button" className="min-h-11 w-full rounded-lg bg-action font-semibold text-on-action" onClick={() => continueDesign("/login")}>Sign in</button>
@@ -11839,6 +11856,7 @@ function FashionEditor({ guest = false }) {
           <button type="button" className="mt-1 min-h-11 w-full text-sm" onClick={() => accessDialog.current.close()}>Continue as guest</button>
         </dialog>
       </>}
+      {!guest && transferError && <p role="alert" className="p-3 text-sm">{transferError}</p>}
       {draftError && <div role="alert" className="shrink-0 bg-subtle p-3 text-sm text-action">{draftError}</div>}
       {recoveryDrafts.length > 0 && <div className="shrink-0 border-b border-line bg-surface p-2 text-sm">
         <button type="button" className="underline" aria-expanded={recoveryOpen} onClick={() => setRecoveryOpen(value => !value)}>

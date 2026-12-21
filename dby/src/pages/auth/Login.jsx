@@ -89,16 +89,16 @@ const Login = () => {
       /*-------------------------------------------------
       Validate Login Response
       -------------------------------------------------*/
-      if (data?.status !== "success" || !data?.token || !data?.user) {
+      if (data?.status !== "success" || !data?.csrfToken || !data?.user) {
         throw new Error("Invalid login response.");
       }
       /*-------------------------------------------------
       Save Authentication
       AuthContext stores:
-      - JWT token
+      - CSRF header value
       - current user
       -------------------------------------------------*/
-      login(data.user, data.token);
+      login(data.user, data.csrfToken);
       /*-------------------------------------------------
       Clear Verification Trace
       A successful login means the account passed all

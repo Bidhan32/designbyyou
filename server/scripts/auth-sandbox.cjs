@@ -16,8 +16,26 @@ const mails = [];
 async function step(name, action) { await action(); report.checks.push(name); console.log(`PASS ${name}`); }
 function expect(r, status) { assert.ok([status].flat().includes(r.status), `Expected ${status}, received ${r.status}: ${r.body.message || "unexpected response"}`); return r.body; }
 async function api(route, body, token, method = body === undefined ? "GET" : "POST") {
-  const r = await fetch(origin + "/api/v1" + route, { method, headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(30000) });
-  return { status: r.status, body: await r.json() };
+  const headers = { "Content-Type":"application/json", Origin:"http://localhost:5173", "X-DBY-Request":"web" };
+  if (typeof token === "string") headers.Authorization = "Bearer " + token;
+  else if (token) Object.assign(headers,token);
+  let payload = JSON.stringify(body);
+  if (route === "/auth/register") {
+    payload = new FormData();
+    for (const [key,value] of Object.entries(body)) payload.append(key,String(value));
+    const bytes = await require("sharp")({create:{width:8,height:8,channels:3,background:"#fff"}}).png().toBuffer();
+    payload.append("identityDocument",new Blob([bytes],{type:"image/png"}),"fixture.png");
+    delete headers["Content-Type"];
+  }
+  const r = await fetch(origin + "/api/v1" + route, { method, headers, body:payload, signal: AbortSignal.timeout(30000) });
+  const data=await r.json();
+  assert.equal(data.token,undefined);
+  if (data.csrfToken) {
+    const cookie=r.headers.get("set-cookie");
+    assert.ok(cookie?.includes("HttpOnly") && cookie.includes("SameSite=Lax"));
+    data.sessionFixture = { Cookie:cookie.split(";")[0], "X-CSRF-Token":data.csrfToken };
+  }
+  return {status:r.status,body:data};
 }
 const signed = (id, version = 0, claims = {}) => sandboxToken(isolated.pool, id, process.env.JWT_SECRET, version, claims);
 const hashOtp = code => crypto.createHmac("sha256", process.env.OTP_SECRET).update(code).digest("hex");
@@ -33,6 +51,7 @@ function code(email) {
 }
 async function main() {
   process.env.NODE_ENV = "test";
+  process.env.IDENTITY_DOCUMENT_KEY = crypto.randomBytes(32).toString("hex");
   process.env.JWT_SECRET = crypto.randomBytes(48).toString("hex");
   process.env.OTP_SECRET = crypto.randomBytes(32).toString("hex");
   process.env.STRIPE_SECRET_KEY = "sk_test_noProviderCalls";
@@ -44,7 +63,7 @@ async function main() {
   let registered, loginToken, loginChallenge;
   const email = `${crypto.randomUUID()}@example.invalid`;
   await step("Registration hashes passwords and OTPs, ignores privileged fields, and blocks duplicate email", async () => {
-    const body = { role: "creator", full_name: "Auth Test", email, password, confirm_password: password, is_email_verified: true, token_version: 99, approval_status: "approved" };
+    const body = { role: "creator", full_name: "Auth Test", date_of_birth:"1990-01-01",city:"Kathmandu",country:"Nepal",phone:"+9779812345678", email, password, confirm_password: password, is_email_verified: true, token_version: 99, approval_status: "approved" };
     registered = expect(await api("/auth/register", body), 201).userId;
     const u = await row(registered); assert.equal(u.is_email_verified, false); assert.equal(u.token_version, 0);
     assert.notEqual(u.password_hash, password); assert.ok(await bcrypt.compare(password, u.password_hash));
@@ -64,11 +83,18 @@ async function main() {
     assert.equal((await row(registered)).email_verification_otp_hash, hashOtp(code(email)));
     if (code(email) !== old) expect(await api("/auth/verify-otp", { email, otp: old }), 400);
     const verified = expect(await api("/auth/verify-otp", { email, otp: code(email), login_challenge: loginChallenge }), 200);
-    assert.ok(verified.token); expect(await api("/auth/me", undefined, verified.token), 200);
+    assert.ok(verified.sessionFixture); expect(await api("/auth/me", undefined, verified.sessionFixture), 200);
+    const credentials = verified.sessionFixture;
+    expect(await api("/auth/session/activity", {}, {Cookie:credentials.Cookie}),403);
+    expect(await api("/auth/session/activity", {}, {...credentials,"X-CSRF-Token":"wrong"}),403);
+    expect(await api("/auth/session/activity", {}, {...credentials,"X-DBY-Request":""}),403);
+    expect(await api("/auth/session/activity", {}, credentials),200);
+    expect(await api("/auth/logout", {}, credentials),200);
+    expect(await api("/auth/me", undefined, credentials),401);
     const replay = expect(await api("/auth/verify-otp", { email, otp: code(email), login_challenge: loginChallenge }), 200);
-    assert.equal(replay.token, undefined);
+    assert.equal(replay.sessionFixture, undefined);
     const u = await row(registered); assert.equal(u.is_email_verified, true); assert.equal(u.email_verification_otp_hash, null);
-    loginToken = expect(await api("/auth/login", { email, password }), 200).token;
+    loginToken = expect(await api("/auth/login", { email, password }), 200).sessionFixture;
     const me = expect(await api("/auth/me", undefined, loginToken), 200).data;
     assert.equal(me.id, registered); assert.equal(me.password_hash, undefined); assert.equal(me.password_reset_otp_hash, undefined);
   });
@@ -90,7 +116,7 @@ async function main() {
     assert.ok(await bcrypt.compare(body.newPassword, u.password_hash));
     expect(await api("/auth/me", undefined, loginToken), 401);
     expect(await api("/auth/login", { email, password }), 401);
-    loginToken = expect(await api("/auth/login", { email, password: body.newPassword }), 200).token;
+    loginToken = expect(await api("/auth/login", { email, password: body.newPassword }), 200).sessionFixture;
   });
   await step("Concurrent password changes revoke once and invalidate outstanding recovery codes", async () => {
     expect(await api("/auth/forgot-password", { email }), 200); const resetCode = code(email);

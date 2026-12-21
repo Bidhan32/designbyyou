@@ -13,7 +13,7 @@ export default function VerifyOTP() {
   const navigate = useNavigate();
   const [email, setEmail] = useState(() => String(location.state?.email || readSession(EMAIL_KEY)).trim().toLowerCase());
   const { login } = useAuth();
-  const pendingAccess = useRef(null);
+  const pendingCsrf = useRef(null);
   const [loginChallenge] = useState(() => {
     try { const saved = JSON.parse(readSession("pending_verification_login") || "{}"); return saved.email === email ? saved.token : ""; }
     catch { return ""; }
@@ -32,7 +32,7 @@ export default function VerifyOTP() {
     return () => window.clearTimeout(timer);
   }, [cooldown]);
   const handleEmail = event => {
-    pendingAccess.current = null; setEmail(event.target.value); setOtp(""); setError(""); setNotice("");
+    pendingCsrf.current = null; setEmail(event.target.value); setOtp(""); setError(""); setNotice("");
     saveSession(EMAIL_KEY, event.target.value.trim().toLowerCase());
     navigate(location.pathname + location.search, { replace: true, state: { ...location.state, email: event.target.value, message: "" } });
   };
@@ -47,18 +47,18 @@ export default function VerifyOTP() {
     if (!/^\d{6}$/.test(otp)) { setError("Enter the six-digit verification code."); return; }
     setLoading(true);
     try {
-      if (!pendingAccess.current) {
+      if (!pendingCsrf.current) {
         const { data } = await API.post("/auth/verify-otp", { email: email.trim().toLowerCase(), otp,
           ...(loginChallenge ? { login_challenge: loginChallenge } : {}) });
         if (data?.status !== "success") throw new Error("Invalid response");
-        if (!data.token) {
+        if (!data.csrfToken) {
           saveSession(EMAIL_KEY, ""); saveSession("pending_verification_login", ""); setVerifiedMessage(data.message || "Your email verification is complete."); setVerified(true); return;
         }
-        pendingAccess.current = data.token;
+        pendingCsrf.current = data.csrfToken;
       }
-      const { data: session } = await API.get("/auth/me", { headers: { Authorization: "Bearer " + pendingAccess.current } });
+      const { data: session } = await API.get("/auth/me", { headers: { "X-CSRF-Token": pendingCsrf.current } });
       if (session?.status !== "success" || !session.data?.id) throw new Error("Unable to load account");
-      login(session.data, pendingAccess.current);
+      login(session.data, pendingCsrf.current);
       saveSession(EMAIL_KEY, ""); saveSession("pending_verification_login", "");
       navigate(session.data.role === "creator" ? creatorDestination() : session.data.role === "designer" ? "/designer/explore" : "/unauthorized", { replace: true });
     } catch (err) { failure(err, "We couldn’t verify this code. Try again or request a new one."); }

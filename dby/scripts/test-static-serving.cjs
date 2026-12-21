@@ -1,13 +1,9 @@
 const assert = require('node:assert/strict');
-const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-const handler = require('serve-handler');
-const config = require('../serve.json');
+const { createAppServer } = require('./serve-app.cjs');
 const directory = path.resolve(__dirname, '../dist');
-const server = http.createServer((req, res) => handler(req, res, {
-  ...config, public: directory,
-}));
+const server = createAppServer(directory);
 (async () => {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   try {
@@ -16,7 +12,8 @@ const server = http.createServer((req, res) => handler(req, res, {
     const homeHtml = await home.text();
     assert.equal(home.status, 200);
     const expectedHomepage = fs.readFileSync(path.resolve(__dirname, '../public/home.html'), 'utf8');
-    assert.equal(homeHtml, expectedHomepage, 'The root URL must serve the current public homepage.');
+    const nonce = home.headers.get("content-security-policy").match(/'nonce-([^']+)'/)[1];
+    assert.equal(homeHtml.replaceAll(` nonce="${nonce}"`, ""), expectedHomepage, 'The root URL must serve the current public homepage.');
     assert.match(homeHtml, /rel="canonical" href="https:\/\/dby.studio\/"/);
     assert.doesNotMatch(homeHtml, /noindex/);
     assert.match(homeHtml, /application\/ld\+json/);
@@ -26,7 +23,7 @@ const server = http.createServer((req, res) => handler(req, res, {
     assert.match(await sitemap.text(), /<loc>https:\/\/dby.studio\/<\/loc>/);
     const page = await fetch(`${base}/creator/bookings`);
     assert.equal(page.status, 200);
-    assert.equal(page.headers.get('cache-control'), 'no-cache');
+    assert.equal(page.headers.get('cache-control'), 'no-store');
     assert.equal(page.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(page.headers.get('x-frame-options'), 'DENY');
     assert.match(await page.text(), /content="noindex, follow"/);

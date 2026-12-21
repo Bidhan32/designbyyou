@@ -93,25 +93,56 @@
   }).observe(film);
 })();
 
-document.querySelectorAll('form[data-trial]').forEach(form => {
-  form.addEventListener('submit', event => {
-    event.preventDefault();
-    const dialog = document.getElementById('guest-login');
-    const tool = form.dataset.trial;
-    let suffix = '';
-    try {
-      const id = crypto.randomUUID();
-      sessionStorage.setItem('dby:trial', JSON.stringify({
-        id, tool, prompt: form.querySelector('textarea').value, created: Date.now()
-      }));
-      suffix = '?trial=' + id;
-      if (localStorage.getItem('token')) {
-        location.assign('/try/continue' + suffix);
-        return;
+(() => {
+  const dialog = document.getElementById('guest-login');
+  if (!dialog) return;
+  const key = 'dby:trial';
+  let selected;
+  // Returning to the public homepage abandons any previous handoff.
+  const discard = () => {
+    try { sessionStorage.removeItem(key); } catch { /* Storage disabled. */ }
+  };
+  discard();
+  window.addEventListener('pageshow', discard);
+  dialog.addEventListener('close', () => { selected = null; });
+
+  function handoff(form, owner) {
+    const id = crypto.randomUUID();
+    sessionStorage.setItem(key, JSON.stringify({
+      id, tool: form.dataset.trial, owner,
+      prompt: form.querySelector('textarea').value, created: Date.now()
+    }));
+    return '?trial=' + id;
+  }
+
+  dialog.querySelectorAll('a').forEach(link => {
+    link.addEventListener('click', event => {
+      if (!selected) return;
+      try {
+        link.search = handoff(selected);
+      } catch {
+        link.search = '';
+        const alert = dialog.querySelector('[role=alert]');
+        if (alert.hidden) event.preventDefault();
+        alert.hidden = false;
       }
-    } catch { /* Still allow sign-in with storage blocked. */ }
-    dialog.querySelector('[role=alert]').hidden = Boolean(suffix);
-    dialog.querySelectorAll('a').forEach(link => { link.search = suffix; });
-    dialog.showModal();
+    });
   });
-});
+
+  document.querySelectorAll('form[data-trial]').forEach(form => {
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      try {
+        const user = JSON.parse(localStorage.getItem('user'));
+        if (localStorage.getItem('dby:csrf') && user?.role === 'creator' && user.id) {
+          location.assign('/try/continue' + handoff(form, String(user.id)));
+          return;
+        }
+      } catch { /* Show the login choices if the session is unavailable. */ }
+      selected = form;
+      dialog.querySelector('[role=alert]').hidden = true;
+      dialog.querySelectorAll('a').forEach(link => { link.search = ''; });
+      dialog.showModal();
+    });
+  });
+})();

@@ -147,6 +147,9 @@ const allowedOrigins = new Set(configuredOrigins);
 
 const localhostPattern = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
 
+const trustedBrowserOrigin = origin =>
+  origin !== "null" && (allowedOrigins.has(origin) || (!isProduction && localhostPattern.test(origin)));
+
 const corsOptions = {
   origin(origin, callback) {
     /*
@@ -187,7 +190,7 @@ const corsOptions = {
 
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
 
-  allowedHeaders: ["Content-Type", "Authorization", "Idempotency-Key"],
+  allowedHeaders: ["Content-Type", "Authorization", "Idempotency-Key", "X-DBY-Request", "X-CSRF-Token"],
 
   exposedHeaders: ["Content-Disposition"],
 
@@ -273,6 +276,8 @@ app.use(
 
   webhookRoutes,
 );
+
+app.use("/api/v1", require("./middlewares/browserSession").guardBrowserWrites(trustedBrowserOrigin));
 
 /*=========================================================
 Large Design Workspace Parser

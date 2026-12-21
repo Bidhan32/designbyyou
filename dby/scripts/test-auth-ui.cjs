@@ -71,7 +71,7 @@ async function check(name, run) { await run(); console.log(`PASS ${name}`); chec
     assert.equal(document.activeElement.getAttribute("role"), "alert");
     await input("login-email", "USER@example.com");
     await click(container.querySelector('[aria-label="Show password"]')); assert.equal(document.getElementById("login-password").type, "text");
-    globalThis.__authUI.respond = async () => ({ data: { status: "success", user: { role: "creator" }, token: "test-token" } });
+    globalThis.__authUI.respond = async () => ({ data: { status: "success", user: { role: "creator" }, csrfToken: "test-token" } });
     await submit(); assert.equal(location.pathname, "/creator/showcase"); assert.equal(calls[0][1].email, "user@example.com"); assert.ok(globalThis.__authUI.loggedIn);
   });
   await check("Guest login resumes only a matching, unexpired creator tool", async () => {
@@ -86,9 +86,9 @@ async function check(name, run) { await run(); console.log(`PASS ${name}`); chec
         ["https://example.org",Date.now(),"/creator/showcase"]
       ]) {
         await mount(pages.Login);
-        sessionStorage.setItem("dby:trial", JSON.stringify({id, tool, created}));
+        sessionStorage.setItem("dby:trial", JSON.stringify({id, tool, created, prompt:"Guest design", project:{document:{}}}));
         await input("login-email", "user@example.com"); await input("login-password", "Password-123");
-        globalThis.__authUI.respond = async () => ({ data: { status:"success", user:{role:"creator"}, token:"test-token" } });
+        globalThis.__authUI.respond = async () => ({ data: { status:"success", user:{role:"creator"}, csrfToken:"test-token" } });
         await submit();
         assert.equal(location.pathname, target);
       }
@@ -118,10 +118,10 @@ async function check(name, run) { await run(); console.log(`PASS ${name}`); chec
   });
   await check("Valid verification finishes login and retries profile loading without reusing the code", async () => {
     await mount(pages.VerifyOTP, { email: "test@example.com" }, { pending_verification_login: JSON.stringify({ email: "test@example.com", token: "limited-challenge" }) });
-    globalThis.__authUI.respond = async () => ({ data: { status: "success", token: "access-token" } });
+    globalThis.__authUI.respond = async () => ({ data: { status: "success", csrfToken: "access-token" } });
     globalThis.__authUI.get = async () => { throw { response: { status: 503 } }; };
     await input("verify-code", "123456"); await submit(); assert.equal(globalThis.__authUI.loggedIn, null);
-    globalThis.__authUI.get = async (route, options) => { assert.equal(route, "/auth/me"); assert.equal(options.headers.Authorization, "Bearer access-token"); return { data: { status: "success", data: { id: "test-user", role: "creator" } } }; };
+    globalThis.__authUI.get = async (route, options) => { assert.equal(route, "/auth/me"); assert.equal(options.headers["X-CSRF-Token"], "access-token"); return { data: { status: "success", data: { id: "test-user", role: "creator" } } }; };
     await submit(); assert.equal(calls.length, 1); assert.equal(calls[0][1].login_challenge, "limited-challenge");
     assert.equal(location.pathname, "/creator/showcase"); assert.equal(globalThis.__authUI.loggedIn[1], "access-token");
     assert.equal(sessionStorage.getItem("pending_verification_login"), null);

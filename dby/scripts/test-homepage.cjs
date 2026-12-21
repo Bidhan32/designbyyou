@@ -48,12 +48,16 @@ for (const reduced of [false, true]) {
     form.querySelector("textarea").value = prompt;
     form.querySelector("button").click();
     assert.ok(dialog.open);
-    const trial = JSON.parse(window.sessionStorage.getItem("dby:trial"));
-    assert.equal(trial.tool, tool);
-    assert.equal(trial.prompt, prompt);
-    for (const link of dialog.querySelectorAll("a")) {
+    assert.equal(window.sessionStorage.getItem('dby:trial'), null);
+    for (const link of dialog.querySelectorAll('a')) {
+      link.addEventListener('click', event => event.preventDefault());
+      link.click();
+      const trial = JSON.parse(window.sessionStorage.getItem('dby:trial'));
+      assert.equal(trial.tool, tool);
+      assert.equal(trial.prompt, prompt);
       assert.equal(link.search, "?trial="+trial.id);
       assert.ok(!link.href.includes("velvet"));
+      window.sessionStorage.removeItem('dby:trial');
     }
     dialog.open = false;
   }

@@ -148,7 +148,8 @@ Protect Authenticated Routes
 =========================================================*/
 
 exports.protect = async (req, res, next) => {
-  const token = extractBearerToken(req);
+  const cookie = require("./browserSession").readCookie(req);
+  const token = cookie || extractBearerToken(req);
 
   if (!token) {
     return sendAuthError(
@@ -225,6 +226,14 @@ exports.protect = async (req, res, next) => {
     2. VALIDATE JWT PAYLOAD
     =====================================================*/
 
+  // Cookie sessions always require the independent per-session header.
+  // A browser JWT cannot be reused through the legacy bearer path.
+  if (cookie || decoded?.csrf) {
+    if (!cookie || !decoded?.csrf || req.headers["x-csrf-token"] !== decoded.csrf) {
+      return sendAuthError(res, 403, "SESSION_MISMATCH", "Your sign-in changed. Please sign in again.");
+    }
+    res.set("Cache-Control", "private, no-store");
+  }
   if (!decoded || typeof decoded !== "object") {
     return sendAuthError(
       res,
