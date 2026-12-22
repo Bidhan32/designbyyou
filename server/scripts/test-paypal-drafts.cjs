@@ -35,7 +35,7 @@ test("PayPal drafts share checkout terms, stay private and recover after switchi
       orders.set(order.id,order);
       return order;
     },
-    getOrder:async id=>orders.get(id),
+    getOrder:async id=>{ const value=orders.get(id); if(value instanceof Error) throw value; return value; },
     captureOrder:async id=>{
       captures++;
       await beforeCapture?.();
@@ -144,4 +144,67 @@ test("PayPal drafts share checkout terms, stay private and recover after switchi
   assert.equal((await booking.processEscrowLockInternal({...intent,status:"succeeded",amount_received:intent.amount},db)).success,true);
   await call(pp.capture,card,{...switchOrder,expected_total_cents:9800},409);
   assert.equal(captures,1);
+
+  const sweep=app.load("services/p2pBookingExpiryService.js").expireUnpaidBookingsOnce;
+  async function draft() {
+    const id=await create(null);
+    const {orderId}=await call(pp.prepare,id,{expected_total_cents:9800,checkout_version:await version(id)});
+    await db.query("UPDATE bookings SET created_at=now()-interval '30 days' WHERE id=$1",[id]);
+    return {id,order:orders.get(orderId)};
+  }
+  const missing=await draft(), slow=await draft(), pending=await draft(), activity=await draft(), unpaid=await draft();
+  orders.set(missing.order.id,Object.assign(new Error("private"),{response:{status:404,data:"private"}}));
+  orders.set(slow.order.id,Object.assign(new Error("private"),{code:"ETIMEDOUT"}));
+  await db.query("UPDATE booking_paypal_payments SET status='capture_pending' WHERE booking_id=$1",[pending.id]);
+  pending.order.status="APPROVED";
+  activity.order.purchase_units[0].payments={captures:[{status:"PENDING"}]};
+  const check=async id=>(await db.query("SELECT *,extract(epoch from retry_at-checked_at)/60 AS delay FROM paypal_expiry_checks WHERE booking_id=$1",[id])).rows[0];
+  const retry=id=>db.query("UPDATE paypal_expiry_checks SET retry_at=now()-interval '1 second' WHERE booking_id=$1",[id]);
+  const firstSweep=await sweep();
+  assert.equal(firstSweep.cancelled,1);
+  assert.equal(firstSweep.review,3);
+  assert.equal(firstSweep.deferred,1);
+  assert.equal((await check(missing.id)).reason,"paypal_http_404");
+  assert.equal(Number((await check(missing.id)).delay),1440);
+  assert.equal((await check(pending.id)).reason,"capture_pending");
+  assert.equal((await check(activity.id)).reason,"payment_activity");
+  assert.equal((await check(slow.id)).reason,"paypal_ETIMEDOUT");
+  assert.equal(Number((await check(slow.id)).delay),5);
+  assert.equal((await db.query("SELECT status FROM bookings WHERE id=$1",[unpaid.id])).rows[0].status,"cancelled");
+  assert.equal((await sweep()).scanned,0);
+  for(const delay of [15,60]) {
+    await retry(slow.id);
+    await sweep();
+    assert.equal(Number((await check(slow.id)).delay),delay);
+  }
+  assert.equal((await check(slow.id)).needs_review,true);
+  const admin=app.load("controllers/superAdminController.js");
+  async function checks(){
+    let rows;
+    await admin.listPayPalExpiryChecks({query:{}},{json:body=>{rows=body.data;}});
+    return rows;
+  }
+  assert.equal((await checks()).length,4);
+  afterCapture=null;
+  await paypal.captureOrder(pending.order.id);
+  // Force a late failure after the payment, booking and wallet updates.
+  await db.query("ALTER TABLE transactions ADD CONSTRAINT test_expiry_failure CHECK (false) NOT VALID");
+  await retry(pending.id);
+  assert.equal((await sweep()).review,1);
+  assert.equal((await check(pending.id)).reason,"settlement_failed_sql_23514");
+  assert.equal((await db.query("SELECT status FROM booking_paypal_payments WHERE booking_id=$1",[pending.id])).rows[0].status,"capture_pending");
+  assert.equal((await db.query("SELECT escrow_locked FROM bookings WHERE id=$1",[pending.id])).rows[0].escrow_locked,false);
+  await db.query("ALTER TABLE transactions DROP CONSTRAINT test_expiry_failure");
+  await retry(pending.id);
+  assert.equal((await sweep()).reconciled,1);
+  assert.equal(await check(pending.id),undefined);
+  assert.equal((await checks()).length,3);
+  assert.equal((await sweep()).scanned,0);
+  assert.equal((await db.query("SELECT * FROM transactions WHERE reference_id=$1 AND transaction_type='escrow_lock'",[pending.id])).rowCount,1);
+  assert.equal(captures,2);
+  const wrong=await draft();
+  wrong.order.purchase_units[0].custom_id=randomUUID();
+  assert.equal((await sweep()).review,1);
+  assert.equal((await check(wrong.id)).reason,"order_details_mismatch");
+  assert.equal((await db.query("SELECT status FROM booking_paypal_payments WHERE booking_id=$1",[wrong.id])).rows[0].status,"created");
 });

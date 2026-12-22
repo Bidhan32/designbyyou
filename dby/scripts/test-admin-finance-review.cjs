@@ -24,6 +24,10 @@ async function main() {
   let submissions = 0;
   global.financeApi = {
     async get(url, { params }) {
+      if (url.endsWith("/finance/paypal-expiry")) return { data: { data: [{
+        id: "b1", order_id: "order123", needs_review: true, reason: "paypal_http_404",
+        attempts: 1, checked_at: Date.now(), retry_at: Date.now()+86400000,
+      }] } };
       assert.equal(url, "/superadmin/finance/manual-payouts");
       return { data: { data: params.status === status ? [{ id: "p1", status, amount: 20, currency: "USD" }] : [] } };
     },
@@ -63,6 +67,10 @@ async function main() {
   assert.equal(button(hosts[1], "Confirm"), undefined);
   await change(hosts[1].querySelector("select"), "completed", "change");
   assert.ok(button(hosts[1], "Review"));
+  await act(async () => roots[0].render(React.createElement(MemoryRouter,
+    { key: "paypal", initialEntries: ["/superadmin/finance?tab=paypal"] }, React.createElement(mod.exports.default))));
+  assert.match(hosts[0].textContent, /Needs review.*paypal http 404.*order123.*Next check/);
+  assert.equal(hosts[0].querySelector("li button"), null);
   for (const root of roots) await act(async () => root.unmount());
   console.log("PASS two payout review screens reconcile a stale completion and show the completed record.");
 }

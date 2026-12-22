@@ -340,6 +340,19 @@ const getAttachedManualPayoutBankAccount = async (queryable, payout) => {
   return result.rows[0] || null;
 };
 
+exports.listPayPalExpiryChecks = async (req, res) => {
+  const offset = Number(req.query.offset ?? 0);
+  if (!Number.isSafeInteger(offset) || offset < 0) return res.sendStatus(400);
+  const { rows } = await db.query(`
+    SELECT b.id, c.order_id, c.attempts, c.reason, c.checked_at, c.retry_at, c.needs_review
+    FROM public.paypal_expiry_checks c JOIN bookings b ON b.id = c.booking_id
+    WHERE b.payment_provider = 'paypal' AND b.provider_payment_id IS NOT DISTINCT FROM c.order_id
+      AND NOT b.escrow_locked AND b.status IN ('pending', 'awaiting_payment')
+      AND NOT COALESCE(b.dispute_hold, false)
+    ORDER BY c.needs_review DESC, c.retry_at, b.id LIMIT 25 OFFSET $1`, [offset]);
+  res.json({ data: rows });
+};
+
 exports.listBookingFollowUps = async (req,res) => {
   const offset = Number(req.query.offset ?? 0);
   if (!Number.isSafeInteger(offset) || offset < 0) return res.sendStatus(400);

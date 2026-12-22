@@ -5,8 +5,8 @@ import API from "../../api/axios";
 const base = "/superadmin/finance";
 const button = "min-h-9 rounded-md border border-line px-3 text-sm hover:bg-subtle disabled:opacity-50";
 const input = "min-h-9 w-full rounded-md border border-line bg-surface px-2";
-const tabs = { followups: "Booking follow-ups", disputes: "Disputes", banks: "Bank verification", payouts: "Payout requests", transactions: "Transactions" };
-const endpoints = { followups: "follow-ups", disputes: "disputes", banks: "bank-accounts", payouts: "manual-payouts", transactions: "transactions" };
+const tabs = { paypal: "PayPal checks", followups: "Booking follow-ups", disputes: "Disputes", banks: "Bank verification", payouts: "Payout requests", transactions: "Transactions" };
+const endpoints = { paypal: "paypal-expiry", followups: "follow-ups", disputes: "disputes", banks: "bank-accounts", payouts: "manual-payouts", transactions: "transactions" };
 
 function amount(value, currency) {
   return `${currency || ""} ${Number(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -172,7 +172,15 @@ function Queue({ tab }) {
     {message && <p role="status">{message}</p>}
     {error ? <p role="alert">{error}</p> : rows === null ? <p role="status">Loading…</p> : !rows.length ? <p>No records on this page.</p> :
       <ul className="divide-y divide-line rounded-md border border-line bg-surface">{rows.map(row =>
-        <li className="p-3" key={row.id}>{tab === "followups" ? <div className="space-y-1 break-words">
+        <li className="p-3" key={row.id}>{tab === "paypal" ? <div className="space-y-1 break-words">
+          <strong>{row.needs_review ? "Needs review" : "Retry scheduled"}</strong>
+          <p>{row.reason.replaceAll("_", " ")} &middot; Attempts {row.attempts}</p>
+          <p className="break-all">Booking {row.id}</p>
+          <p className="break-all">PayPal order {row.order_id || "unavailable"}</p>
+          <p>Last checked {new Date(row.checked_at).toLocaleString()}</p>
+          <p>Next check {new Date(row.retry_at).toLocaleString()}</p>
+          {row.needs_review && <p>Check the merchant account for a capture or refund before taking any action.</p>}
+        </div> : tab === "followups" ? <div className="space-y-1 break-words">
           <strong>{row.status==="funded" ? "Designer response overdue" : row.status.startsWith("review") ? "Creator review overdue" : "Delivery overdue"}</strong>
           <p>{row.creator} &middot; {row.designer} &middot; {row.status.replaceAll("_"," ")}</p>
           <p>Booking {row.id} &middot; Due {new Date(row.due).toLocaleString()}</p>

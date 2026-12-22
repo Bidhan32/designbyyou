@@ -98,6 +98,7 @@ router.get("/projects/:id",adminMfa.requireFresh,projects.detail);
 router.get("/projects/:id/photos/:event",adminMfa.requireFresh,projects.adminPhoto);
 router.post("/projects/:id/follow-up",projects.intervene);
 router.get("/finance/disputes", adminMfa.requireFresh, superCtrl.listBookingDisputes);
+router.get("/finance/paypal-expiry", adminMfa.requireFresh, superCtrl.listPayPalExpiryChecks);
 router.get("/finance/follow-ups", adminMfa.requireFresh, superCtrl.listBookingFollowUps);
 router.post("/finance/disputes/:id/reconcile", superCtrl.reconcileBookingDispute);
 

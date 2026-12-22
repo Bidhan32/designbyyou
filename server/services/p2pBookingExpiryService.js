@@ -236,6 +236,14 @@ async function findExpiredCandidates(ttlMinutes, batchSize) {
               INTERVAL '1 minute'
             )
 
+          AND (payment_provider IS DISTINCT FROM 'paypal' OR (
+            NOT COALESCE(dispute_hold, false) AND NOT EXISTS (
+              SELECT 1 FROM public.paypal_expiry_checks c
+              WHERE c.booking_id = bookings.id AND c.order_id IS NOT DISTINCT FROM bookings.provider_payment_id
+                AND c.retry_at > now()
+            )
+          ))
+
         ORDER BY
           created_at ASC,
 
@@ -1103,37 +1111,118 @@ async function processCandidate(candidate) {
   return "skipped";
 }
 
+// Persist only fixed diagnostic labels. Provider errors may contain credentials.
+function expiryFailure(error, stage) {
+  if (stage === "lookup") {
+    if (error?.message === "PayPal merchant mismatch.") return { reason: "merchant_mismatch", review: true };
+    const status = error?.response?.status;
+    if (Number.isInteger(status) && status >= 400 && status <= 599) {
+      return { reason: "paypal_http_" + status, review: status < 500 && ![408, 429].includes(status) };
+    }
+    if (["ETIMEDOUT", "ECONNABORTED", "ECONNRESET", "ENOTFOUND", "EAI_AGAIN"].includes(error?.code)) {
+      return { reason: "paypal_" + error.code };
+    }
+  }
+  if (stage === "settlement") {
+    const reasons = new Map([
+      ["PayPal capture could not be verified.", "capture_unverified"],
+      ["PayPal amount differs from the booking quote.", "quote_mismatch"],
+      ["Booking payment terms are invalid.", "invalid_payment_terms"],
+    ]);
+    if (reasons.has(error?.message)) return { reason: reasons.get(error.message), review: true };
+  }
+  const sql = stage !== "lookup" && typeof error?.code === "string" && /^[0-9A-Z]{5}$/.test(error.code)
+    ? "_sql_" + error.code : "";
+  return { reason: stage + "_failed" + sql, review: stage !== "lookup" };
+}
+
+async function schedulePayPalCheck(client, booking, { reason, review }) {
+  const { rows: [previous] } = await client.query(
+    "SELECT attempts, needs_review FROM public.paypal_expiry_checks WHERE booking_id=$1 AND order_id IS NOT DISTINCT FROM $2",
+    [booking.id, booking.provider_payment_id]);
+  const attempts = (previous?.attempts || 0) + 1;
+  const needsReview = Boolean(review || previous?.needs_review || attempts >= 3);
+  const minutes = review ? 1440 : [5, 15, 60, 360][attempts - 1] ?? 1440;
+  await client.query(`
+    INSERT INTO public.paypal_expiry_checks (booking_id, order_id, attempts, reason, needs_review, retry_at)
+    VALUES ($1,$2,$3,$4,$5,now()+$6::int * interval '1 minute')
+    ON CONFLICT (booking_id) DO UPDATE SET order_id=excluded.order_id, attempts=excluded.attempts,
+      reason=excluded.reason, needs_review=excluded.needs_review, checked_at=now(), retry_at=excluded.retry_at`,
+    [booking.id, booking.provider_payment_id, attempts, reason, needsReview, minutes]);
+  if (!previous || (needsReview && !previous.needs_review)) {
+    console.warn("PayPal expiry check deferred", { bookingId: booking.id, reason, attempts, minutes, needsReview });
+  }
+  return needsReview ? "review" : "deferred";
+}
+
+async function checkExpiredPayPalOrder(client, booking, payment) {
+  const bookingId = booking.id;
+  const review = reason => ({ reason, review: true });
+  if (!payment?.order_id || booking.provider_payment_id !== payment.order_id ||
+      booking.stripe_payment_intent_id || payment.capture_id || payment.refund_id ||
+      !["created", "capture_pending"].includes(payment.status)) return review("payment_state_conflict");
+
+  let stage = "configuration";
+  try {
+    const checkout = require("./paypalBookingCheckout");
+    const config = checkout.processingConfig();
+    if (!config) return review("processing_unavailable");
+    const paypal = checkout.paymentClient(config);
+    stage = "lookup";
+    const order = await paypal.getOrder(payment.order_id);
+    if (order?.id !== payment.order_id) return review("order_mismatch");
+    if (order.status === "COMPLETED") {
+      stage = "settlement";
+      await require("./paypalBookingSettlement").settlePayPalBooking(client, bookingId, order);
+      return "reconciled";
+    }
+
+    const unit = order.purchase_units?.[0];
+    if (!Array.isArray(order.purchase_units) || order.purchase_units.length !== 1 ||
+        unit?.reference_id !== bookingId || unit.custom_id !== bookingId ||
+        unit.amount?.currency_code !== "USD" || payment.currency !== "USD" ||
+        unit.amount.value !== (Number(payment.amount_cents) / 100).toFixed(2)) return review("order_details_mismatch");
+    if (payment.status === "capture_pending") return review("capture_pending");
+    if (unit.payments !== undefined && (!unit.payments || typeof unit.payments !== "object" ||
+        Array.isArray(unit.payments) || Object.keys(unit.payments).length)) return review("payment_activity");
+    if (!["CREATED", "APPROVED", "PAYER_ACTION_REQUIRED", "VOIDED"].includes(order.status)) {
+      return review("unexpected_order_status");
+    }
+    stage = "cancellation";
+    await client.query("UPDATE public.booking_paypal_payments SET status = 'cancelled', updated_at = now() WHERE booking_id = $1", [bookingId]);
+    await client.query("UPDATE bookings SET status = 'cancelled', cancellation_reason = 'Automatically cancelled because payment was not completed within the allowed time.', cancelled_at = COALESCE(cancelled_at, now()), updated_at = now() WHERE id = $1", [bookingId]);
+    return "cancelled";
+  } catch (error) {
+    return expiryFailure(error, stage);
+  }
+}
+
 async function processPayPalCandidate(bookingId) {
-  const { processingConfig } = require("./paypalBookingCheckout");
-  const config = processingConfig();
-  if (!config) return "skipped";
-  const paypal = require("./paypalBookingCheckout").paymentClient(config);
   const client = await db.connect();
   try {
     await client.query("BEGIN");
-    const { rows: [booking] } = await client.query("SELECT * FROM bookings WHERE id = $1 FOR UPDATE", [bookingId]);
-    const { rows: [payment] } = await client.query("SELECT * FROM public.booking_paypal_payments WHERE booking_id = $1 FOR UPDATE", [bookingId]);
-    if (!booking || !payment || booking.payment_provider !== "paypal" || booking.stripe_payment_intent_id ||
-        booking.dispute_hold || booking.provider_payment_id !== payment.order_id ||
-        !isExpirableBookingState(booking)) { await client.query("COMMIT"); return "skipped"; }
-    const order = await paypal.getOrder(payment.order_id);
-    if (order.id !== payment.order_id) throw new Error("PayPal order mismatch.");
-    if (order.status === "COMPLETED") {
-      await require("./paypalBookingSettlement").settlePayPalBooking(client, bookingId, order);
+    const { rows: [booking] } = await client.query(
+      "SELECT * FROM bookings WHERE id=$1 AND created_at <= now()-$2::int * interval '1 minute' FOR UPDATE",
+      [bookingId, getConfig().ttlMinutes]);
+    if (!isExpirableBookingState(booking) || booking.payment_provider !== "paypal" || booking.dispute_hold) {
       await client.query("COMMIT");
-      return "reconciled";
+      return "skipped";
     }
-    if (payment.status === "created" && ["CREATED", "APPROVED", "PAYER_ACTION_REQUIRED", "VOIDED"].includes(order.status)) {
-      await client.query("UPDATE public.booking_paypal_payments SET status = 'cancelled', updated_at = now() WHERE booking_id = $1", [bookingId]);
-      await client.query("UPDATE bookings SET status = 'cancelled', cancellation_reason = 'Automatically cancelled because payment was not completed within the allowed time.', cancelled_at = COALESCE(cancelled_at, now()), updated_at = now() WHERE id = $1", [bookingId]);
-      await client.query("COMMIT");
-      return "cancelled";
+    const { rows: [payment] } = await client.query("SELECT * FROM public.booking_paypal_payments WHERE booking_id = $1 FOR UPDATE", [bookingId]);
+    // Retain both locks while undoing any partial settlement before saving a retry.
+    await client.query("SAVEPOINT paypal_expiry");
+    let outcome = await checkExpiredPayPalOrder(client, booking, payment);
+    if (typeof outcome !== "string") {
+      await client.query("ROLLBACK TO SAVEPOINT paypal_expiry");
+      outcome = await schedulePayPalCheck(client, booking, outcome);
+    } else {
+      await client.query("DELETE FROM public.paypal_expiry_checks WHERE booking_id=$1", [bookingId]);
     }
     await client.query("COMMIT");
-    return "skipped";
-  } catch {
+    return outcome;
+  } catch (error) {
     await client.query("ROLLBACK");
-    throw new Error("PayPal expiry reconciliation failed.");
+    throw error;
   } finally { client.release(); }
 }
 
@@ -1213,6 +1302,8 @@ async function expireUnpaidBookingsOnce() {
           summary.cancelled += 1;
         } else if (outcome === "reconciled") {
           summary.reconciled += 1;
+        } else if (outcome === "review" || outcome === "deferred") {
+          summary[outcome] = (summary[outcome] || 0) + 1;
         } else {
           summary.skipped += 1;
         }
@@ -1229,8 +1320,7 @@ async function expireUnpaidBookingsOnce() {
 
         console.error(
           `P2P booking expiry failed for booking ${candidate.id}:`,
-
-          error,
+          candidate.payment_provider === "paypal" ? expiryFailure(error, "transaction").reason : error,
         );
       }
     }
