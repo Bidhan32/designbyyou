@@ -167,7 +167,7 @@ function PayPalCheck({ row, onSaved }) {
       <strong>{row.needs_review ? "Needs review" : "Retry scheduled"}</strong>
       {row.amount_cents != null && <strong>{amount(row.amount_cents / 100, row.currency)}</strong>}
     </div>
-    <p>{row.reason === "paypal_http_404" ? "PayPal order unavailable — payment verification required." : row.reason.replaceAll("_", " ")}</p>
+    <p>{row.reason === "paypal_http_404" ? "PayPal order unavailable. Payment verification required." : row.reason.replaceAll("_", " ")}</p>
     <p className="break-all">Booking {row.id} &middot; {row.status.replaceAll("_", " ")}</p>
     <p className="break-all">PayPal order {row.order_id || "unavailable"} &middot; {row.payment_status?.replaceAll("_"," ") || "No local payment record"}</p>
     <p>Created {new Date(row.created_at).toLocaleString()}</p>
@@ -189,7 +189,7 @@ function PayPalCheck({ row, onSaved }) {
         {error && <p role="alert">{error}</p>}
         <div className="flex flex-wrap gap-2">
           <button className={button} type="button" disabled={busy} onClick={() => {setEditing(false); setConfirmed(false); setReason(""); setError("");}}>Keep open</button>
-          <button className={button} type="submit" disabled={busy || !confirmed || reason.trim().length < 12}>{busy ? "Checking PayPal…" : "Recheck and cancel draft"}</button>
+          <button className={button} type="submit" disabled={busy || !confirmed || reason.trim().length < 12}>{busy ? "Checking PayPal..." : "Recheck and cancel draft"}</button>
         </div>
       </form>)}
   </div>;

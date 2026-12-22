@@ -215,7 +215,7 @@ export default function MockupStudio({kind,source,layout,initial,placing=!source
             </div>}
           </>}
           {!["Fill","Pick","Item"].includes(opt.tool) && slider("size",opt.tool==="Stripes"?"Stripe width":"Brush diameter",1,opt.warp?42:30)}
-          {opt.tool==="Stripes" && <>{slider("gap","Gap",1,30)}{slider("angle","Angle",-90,90,"�")}</>}
+          {opt.tool==="Stripes" && <>{slider("gap","Gap",1,30)}{slider("angle","Angle",-90,90,"\u00B0")}</>}
           {opt.warp && slider("strength","Strength",5,100)}
           {!layout?.linked && slider("texture","Fabric shadows",0,100)}
           {slider("opacity","Artwork opacity",1,100)}
