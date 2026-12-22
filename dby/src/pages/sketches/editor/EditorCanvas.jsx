@@ -1,3 +1,4 @@
+import { createViewportQueue, touchViewport } from "./touchViewport";
 import { numberOr, isFinitePoint, screenPointToDocumentPoint } from "./EditorCanvas.helpers.js";
 /*
 =========================================================
@@ -733,6 +734,8 @@ function EditorCanvas(
 
 
   const setViewport = useFashionEditorStore((state) => state.setViewport);
+  const touchQueue = useMemo(() => createViewportQueue(setViewport), [setViewport]);
+  useEffect(() => touchQueue.cancel, [touchQueue]);
 
   const setZoom = useFashionEditorStore((state) => state.setZoom);
 
@@ -1421,6 +1424,7 @@ function EditorCanvas(
   }, []);
 
   const initializePinchGesture = useCallback(() => {
+    touchQueue.flush();
     const pointerEntries = [...activeTouchPointersRef.current.entries()];
 
     if (pointerEntries.length < 2) {
@@ -1466,7 +1470,7 @@ function EditorCanvas(
     };
 
     return true;
-  }, []);
+  }, [touchQueue]);
 
   const beginTouchGesture = useCallback(
     (event) => {
@@ -1629,17 +1633,11 @@ function EditorCanvas(
 
       const nextZoom = clamp(gesture.startZoom * zoomRatio, MIN_ZOOM, MAX_ZOOM);
 
-      setViewport({
-        zoom: nextZoom,
-
-        x: currentCenter.x - gesture.documentAnchor.x * nextZoom,
-
-        y: currentCenter.y - gesture.documentAnchor.y * nextZoom,
-      });
+      touchQueue.schedule(touchViewport(gesture.documentAnchor, currentCenter, nextZoom));
 
       return true;
     },
-    [touchGestures, syncTouchPointers, initializePinchGesture, setViewport],
+    [touchGestures, syncTouchPointers, initializePinchGesture, touchQueue],
   );
 
   const endTouchGesture = useCallback(
@@ -1656,6 +1654,7 @@ function EditorCanvas(
 
       const pointerId = getPointerId(nativeEvent);
 
+      touchQueue.flush();
       const wasTouchGesture = touchGestureActiveRef.current;
 
       const touchCount = syncTouchPointers(event, phase);
@@ -1693,7 +1692,7 @@ function EditorCanvas(
 
       return true;
     },
-    [touchGestures, syncTouchPointers, initializePinchGesture],
+    [touchGestures, syncTouchPointers, initializePinchGesture, touchQueue],
   );
 
   /*=====================================================
@@ -1783,7 +1782,10 @@ function EditorCanvas(
         return true;
       }
 
-      setViewport({
+      const native = getNativeEvent(event);
+      if (getPointerId(native) !== panSession.pointerId) return true;
+      const publish = isTouchEvent(native) ? touchQueue.schedule : setViewport;
+      publish({
         x: panSession.startViewportX + (localPoint.x - panSession.startX),
 
         y: panSession.startViewportY + (localPoint.y - panSession.startY),
@@ -1791,7 +1793,7 @@ function EditorCanvas(
 
       return true;
     },
-    [setViewport],
+    [setViewport, touchQueue],
   );
 
   const endPan = useCallback((event) => {
@@ -1803,6 +1805,8 @@ function EditorCanvas(
 
     const nativeEvent = getNativeEvent(event);
 
+    if (getPointerId(nativeEvent) !== panSession.pointerId) return true;
+    touchQueue.flush();
     try {
       if (panSession.pointerId !== null) {
         nativeEvent?.target?.releasePointerCapture?.(panSession.pointerId);
@@ -1816,7 +1820,7 @@ function EditorCanvas(
     setIsPanning(false);
 
     return true;
-  }, []);
+  }, [touchQueue]);
 
   /*=====================================================
     Stage Pointer Events
@@ -1849,8 +1853,15 @@ function EditorCanvas(
     cursorFrame.current = null;
   }, []);
   useEffect(() => cancelCursor, [cancelCursor]);
+  const isOrphanTouch = useCallback(event => {
+    const native = getNativeEvent(event);
+    return touchGestures && native?.pointerType === "touch" &&
+      !activeTouchPointersRef.current.has(getPointerId(native));
+  }, [touchGestures]);
+
   const handlePointerMove = useCallback(
     (event) => {
+      if (isOrphanTouch(event)) return;
       if (cursorFrame.current === null) {
         cursorFrame.current = requestAnimationFrame(() => {
           cursorFrame.current = null;
@@ -1868,11 +1879,13 @@ function EditorCanvas(
 
       managerRef.current?.handlePointerMove(event);
     },
-    [publishPointerPosition, updateTouchGesture, updatePan],
+    [isOrphanTouch, publishPointerPosition, updateTouchGesture, updatePan],
   );
 
   const handlePointerUp = useCallback(
     (event) => {
+      // Konva can forward native pointercancel as pointerup on a shape.
+      if (getNativeEvent(event)?.type === "pointercancel" || isOrphanTouch(event)) return;
       cancelCursor();
       publishPointerPosition();
 
@@ -1889,11 +1902,12 @@ function EditorCanvas(
 
       managerRef.current?.handlePointerUp(createManagerSafeEvent(event));
     },
-    [cancelCursor, publishPointerPosition, endTouchGesture, endPan],
+    [isOrphanTouch, cancelCursor, publishPointerPosition, endTouchGesture, endPan],
   );
 
   const handlePointerCancel = useCallback(
     (event) => {
+      if (isOrphanTouch(event)) return;
       cancelCursor();
       if (brushRingRef.current) brushRingRef.current.hidden = true;
       if (endTouchGesture(event, "cancel")) {
@@ -1906,7 +1920,7 @@ function EditorCanvas(
 
       managerRef.current?.handlePointerCancel(createManagerSafeEvent(event));
     },
-    [cancelCursor, endTouchGesture, endPan],
+    [isOrphanTouch, cancelCursor, endTouchGesture, endPan],
   );
 
   const handlePointerEnter = useCallback(
@@ -2236,6 +2250,9 @@ function EditorCanvas(
     };
 
     const handleWindowBlur = () => {
+      touchQueue.cancel();
+      cancelCursor();
+      if (brushRingRef.current) brushRingRef.current.hidden = true;
       spacePressedRef.current = false;
 
       setIsSpacePressed(false);
@@ -2263,6 +2280,8 @@ function EditorCanvas(
 
     window.addEventListener("keyup", handleKeyUp);
 
+    const visibilityChanged = () => { if (document.hidden) handleWindowBlur(); };
+    document.addEventListener("visibilitychange", visibilityChanged);
     window.addEventListener("blur", handleWindowBlur);
 
     return () => {
@@ -2270,9 +2289,12 @@ function EditorCanvas(
 
       window.removeEventListener("keyup", handleKeyUp);
 
+      document.removeEventListener("visibilitychange", visibilityChanged);
       window.removeEventListener("blur", handleWindowBlur);
     };
   }, [
+    touchQueue,
+    cancelCursor,
     activeTool,
     undo,
     redo,
@@ -2429,6 +2451,12 @@ function EditorCanvas(
         ...style,
       }}
       tabIndex={0}
+      onPointerCancelCapture={event => handlePointerCancel({evt:event.nativeEvent})}
+      onLostPointerCapture={event => {
+        if (activeTouchPointersRef.current.has(event.pointerId)) {
+          handlePointerCancel({evt:event.nativeEvent});
+        }
+      }}
       role="application"
       aria-label="Fashion design drawing canvas"
       aria-keyshortcuts="V P N B L S C F T I R M E H Delete Control+Z Control+Y Control+S"
@@ -2445,7 +2473,6 @@ function EditorCanvas(
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerCancel}
         onPointerEnter={handlePointerEnter}
         onPointerLeave={handlePointerLeave}
         onClick={handleStageClick}

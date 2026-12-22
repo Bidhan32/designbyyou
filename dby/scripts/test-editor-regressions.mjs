@@ -586,3 +586,25 @@ test("undo shares unchanged image versions and isolates changed ones",()=>{
   store.redo();
   assert.equal(useFashionEditorStore.getState().objects.item.x,100);
 });
+
+test("undo and redo reuse the same unchanged image snapshots after normalization",()=>{
+  const state=useFashionEditorStore.getState;
+  const src="data:image/png;base64,"+"A".repeat(200000);
+  state().loadProject({layers:[{id:"layer",objectIds:["item"]}],objects:[
+    {id:"item",type:"image",layerId:"layer",src,source:"original"}
+  ]});
+  for(let i=1;i<=40;i++)state().setDocumentName("Revision "+i);
+  const versions=()=>new Set([...state().history.past,...state().history.future].map(e=>e.snapshot.objects.item));
+  for(let i=0;i<20;i++)state().undo();
+  assert.equal(state().document.name,"Revision 20");
+  assert.equal(versions().size,1);
+  for(let i=0;i<20;i++)state().redo();
+  assert.equal(versions().size,1);
+  assert.equal(state().objects.item.src,src);
+  assert.equal(state().objects.item.source,"original");
+  state().updateObject("item",{x:21});
+  state().undo();
+  assert.equal(state().objects.item.x,0);
+  state().redo();
+  assert.equal(state().objects.item.x,21);
+});

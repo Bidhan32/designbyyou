@@ -568,6 +568,7 @@ const EDITOR_AI_TOOLS = [["virtual-try-on", "Virtual Try-On"], ["sketch-to-image
 const MOBILE_PRIMARY_TOOLS = [
   { id: EDITOR_TOOLS.SELECT, label: "Select" },
   { id: EDITOR_TOOLS.PENCIL, label: "Draw" },
+  { id: EDITOR_TOOLS.PAN, label: "Pan" },
   { id: EDITOR_TOOLS.CLOTHING, label: "Garment" },
   { id: EDITOR_TOOLS.PATTERN_MASK, label: "Pattern Mask" },
 ];
@@ -2012,10 +2013,12 @@ function FashionEditor({ guest = false }) {
     window.addEventListener("pointerup", release, true);
     window.addEventListener("pointercancel", release, true);
     window.addEventListener("blur", clear);
+    document.addEventListener("visibilitychange", clear);
     return () => {
       window.removeEventListener("pointerup", release, true);
       window.removeEventListener("pointercancel", release, true);
       window.removeEventListener("blur", clear);
+      document.removeEventListener("visibilitychange", clear);
     };
   }, []);
 
@@ -2411,7 +2414,8 @@ function FashionEditor({ guest = false }) {
     }
   }
 
-  const { drafts: recoveryDrafts, error: draftError, saved: markDraftSaved, discard: discardDraft } = useDraftRecovery(useFashionEditorStore, guest ? null : signedInUser?.id);
+  const { drafts: recoveryDrafts, error: draftError, saved: markDraftSaved, discard: discardDraft, readDraft } = useDraftRecovery(useFashionEditorStore, guest ? null : signedInUser?.id);
+  const [recoveringKey, setRecoveringKey] = useState(null);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
 
   const [showcaseShareOpen, setShowcaseShareOpen] = useState(false);
@@ -3487,11 +3491,25 @@ function FashionEditor({ guest = false }) {
   const cloudSaveLabel = guest ? "Guest · Not saved" : !online ? "Offline" : projectLoading ? "Loading" : projectSaving ? "Saving..."
     : saveConflict ? "Save conflict" : persistence.error ? "Save failed"
     : persistence.dirty ? "Changes pending" : cloudProjectId ? "Saved to cloud" : "Autosave on";
-  const restoreDraft = (row) => {
-    if (row.owner !== signedInUser?.id || saveInFlightRef.current) return;
+  const restoreDraft = async (row) => {
+    if (row.owner !== signedInUser?.id || saveInFlightRef.current || recoveringKey || projectLoading) return;
+    const before = useFashionEditorStore.getState();
+    setRecoveringKey(row.key);
+    let project;
+    try {
+      project = await readDraft(row);
+    } finally {
+      setRecoveringKey(null);
+    }
+    if (!project) return;
+    const current = useFashionEditorStore.getState();
+    if (saveInFlightRef.current || current.document !== before.document || current.revision !== before.revision) {
+      showToast("Your design changed. Review it and try recovery again.", "error");
+      return;
+    }
     if (!confirmReplaceDocument()) return;
     projectLoadControllerRef.current?.abort();
-    const recovered = structuredClone(row.project);
+    const recovered = { ...project, document: { ...project.document } };
     recovered.document.id = globalThis.crypto.randomUUID();
     recovered.document.name = (recovered.document.name || "Untitled design") + " (recovered)";
     loadProject(recovered);
@@ -11860,7 +11878,7 @@ function FashionEditor({ guest = false }) {
     =====================================================*/
 
   return (
-    <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-surface text-ink">
+    <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-surface text-ink pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pt-[env(safe-area-inset-top)]">
       {guest && <>
         {!focusMode && <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line bg-subtle px-3 text-xs">
           <a className="py-3 underline" href="/">Home</a>
@@ -11879,16 +11897,16 @@ function FashionEditor({ guest = false }) {
       </>}
       {!guest && transferError && <p role="alert" className="p-3 text-sm">{transferError}</p>}
       {draftError && <div role="alert" className="shrink-0 bg-subtle p-3 text-sm text-action">{draftError}</div>}
-      {recoveryDrafts.length > 0 && <div className="shrink-0 border-b border-line bg-surface p-2 text-sm">
-        <button type="button" className="underline" aria-expanded={recoveryOpen} onClick={() => setRecoveryOpen(value => !value)}>
+      {recoveryDrafts.length > 0 && <div className="shrink-0 border-b border-line bg-surface px-2 text-sm">
+        <button type="button" className="min-h-11 underline" aria-expanded={recoveryOpen} onClick={() => setRecoveryOpen(value => !value)}>
           {recoveryDrafts.length} browser draft{recoveryDrafts.length === 1 ? "" : "s"} available — {recoveryOpen ? "hide" : "review"}
         </button>
-        {recoveryOpen && <div className="max-h-48 overflow-y-auto p-2">
+        {recoveryOpen && <div className="max-h-[min(30dvh,12rem)] overflow-y-auto overscroll-contain p-2">
           <p className="mb-2 text-muted">These drafts are stored on this browser. Recovery creates a separate cloud project when online.</p>
           {recoveryDrafts.map(row => <div key={row.key} className="flex flex-wrap items-center gap-3 border-t border-line py-2">
-            <span className="min-w-0 flex-1 break-words">{row.project.document.name || "Untitled design"} · {new Date(row.updatedAt).toLocaleString()}</span>
-            <button type="button" disabled={projectSaving} className="rounded bg-surface px-3 py-2 text-ink disabled:opacity-50" onClick={() => restoreDraft(row)}>Recover copy</button>
-            <button type="button" className="px-3 py-2 underline" onClick={() => confirmAction({ title:"Remove this browser draft?", label:"Remove draft", description:"This permanently removes the recovery copy stored in this browser." }, () => discardDraft(row))}>Remove</button>
+            <span className="min-w-0 flex-1 break-words">{row.name || "Untitled design"} · {new Date(row.updatedAt).toLocaleString()}</span>
+            <button type="button" disabled={projectSaving || projectLoading || !!recoveringKey} className="min-h-11 rounded bg-surface px-3 py-2 text-ink disabled:opacity-50" onClick={() => restoreDraft(row)}>{recoveringKey === row.key ? "Opening..." : "Recover copy"}</button>
+            <button type="button" className="min-h-11 px-3 py-2 underline" disabled={!!recoveringKey} onClick={() => confirmAction({ title:"Remove this browser draft?", label:"Remove draft", description:"This permanently removes the recovery copy stored in this browser." }, () => discardDraft(row))}>Remove</button>
           </div>)}
         </div>}
       </div>}
@@ -12985,7 +13003,7 @@ function FashionEditor({ guest = false }) {
 
         {activeTool === EDITOR_TOOLS.PAN && (
           <span className="shrink-0 text-xs text-muted">
-            Drag to move canvas
+            Drag to pan. Pinch with two fingers to zoom.
           </span>
         )}
 
@@ -13148,7 +13166,8 @@ function FashionEditor({ guest = false }) {
           </div>
 
           <div className="relative min-h-0 flex-1"
-            onPointerDownCapture={event => canvasPointers.current.add(event.pointerId)}>
+            onPointerDownCapture={event => canvasPointers.current.add(event.pointerId)}
+            onLostPointerCapture={event => canvasPointers.current.delete(event.pointerId)}>
             <EditorCanvas
               ref={stageRef}
               className="h-full w-full"
@@ -13222,11 +13241,12 @@ function FashionEditor({ guest = false }) {
       {/* Mobile bottom toolbar */}
 
       {editorViewMode !== "3d" && <nav aria-label="Canvas tools" className="shrink-0 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden">
-        <div className="grid grid-cols-[1fr_1fr_1.28fr_1.1fr_1fr_1fr_1.1fr] gap-px p-0.5 text-[10px] min-[380px]:text-[11px] sm:text-xs font-semibold">
+        <div className="grid grid-cols-4 min-[520px]:grid-cols-8 gap-0.5 p-1 text-xs font-semibold leading-tight [&_button]:min-w-0">
           {MOBILE_PRIMARY_TOOLS.map(tool => (
             <button key={tool.id} type="button" aria-pressed={activeTool === tool.id}
               onClick={() => handleEditorToolSelection(tool.id)}
-              className="min-h-11 rounded-md text-muted hover:bg-subtle aria-pressed:bg-action aria-pressed:text-on-action">
+              className="min-h-11 rounded-md text-muted hover:bg-subtle aria-pressed:bg-action aria-pressed:text-on-action"
+              title={tool.id === EDITOR_TOOLS.PAN ? "Drag to move the canvas. Pinch to zoom." : tool.label}>
               {tool.label}
             </button>
           ))}

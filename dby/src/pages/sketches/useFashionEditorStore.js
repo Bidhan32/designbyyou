@@ -1461,7 +1461,22 @@ History Helpers
 const historyCopies = new WeakMap();
 function historyCopy(value) {
     if (!value || typeof value !== "object") return value;
-    if (!historyCopies.has(value)) historyCopies.set(value, cloneSerializable(value));
+    if (!historyCopies.has(value)) {
+        if (value.type === "image" && typeof value.src === "string") {
+            // Strings are immutable. Cloning each pixel alias separately can
+            // allocate four large buffers for a simple position change.
+            const rest = { ...value };
+            const pixels = {};
+            for (const key of ["src", ...imageAliases]) {
+                if (typeof rest[key] !== "string") continue;
+                pixels[key] = rest[key];
+                delete rest[key];
+            }
+            historyCopies.set(value, { ...cloneSerializable(rest), ...pixels });
+        } else {
+            historyCopies.set(value, cloneSerializable(value));
+        }
+    }
     return historyCopies.get(value);
 }
 
@@ -1506,6 +1521,13 @@ function restoreSnapshot(
         normalizeProjectData(
             snapshot
         );
+
+    // Normalization creates fresh object identities. Associate them with the
+    // detached versions we restored so redo can reuse unchanged artwork.
+    for (const [id, object] of Object.entries(normalized.objects)) {
+        const previous = snapshot.objects[id];
+        if (previous) historyCopies.set(object, previous);
+    }
 
     const validObjectIds =
         new Set(

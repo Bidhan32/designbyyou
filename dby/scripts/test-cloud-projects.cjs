@@ -53,7 +53,7 @@ async function load(relative) {
   console.log("PASS Edits made during a save remain dirty until their own save succeeds");
   const { default: recovery } = await load("../src/pages/sketches/editor/useDraftRecovery.js");
   const savedDrafts = new Map(); let controls;
-  const storage = { put: async row => savedDrafts.set(row.key, structuredClone(row)), remove: async key => savedDrafts.delete(key), list: async owner => [...savedDrafts.values()].filter(row => row.owner === owner) };
+  const storage = { get: async key => savedDrafts.get(key), put: async row => savedDrafts.set(row.key, structuredClone(row)), remove: async key => savedDrafts.delete(key), list: async owner => [...savedDrafts.values()].filter(row => row.owner === owner).map(({project,...row})=>({...row,name:project.document.name})) };
   function RecoveryProbe({ owner }) { controls = recovery(store, owner, storage); return null; }
   root = createRoot(host);
   await act(async () => root.render(h(RecoveryProbe, {owner:"alice"})));
@@ -65,7 +65,14 @@ async function load(relative) {
   assert.equal(controls.drafts.length,0);
   await act(async () => root.render(h(RecoveryProbe, {owner:"alice"})));
   assert.equal(controls.drafts.length,1);
-  assert.equal(controls.drafts[0].project.document.name,"Recover my offline work");
+  assert.equal(controls.drafts[0].name,"Recover my offline work");
+  assert.equal(controls.drafts[0].project,undefined);
+  await act(async () => {
+    const row = controls.drafts[0];
+    assert.equal(await controls.readDraft({...row,owner:"bob"}),null);
+    assert.equal(await controls.readDraft({...row,revision:-1}),null);
+    assert.equal((await controls.readDraft(row)).document.name,"Recover my offline work");
+  });
   await act(async () => controls.discard(controls.drafts[0]));
   assert.equal(savedDrafts.size,0);
   await act(() => root.unmount());

@@ -23,10 +23,29 @@ async function transaction(mode, operation) {
 export const draftStorage = {
   put: row => transaction("readwrite", store => store.put(row)),
   remove: key => transaction("readwrite", store => store.delete(key)),
+  get: key => transaction("readonly", store => store.get(key)),
   async list(owner) {
-    const rows = await transaction("readonly", store => store.getAll());
-    return rows.filter(row => row.owner === owner && row.project?.document && Array.isArray(row.project.layers))
-      .sort((a,b) => b.updatedAt-a.updatedAt);
+    // Existing keys are JSON arrays [owner, instance, document]. Keep only
+    // labels in memory and fetch full artwork when the user chooses a copy.
+    const prefix = JSON.stringify([owner]).slice(0, -1) + ",";
+    const range = IDBKeyRange.bound(prefix, prefix + "\uffff");
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      const rows = [];
+      const tx = db.transaction("drafts", "readonly");
+      const request = tx.objectStore("drafts").openCursor(range);
+      tx.onabort = () => reject(tx.error || new Error("Draft lookup failed"));
+      tx.oncomplete = () => resolve(rows.sort((a,b) => b.updatedAt-a.updatedAt));
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return;
+        const { key, owner: user, updatedAt, revision, project } = cursor.value;
+        if (user === owner && project?.document && Array.isArray(project.layers)) {
+          rows.push({ key, owner, updatedAt, revision, name: project.document.name });
+        }
+        cursor.continue();
+      };
+    });
   },
 };
 

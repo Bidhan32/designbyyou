@@ -50,6 +50,12 @@ test("guest controls require login, then restore the editable design without a g
   };
   try {
     await mount(true);
+    const mobileBar = document.querySelector('nav[aria-label="Canvas tools"]');
+    const pan = [...mobileBar.querySelectorAll("button")].find(button => button.textContent === "Pan");
+    await act(async()=>pan.click());
+    assert.equal(pan.getAttribute("aria-pressed"),"true");
+    await act(async()=>[...mobileBar.querySelectorAll("button")].find(b=>b.textContent==="Draw").click());
+    assert.equal(pan.getAttribute("aria-pressed"),"false");
     await act(async()=>{
       store.getState().setDocumentName("Guest jacket");
       store.getState().addObject({id:"seam",type:"line",points:[12,24,64,90],stroke:"#333333",strokeWidth:4});

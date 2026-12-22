@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createDraftWriter } from "../src/pages/sketches/editor/localDrafts.js";
+import { createDraftWriter, draftStorage } from "../src/pages/sketches/editor/localDrafts.js";
 function memory() {
   const rows = new Map();
   return { rows, put: async row => rows.set(row.key,structuredClone(row)), remove: async key => rows.delete(key) };
@@ -38,4 +38,41 @@ test("clean loads create no draft and a late write cannot resurrect an acknowled
   const storage=memory(), writer=createDraftWriter({owner:"alice",instance:"one",storage});
   await writer.capture({...state(1),persistence:{dirty:false}}); assert.equal(storage.rows.size,0);
   writer.capture(state(1)); await writer.saved("doc",1); assert.equal(storage.rows.size,0);
+});
+
+test("browser listing limits reads to the owner and keeps heavy project data out of the list",async t=>{
+  const rows=new Map(), seen=[];
+  const payload="data:image/png;base64,"+"A".repeat(1024*1024);
+  for(const owner of ["alice","alice2","bob"])for(let i=0;i<12;i++){
+    const key=JSON.stringify([owner,"tab",i]);
+    rows.set(key,{key,owner,revision:i,updatedAt:i,project:{document:{name:"Look "+i},objects:{photo:{src:payload}},layers:[]}});
+  }
+  const store={
+    openCursor({low,high}){
+      const request={};
+      const keys=[...rows.keys()].filter(key=>key>=low && key<=high);
+      const advance=()=>queueMicrotask(()=>{
+        const key=keys.shift();
+        if(key)seen.push(key);
+        request.result=key?{value:rows.get(key),continue:advance}:null;
+        request.onsuccess();
+        if(!key)tx.oncomplete();
+      });
+      advance();
+      return request;
+    },
+    get(key){queueMicrotask(()=>tx.oncomplete());return {result:rows.get(key)};}
+  };
+  const tx={objectStore:()=>store};
+  const db={transaction:()=>tx};
+  const prior=[globalThis.indexedDB,globalThis.IDBKeyRange];
+  t.after(()=>{[globalThis.indexedDB,globalThis.IDBKeyRange]=prior;});
+  globalThis.IDBKeyRange={bound:(low,high)=>({low,high})};
+  globalThis.indexedDB={open(){const req={result:db};queueMicrotask(()=>req.onsuccess());return req;}};
+  const list=await draftStorage.list("alice");
+  assert.equal(seen.length,12);
+  assert.equal(list.length,12);
+  assert.equal(list[0].name,"Look 11");
+  assert.ok(list.every(row=>row.owner==="alice" && !row.project));
+  assert.equal((await draftStorage.get(list[0].key)).project.objects.photo.src,payload);
 });
