@@ -15,8 +15,9 @@ const editor = fs.readFileSync(editorPath, "utf8");
 const modal = fs.readFileSync(modalPath, "utf8");
 assert.match(editor, /const \[garmentLibraryOpen, setGarmentLibraryOpen\] = useState\(false\)/);
 assert.match(editor, /toolId === EDITOR_TOOLS\.CLOTHING[\s\S]*?setGarmentLibraryOpen\(true\)/);
-assert.equal((editor.match(/onClick=\{handleEditorToolSelection\}/g) || []).length, 2,
-  "Desktop and mobile clothing tool buttons must use the modal opener");
+assert.match(editor, /onClick=\{handleEditorToolSelection\}/, "Desktop clothing tool opens the library");
+assert.match(editor, /const MOBILE_PRIMARY_TOOLS = \[[^\]]*EDITOR_TOOLS\.CLOTHING/);
+assert.match(editor, /MOBILE_PRIMARY_TOOLS\.map\(tool => \(\s*<button[^>]*onClick=\{\(\) => handleEditorToolSelection\(tool\.id\)\}/);
 assert.equal((editor.match(/<GarmentTemplateBrowser\s/g) || []).length, 1,
   "Only one modal instance is permitted");
 assert.match(editor, /<GarmentTemplateBrowser\s+open=\{garmentLibraryOpen\}[\s\S]*?onChoose=\{handleChooseClothingTemplate\}/);

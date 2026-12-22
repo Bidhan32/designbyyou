@@ -1841,9 +1841,22 @@ function EditorCanvas(
     [focusCanvas, publishPointerPosition, beginTouchGesture, startPan],
   );
 
+  // The brush manager still receives every sample. Only the cursor and
+  // coordinates are coalesced to the display refresh rate.
+  const cursorFrame = useRef(null);
+  const cancelCursor = useCallback(() => {
+    if (cursorFrame.current !== null) cancelAnimationFrame(cursorFrame.current);
+    cursorFrame.current = null;
+  }, []);
+  useEffect(() => cancelCursor, [cancelCursor]);
   const handlePointerMove = useCallback(
     (event) => {
-      publishPointerPosition();
+      if (cursorFrame.current === null) {
+        cursorFrame.current = requestAnimationFrame(() => {
+          cursorFrame.current = null;
+          publishPointerPosition();
+        });
+      }
 
       if (updateTouchGesture(event)) {
         return;
@@ -1860,6 +1873,7 @@ function EditorCanvas(
 
   const handlePointerUp = useCallback(
     (event) => {
+      cancelCursor();
       publishPointerPosition();
 
       if (brushRingRef.current && getNativeEvent(event)?.pointerType === "touch") {
@@ -1875,11 +1889,12 @@ function EditorCanvas(
 
       managerRef.current?.handlePointerUp(createManagerSafeEvent(event));
     },
-    [publishPointerPosition, endTouchGesture, endPan],
+    [cancelCursor, publishPointerPosition, endTouchGesture, endPan],
   );
 
   const handlePointerCancel = useCallback(
     (event) => {
+      cancelCursor();
       if (brushRingRef.current) brushRingRef.current.hidden = true;
       if (endTouchGesture(event, "cancel")) {
         return;
@@ -1891,7 +1906,7 @@ function EditorCanvas(
 
       managerRef.current?.handlePointerCancel(createManagerSafeEvent(event));
     },
-    [endTouchGesture, endPan],
+    [cancelCursor, endTouchGesture, endPan],
   );
 
   const handlePointerEnter = useCallback(
@@ -1904,10 +1919,11 @@ function EditorCanvas(
   );
 
   const handlePointerLeave = useCallback((event) => {
+    cancelCursor();
     if (brushRingRef.current) brushRingRef.current.hidden = true;
     onPointerPositionChangeRef.current?.(null);
     managerRef.current?.handlePointerLeave(event);
-  }, []);
+  }, [cancelCursor]);
 
   /*=====================================================
     Empty Canvas Selection

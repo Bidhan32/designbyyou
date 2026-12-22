@@ -73,8 +73,8 @@ export default function MockupStudio({kind,source,layout,initial,placing=!source
     engine.current.render(opt);
     setCompare(false);
   }
-  function position(e){
-    const c=canvas.current,r=c.getBoundingClientRect();
+  function position(e,r=canvas.current.getBoundingClientRect()){
+    const c=canvas.current;
     return {x:Math.max(0,Math.min(c.width,(e.clientX-r.left)*c.width/r.width)),
       y:Math.max(0,Math.min(c.height,(e.clientY-r.top)*c.height/r.height))};
   }
@@ -82,7 +82,8 @@ export default function MockupStudio({kind,source,layout,initial,placing=!source
     frame.current=null;
     const s=stroke.current;
     if(!s || !s.next)return;
-    const dirty=engine.current.paint(s.opt,s.last,s.next);
+    const dirty=engine.current.paint(s.opt,s.last,s.next,s.samples);
+    s.samples.length=0;
     s.last=s.next;s.next=null;
     engine.current.render(current.current,false,dirty);
   }
@@ -90,13 +91,23 @@ export default function MockupStudio({kind,source,layout,initial,placing=!source
     if(!ready || busy || compare || discard || stroke.current || (info?.hidden && !opt.masking) || !e.isPrimary || e.button!==0)return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const last=position(e);
-    stroke.current={id:e.pointerId,last,opt,next:last};
+    stroke.current={id:e.pointerId,last,opt,next:last,samples:[]};
     engine.current.begin(opt.warp,opt.masking?"area":"art");
     flush();
   }
   function move(e){
     if(stroke.current?.id!==e.pointerId || stamps.includes(stroke.current.opt.tool))return;
-    stroke.current.next=position(e);
+    const s=stroke.current;
+    const rect=canvas.current.getBoundingClientRect();
+    // Preserve bends between frames for paint and mask strokes. Liquify has
+    // its own distance-based interpolation and pixel budget.
+    if(!s.opt.warp){
+      if(s.next)s.samples.push(s.next);
+      for(const sample of e.nativeEvent?.getCoalescedEvents?.() || []){
+        s.samples.push(position(sample,rect));
+      }
+    }
+    s.next=position(e,rect);
     if(frame.current===null)frame.current=requestAnimationFrame(flush);
   }
   function finish(e){

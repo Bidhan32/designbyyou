@@ -15,7 +15,8 @@ for (const file of [browser, editor, registry, clothing]) {
 }
 const source = fs.readFileSync(editor, "utf8");
 const panel = fs.readFileSync(browser, "utf8");
-assert.match(source, /import GarmentTemplateBrowser from "\.\/GarmentTemplateBrowser"/);
+assert.ok(source.includes('const GarmentTemplateBrowser = React.lazy(() => import("./GarmentTemplateBrowser"))'));
+assert.ok(source.includes('{garmentLibraryOpen && <GarmentTemplateBrowser'));
 assert.match(source, /<GarmentTemplateBrowser\s+[\s\S]*?templates=\{CLOTHING_TEMPLATES\}/);
 assert.match(source, /onChoose=\{handleChooseClothingTemplate\}/);
 assert.match(source, /await ClothingTool\.queueAsset\(asset\)/);

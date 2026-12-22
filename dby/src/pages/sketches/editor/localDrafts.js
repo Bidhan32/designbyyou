@@ -40,11 +40,15 @@ export function createDraftWriter({ owner, instance, storage = draftStorage, onE
       if (!owner || !state.persistence.dirty) return;
       const id = state.document.id;
       const row = { key: JSON.stringify([owner,instance,id]), owner, revision: state.revision, updatedAt: Date.now(),
-        project: { schemaVersion: 2, document: state.document, layers: state.layers, objects: compactImageObjects(state.objects),
+        project: { schemaVersion: 2, document: state.document, layers: state.layers, objects: state.objects,
           activeLayerId: state.activeLayerId, symmetry: state.symmetry } };
       latest.set(id,row);
-      // IndexedDB clones the immutable store snapshot inside the queued write.
-      return enqueue(() => latest.get(id) === row ? storage.put(row) : undefined);
+      // Drop superseded revisions before traversing large artwork metadata.
+      return enqueue(() => {
+        if (latest.get(id) !== row) return;
+        const project = { ...row.project, objects: compactImageObjects(row.project.objects) };
+        return storage.put({ ...row, project });
+      });
     },
     saved(id, revision) {
       const row = latest.get(id);

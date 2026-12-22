@@ -197,14 +197,21 @@ export function mockupPainter(canvas,image,kind,config={}) {
     else if(paths[value])area.fill(paths[value]);
     else if(mockups[kind]?.parts[value])area.fill(new Path2D(mockups[kind].parts[value]));
   }
-  function paint(opt,from,to){
+  function paint(opt,from,to,samples=[]){
     const {tool,color,size,strength}=opt;
     const active=layers[index];
     const ctx=opt.masking?active.area:active.art;
     const radius=size*Math.max(w,h)/200;
     const pad=Math.ceil(radius)+2;
-    const dirty=()=>[Math.floor(Math.min(from.x,to.x))-pad,Math.floor(Math.min(from.y,to.y))-pad,
-      Math.ceil(Math.abs(from.x-to.x))+2*pad,Math.ceil(Math.abs(from.y-to.y))+2*pad];
+    const dirty=()=>{
+      let x=Math.min(from.x,to.x), y=Math.min(from.y,to.y);
+      let right=Math.max(from.x,to.x), bottom=Math.max(from.y,to.y);
+      for(const p of samples){
+        x=Math.min(x,p.x);y=Math.min(y,p.y);
+        right=Math.max(right,p.x);bottom=Math.max(bottom,p.y);
+      }
+      return [Math.floor(x)-pad,Math.floor(y)-pad,Math.ceil(right-x)+2*pad,Math.ceil(bottom-y)+2*pad];
+    };
     if(tool==="Pick" || tool==="Item"){
       scratch.clearRect(0,0,w,h);scratch.drawImage(image,0,0,w,h);
       const allowed=base.getImageData(0,0,w,h);
@@ -239,7 +246,10 @@ export function mockupPainter(canvas,image,kind,config={}) {
       for(let x=-length;x<length;x+=radius*2+opt.gap*Math.max(w,h)/100)ctx.fillRect(-length,x,length*2,radius*2);
     }else{
       if(tool==="Erase" || tool==="Subtract")ctx.globalCompositeOperation="destination-out";
-      ctx.beginPath();ctx.moveTo(from.x,from.y);ctx.lineTo(to.x+.01,to.y);ctx.stroke();
+      ctx.lineJoin="round";
+      ctx.beginPath();ctx.moveTo(from.x,from.y);
+      for(const p of samples)ctx.lineTo(p.x,p.y);
+      ctx.lineTo(to.x+.01,to.y);ctx.stroke();
     }
     ctx.restore();
     if(tool!=="Fill" && tool!=="Stripes")return dirty();

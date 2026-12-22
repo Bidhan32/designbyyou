@@ -64,6 +64,24 @@ export default function GarmentMaskDialog({ objectId, stacks, template, regions,
     setBoxes(next);
   }, [parts]);
   const drag = useRef(null);
+  const frame = useRef(null);
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  function flushOutline() {
+    frame.current = null;
+    const stroke = drag.current;
+    if (!stroke) return;
+    const points = stroke.next.slice();
+    stack.setLayers(old => old.map((layer, i) => i === stroke.layerIndex ? {...layer, points} : layer));
+  }
+  function finishOutline(event) {
+    if (drag.current?.pointer !== event.pointerId) return;
+    if (event.type === "pointerup") move(event);
+    if (frame.current !== null) {
+      cancelAnimationFrame(frame.current);
+      flushOutline();
+    }
+    drag.current = null;
+  }
   const dialog = useModalFocus(true, onClose, !busy);
   const custom = mode === "custom";
   const targets = mode === "all" ? [...new Set(parts.map(p => p.id))] : selected;
@@ -88,7 +106,7 @@ export default function GarmentMaskDialog({ objectId, stacks, template, regions,
   }
 
   function start(event, part, index = -1) {
-    if (stack.active.hidden || busy || !event.isPrimary || event.button !== 0 || mode === "all") return;
+    if (drag.current || stack.active.hidden || busy || !event.isPrimary || event.button !== 0 || mode === "all") return;
     event.preventDefault();
     if (!custom) return select(part.id);
     const path = paths.current.get(part.id);
@@ -100,7 +118,7 @@ export default function GarmentMaskDialog({ objectId, stacks, template, regions,
     }
     const next = index < 0 ? [...points, [p.x, p.y]] : points;
     if (next.length > 512) return;
-    drag.current = { pointer: event.pointerId, path, index, next };
+    drag.current = { pointer: event.pointerId, path, index, next: next.slice(), layerIndex: stack.index };
     event.currentTarget.ownerSVGElement.setPointerCapture(event.pointerId);
     setPoints(next);
     setError("");
@@ -113,13 +131,13 @@ export default function GarmentMaskDialog({ objectId, stacks, template, regions,
     const p = point(event, path);
     if (!path.isPointInFill(p)) return;
     if (index >= 0) {
-      stroke.next = next.map((v, i) => i === index ? [p.x, p.y] : v);
+      next[index] = [p.x, p.y];
     } else {
       const [x,y] = next.at(-1);
       if (next.length >= 512 || Math.hypot(x-p.x,y-p.y) < (zoom ? 1 : 3)) return;
-      stroke.next = [...next, [p.x, p.y]];
+      next.push([p.x, p.y]);
     }
-    setPoints(stroke.next);
+    if (frame.current === null) frame.current = requestAnimationFrame(flushOutline);
   }
 
   function focusPanel() {
@@ -181,7 +199,7 @@ export default function GarmentMaskDialog({ objectId, stacks, template, regions,
           {stack.active.hidden && <p className="text-xs" role="status">Show layer {stack.index+1} to draw on it.</p>}
           <svg ref={preview} viewBox={zoom || "0 0 840 540"} aria-label="Garment fabric preview"
             className="h-[clamp(13rem,44dvh,26rem)] w-full touch-none select-none rounded-lg bg-white md:h-[min(55dvh,max(110px,calc(100dvh-335px)))]"
-            onPointerMove={move} onLostPointerCapture={() => { drag.current = null; }}>
+            onPointerMove={move} onPointerUp={finishOutline} onPointerCancel={finishOutline} onLostPointerCapture={finishOutline}>
             <image href={base} width="840" height="540" pointerEvents="none"/>
             <defs>
               {parts.map(p=><clipPath key={p.id} id={"panel-"+p.id}><path d={p.d} clipRule={p.rule}/></clipPath>)}

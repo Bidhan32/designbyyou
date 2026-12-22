@@ -1456,25 +1456,25 @@ export function normalizeProjectData(
 History Helpers
 =========================================================*/
 
-function createHistorySnapshot(
-    state
-) {
-    return cloneSerializable({
-        document:
-            state.document,
+// Store updates replace changed objects. Keep one detached copy per version,
+// so unrelated edits never clone the same image or long stroke repeatedly.
+const historyCopies = new WeakMap();
+function historyCopy(value) {
+    if (!value || typeof value !== "object") return value;
+    if (!historyCopies.has(value)) historyCopies.set(value, cloneSerializable(value));
+    return historyCopies.get(value);
+}
 
-        layers:
-            state.layers,
-
-        objects:
-            state.objects,
-
-        activeLayerId:
-            state.activeLayerId,
-
-        symmetry:
-            state.symmetry
-    });
+function createHistorySnapshot(state) {
+    return {
+        document: historyCopy(state.document),
+        layers: historyCopy(state.layers),
+        objects: Object.fromEntries(Object.entries(state.objects).map(
+            ([id, object]) => [id, historyCopy(object)]
+        )),
+        activeLayerId: state.activeLayerId,
+        symmetry: historyCopy(state.symmetry)
+    };
 }
 
 function createHistoryEntry(

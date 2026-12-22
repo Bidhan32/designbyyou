@@ -30,6 +30,13 @@ async function load(relative) {
   await render({ dirty: true, revision: 1 }); assert.equal([...timers.values()][0].delay, 1500);
   await render({ dirty: true, revision: 2 }); assert.equal(timers.size, 1);
   const scheduled = [...timers.values()][0]; timers.clear(); await act(() => scheduled.callback()); assert.equal(saves, 1);
+  let drawing = true;
+  await render({dirty:true, revision:3, isInteracting:()=>drawing});
+  const during = [...timers.values()][0]; timers.clear(); await act(() => during.callback());
+  assert.equal(saves, 1);
+  drawing = false;
+  const after = [...timers.values()][0]; timers.clear(); await act(() => after.callback());
+  assert.equal(saves, 2);
   await render({ dirty: true, revision: 3, saving: true }); assert.equal(timers.size, 0);
   await render({ dirty: true, revision: 4, blocked: true }); assert.equal(timers.size, 0);
   await render({ dirty: true, revision: 4, failed: true }); assert.equal([...timers.values()][0].delay, 15000);

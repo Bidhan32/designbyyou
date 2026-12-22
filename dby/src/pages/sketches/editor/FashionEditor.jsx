@@ -29,24 +29,16 @@ import { useNavigate, useParams } from "react-router-dom";
 import API from "/src/api/axios";
 
 import EditorCanvas from "./EditorCanvas";
-import FashionEditorBookingModal from "./FashionEditorBookingModal";
 import useCloudAutosave from "./useCloudAutosave";
 import useDraftRecovery from "./useDraftRecovery";
 import { useAuth } from "../../../context/AuthContext.helpers.js";
-import GarmentTemplateBrowser from "./GarmentTemplateBrowser";
 import GarmentTextControls, { GarmentTextStyleFields } from "./GarmentTextControls";
 import GarmentPatternControls from "./GarmentPatternControls";
-import TrimsDialog from "./TrimsDialog";
-import MockupStudio from "./MockupStudio";
 import {splitBoard} from "./paintSelection";
-import DesignWorkspace from "../../Creator/DesignWorkspace";
 import { assertProjectSize } from "./fabricStorage";
 import { replaceMasks } from "./garmentMaskLayers";
-import FashionBrushDialog from "./FashionBrushDialog";
 import { isCustomFabric } from "../brushes/CustomFabric";
 import { fashionPreset } from "../brushes/StampBrush";
-import ImageFabricDialog from "./ImageFabricDialog";
-import GarmentMaskDialog from "./GarmentMaskDialog";
 import { cleanGarmentRegionStack, summarizeGarmentArtwork } from "./GarmentArtworkCleanup";
 import { DEFAULT_GARMENT_TEXT_STYLE, restyleGarmentTextLayer } from "./GarmentTextArtwork";
 
@@ -103,7 +95,19 @@ import {
 import { createGarmentArtworkClipboard, applyGarmentArtworkTransfer, getGarmentMirrorPartner } from "./GarmentArtworkTransfer";
 import { getPatternLayers, withPatternLayers } from "./GarmentPatternLayers";
 
-// Load the WebGL renderer only when a creator clicks 3D.
+// Keep optional studios and checkout out of the first drawing session.
+const GarmentTemplateBrowser = React.lazy(() => import("./GarmentTemplateBrowser"));
+const FashionEditorBookingModal = React.lazy(() => import("./FashionEditorBookingModal"));
+const TrimsDialog = React.lazy(() => import("./TrimsDialog"));
+const MockupStudio = React.lazy(() => import("./MockupStudio"));
+const DesignWorkspace = React.lazy(() => import("../../Creator/DesignWorkspace"));
+const FashionBrushDialog = React.lazy(() => import("./FashionBrushDialog"));
+const ImageFabricDialog = React.lazy(() => import("./ImageFabricDialog"));
+const GarmentMaskDialog = React.lazy(() => import("./GarmentMaskDialog"));
+const toolFallback = <div role="status" className="fixed inset-x-0 bottom-20 z-[150] mx-auto w-fit rounded-lg bg-surface px-4 py-3 text-sm text-ink shadow-lg">Opening tool...</div>;
+function prepare3D() {
+  if (!navigator.connection?.saveData) void import("./Garment3DViewer").catch(() => {});
+}
 const Garment3DViewer = React.lazy(() => import("./Garment3DViewer"));
 
 /*=========================================================
@@ -2001,6 +2005,19 @@ function FashionEditor({ guest = false }) {
   const { projectId: routeProjectId } = useParams();
 
   const stageRef = useRef(null);
+  const canvasPointers = useRef(new Set());
+  useEffect(() => {
+    const release = event => canvasPointers.current.delete(event.pointerId);
+    const clear = () => canvasPointers.current.clear();
+    window.addEventListener("pointerup", release, true);
+    window.addEventListener("pointercancel", release, true);
+    window.addEventListener("blur", clear);
+    return () => {
+      window.removeEventListener("pointerup", release, true);
+      window.removeEventListener("pointercancel", release, true);
+      window.removeEventListener("blur", clear);
+    };
+  }, []);
 
   const fileInputRef = useRef(null);
 
@@ -3201,7 +3218,7 @@ function FashionEditor({ guest = false }) {
     window.requestAnimationFrame(fitCanvas);
 
     showToast("New design created.");
-  }, [confirmReplaceDocument, newDocument, navigate, fitCanvas, showToast]);
+  }, [guest, confirmReplaceDocument, newDocument, navigate, fitCanvas, showToast]);
 
   const handleOpenProject = useCallback(() => {
     if (requireCreator()) return;
@@ -3213,7 +3230,7 @@ function FashionEditor({ guest = false }) {
     }
 
     fileInputRef.current?.click();
-  }, [confirmReplaceDocument]);
+  }, [requireCreator, confirmReplaceDocument]);
 
   const handleProjectFileChange = useCallback(
     async (event) => {
@@ -3256,7 +3273,7 @@ function FashionEditor({ guest = false }) {
         showToast("The project file could not be opened.", "error");
       }
     },
-    [loadProject, navigate, fitCanvas, showToast],
+    [guest, loadProject, navigate, fitCanvas, showToast],
   );
 
   const handleSaveProject = useCallback(
@@ -3441,6 +3458,7 @@ function FashionEditor({ guest = false }) {
       }
     },
     [
+      guest, requireCreator,
       projectLoading,
       getProjectData,
       documentData.name,
@@ -3462,7 +3480,8 @@ function FashionEditor({ guest = false }) {
 
   useCloudAutosave({
     dirty: persistence.dirty, revision, saving: projectSaving,
-    blocked: guest || !online || projectLoading || saveConflict || Boolean(routeProjectId && (String(routeProjectId) !== String(cloudProjectId) || !cloudProjectVersion)),
+    isInteracting: () => canvasPointers.current.size > 0,
+    blocked: !!history.transaction || guest || !online || projectLoading || saveConflict || Boolean(routeProjectId && (String(routeProjectId) !== String(cloudProjectId) || !cloudProjectVersion)),
     failed: Boolean(persistence.error), onSave: handleSaveProject,
   });
   const cloudSaveLabel = guest ? "Guest · Not saved" : !online ? "Offline" : projectLoading ? "Loading" : projectSaving ? "Saving..."
@@ -3526,7 +3545,7 @@ function FashionEditor({ guest = false }) {
       .catch((error) => {
         showToast(getApiErrorMessage(error, "Could not verify the booking payment. Open your bookings to check its status."), "error");
       });
-  }, [showToast]);
+  }, [guest, showToast]);
 
   const handleDownloadProject = useCallback(() => {
     if (requireCreator()) return;
@@ -3549,7 +3568,7 @@ function FashionEditor({ guest = false }) {
 
       showToast("Project file could not be downloaded.", "error");
     }
-  }, [getProjectData, showToast]);
+  }, [requireCreator, getProjectData, showToast]);
 
   const handleOpenCreatorShowcase = useCallback(() => {
     if (requireCreator()) return;
@@ -3566,7 +3585,7 @@ function FashionEditor({ guest = false }) {
     }
 
     navigate(CREATOR_SHOWCASE_ROUTE);
-  }, [persistence.dirty, navigate]);
+  }, [requireCreator, persistence.dirty, navigate]);
 
   /*=====================================================
     Cloud Project Loading
@@ -3830,7 +3849,7 @@ function FashionEditor({ guest = false }) {
     } finally {
       setExporting(false);
     }
-  }, [exporting, captureStagePngDataUrl, documentData.name, showToast]);
+  }, [requireCreator, exporting, captureStagePngDataUrl, documentData.name, showToast]);
 
   /*=====================================================
     Share to Creator Showcase
@@ -4122,6 +4141,7 @@ function FashionEditor({ guest = false }) {
 
     void loadShowcaseMetadata();
   }, [
+    requireCreator,
     showcaseSharing,
     projectLoading,
     projectSaving,
@@ -4393,7 +4413,7 @@ function FashionEditor({ guest = false }) {
       setDesignerBookingPreview("");
     }
     setDesignerBookingOpen(true);
-  }, [projectLoading, projectSaving, showcaseSharing, objectCount, showToast, documentData.width, documentData.height, captureStagePngDataUrl]);
+  }, [requireCreator, projectLoading, projectSaving, showcaseSharing, objectCount, showToast, documentData.width, documentData.height, captureStagePngDataUrl]);
 
   async function openImageStudio(){
     if(!selectedImageObject || selectedImageLocked)return;
@@ -4637,6 +4657,7 @@ function FashionEditor({ guest = false }) {
       setAiFashionGenerating(false);
     }
   }, [
+    requireCreator,
     aiFashionGenerating,
     aiPreviewInstructions,
     aiReference,
@@ -4660,7 +4681,7 @@ function FashionEditor({ guest = false }) {
     }
 
     window.open(imageUrl, "_blank", "noopener,noreferrer");
-  }, [aiFashionResult]);
+  }, [requireCreator, aiFashionResult]);
 
   const handleSaveAiFashionImage = useCallback(async () => {
     if (requireCreator()) return;
@@ -4727,7 +4748,7 @@ function FashionEditor({ guest = false }) {
     } finally {
       setAiFashionSaving(false);
     }
-  }, [aiFashionResult, aiFashionSaving, documentData.name, showToast]);
+  }, [requireCreator, aiFashionResult, aiFashionSaving, documentData.name, showToast]);
 
   const handleOpenAiFashionPreview = useCallback(() => {
     if (requireCreator()) return;
@@ -4735,7 +4756,7 @@ function FashionEditor({ guest = false }) {
     setAiReference(selectedClothingTemplate && objectCount === 1 ? "garment" : "canvas");
     setAiFashionPreviewOpen(true);
 
-  }, [selectedClothingTemplate, objectCount]);
+  }, [requireCreator, selectedClothingTemplate, objectCount]);
 
   /*=====================================================
     Layer Helpers
@@ -13108,6 +13129,8 @@ function FashionEditor({ guest = false }) {
               <button
                 type="button"
                 aria-pressed={editorViewMode === "3d"}
+                onPointerEnter={prepare3D}
+                onFocus={prepare3D}
                 onClick={() => setEditorViewMode("3d")}
                 className={`rounded-md px-3 py-1 text-xs font-semibold transition ${
                   editorViewMode === "3d"
@@ -13124,7 +13147,8 @@ function FashionEditor({ guest = false }) {
             </div>
           </div>
 
-          <div className="relative min-h-0 flex-1">
+          <div className="relative min-h-0 flex-1"
+            onPointerDownCapture={event => canvasPointers.current.add(event.pointerId)}>
             <EditorCanvas
               ref={stageRef}
               className="h-full w-full"
@@ -13268,7 +13292,7 @@ function FashionEditor({ guest = false }) {
       </footer>}
 
       {/* Phase 5.1B: private booking; independent of Showcase sharing. */}
-      {!guest && <FashionEditorBookingModal
+      {!guest && designerBookingOpen && <React.Suspense fallback={toolFallback}><FashionEditorBookingModal
         open={designerBookingOpen}
         onClose={handleCloseDesignerBooking}
         onSaveProject={handleSaveProject}
@@ -13278,7 +13302,7 @@ function FashionEditor({ guest = false }) {
           if (type === "booking_created") showToast("Private draft saved. Pay to send your request to the designer.");
           if (type === "payment_verified") showToast("Booking paid and private design attached successfully.");
         }}
-      />}
+      /></React.Suspense>}
 
       {/* Creator Showcase share modal */}
 
@@ -14027,8 +14051,7 @@ function FashionEditor({ guest = false }) {
         </div>
       )}
 
-      {/* Full garment picker: always mounted so it also works with Layers tab
-          selected and on mobile. No duplicate garment grid in Properties. */}
+      <React.Suspense fallback={toolFallback}>
       {studioFront && <DesignWorkspace {...studioFront} launched={!studioFront.closed}
         onDismiss={()=>setStudioFront(old=>({...old,closed:true}))}/>}
       {mockup && <MockupStudio {...mockup} onClose={()=>setMockup(null)} onApply={async (file,state,panels)=>{
@@ -14077,16 +14100,17 @@ function FashionEditor({ guest = false }) {
         <GarmentMaskDialog objectId={maskGarmentId} stacks={selectedClothingArtworkLayers} template={selectedClothingTemplate} regions={selectedClothingArtworkRegions}
           colours={selectedClothingColours} artwork={selectedClothingArtwork}
           onApply={handleMultiRegionArtworkApply} onClose={() => setMaskGarmentId(null)} />}
-      <GarmentTemplateBrowser
-        onMockup={kind=>{closeGarmentLibrary();setMockup({kind});}}
+      {garmentLibraryOpen && <GarmentTemplateBrowser
         open={garmentLibraryOpen}
+        onMockup={kind=>{closeGarmentLibrary();setMockup({kind});}}
         onClose={closeGarmentLibrary}
         templates={CLOTHING_TEMPLATES}
         currentTemplateId={selectedClothingTemplate?.id || null}
         importing={clothingImporting}
         canInsert={Boolean(activeLayer && !activeLayer.locked && activeLayer.visible !== false)}
         onChoose={handleChooseClothingTemplate}
-      />
+      />}
+      </React.Suspense>
 
       {/* Toast */}
 

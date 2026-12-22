@@ -113,6 +113,13 @@ test("Mockup paint respects transparency, comparison and undo/redo", async () =>
     studio.begin();studio.paint(opt);studio.render(opt);
     assert.equal(pixel(0)[3],0);
     const red=pixel(40);
+    const brush={...opt,tool:"Brush",color:"#0000ff",size:12};
+    studio.begin();
+    const rect=studio.paint(brush,{x:20,y:20},{x:60,y:20},[{x:40,y:40}]);
+    studio.render(brush,false,rect);
+    assert.ok(pixel(40)[2]>250 && pixel(40)[0]<3);
+    studio.history(true);studio.render(opt);
+    assert.deepEqual(pixel(40),red);
     assert.ok(red[0]>250 && red[1]<3);
     studio.render(opt,true);
     assert.deepEqual(pixel(40),[192,192,192,255]);
@@ -561,4 +568,21 @@ test("fashion drawing tools commit editable objects and preserve garment artwork
   store.getState().loadProject(JSON.parse(packed));
   assert.deepEqual(store.getState().document.fabricBrushes,[fabric]);
   assert.deepEqual(newest().fashion,print);
+});
+
+test("undo shares unchanged image versions and isolates changed ones",()=>{
+  const store=useFashionEditorStore.getState();
+  store.loadProject({layers:[{id:"layer",objectIds:["item"]}],objects:[
+    {id:"item",type:"image",layerId:"layer",src:"data:image/png;base64,AA",x:7}
+  ]});
+  store.setDocumentName("First");
+  store.setDocumentName("Second");
+  const past=useFashionEditorStore.getState().history.past;
+  assert.equal(past.at(-1).snapshot.objects.item,past.at(-2).snapshot.objects.item);
+  assert.notEqual(past.at(-1).snapshot.objects.item,useFashionEditorStore.getState().objects.item);
+  store.updateObject("item",{x:100});
+  store.undo();
+  assert.equal(useFashionEditorStore.getState().objects.item.x,7);
+  store.redo();
+  assert.equal(useFashionEditorStore.getState().objects.item.x,100);
 });
