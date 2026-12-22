@@ -1,3 +1,4 @@
+import useRefreshOnReturn from "../../hooks/useRefreshOnReturn";
 import useTrialPrompt from "../../components/useTrialPrompt";
 import { ImagePicker } from "./MyImages";
 import ExpandResult from "../../components/ExpandResult";
@@ -241,6 +242,9 @@ export default function CreatorTextToImage() {
 
     return list;
   }, []);
+
+  const syncCredits = useCallback(() => { refreshHistory().catch(() => {}); }, [refreshHistory]);
+  useRefreshOnReturn(syncCredits);
 
   // ======================================================
   // Initial History Load
@@ -631,6 +635,7 @@ export default function CreatorTextToImage() {
             </p>
             <p role="status" className="mt-3 text-sm font-semibold text-ink">
               Available AI credits: {credits?.available ?? (historyLoading ? "Loading…" : "Unavailable")}
+              {credits && credits.available < credits.cost && <span className="block">You need {credits.cost - credits.available} more AI {credits.cost - credits.available === 1 ? "credit" : "credits"} for a new image.</span>}
               {credits && <span className="ml-2 font-normal text-muted">· {credits.cost} credits per image</span>}
             </p>
           </div>

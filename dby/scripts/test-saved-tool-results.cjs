@@ -82,6 +82,20 @@ async function run() {
       await submit();
       assert.equal(submitted.name,"image.png");
       console.log("PASS blocked old garment during slow image preparation");
+      let submissions=0;
+      global.mockApi.post=async (url,form)=>{
+        submissions++;
+        const recovered={...job,id:"recovered",request_key:form.get("request_key")};
+        global.mockApi.get=async()=>({data:{data:[recovered],allowance:{limit:7,remaining:0}}});
+        throw new Error("Connection dropped");
+      };
+      await submit();
+      assert.match(document.body.textContent,/0 of 7 try-ons remaining/);
+      assert.doesNotMatch(document.body.textContent,/Connection dropped|Could not start Virtual Try-On/);
+      assert.equal(document.querySelector("button[type=submit]").disabled,true);
+      await submit();
+      assert.equal(submissions,1);
+      console.log("PASS recovered seventh fitting after lost response and blocked resubmission");
     }
     if (page==="SketchToImage") {
       const button=text=>[...document.querySelectorAll("button")].find(el=>el.textContent===text);

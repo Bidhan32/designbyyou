@@ -177,7 +177,7 @@ function Studio({front,side,back,sketch,fabric,storageKey,viewId,launched,onDism
               {reference && <button type="button" className="underline" onClick={e=>{e.currentTarget.parentElement.querySelector("input").value="";setReference(null);key.current=null;}}>Remove reference</button>}
               <label>Back and side details<textarea rows={2} maxLength={500} value={notes} placeholder="Plain back, stripes continue across the side seams…" onChange={e=>{setNotes(e.target.value);key.current=null;}}/></label>
               <label className="flex items-center gap-2"><input type="checkbox" checked={consent} onChange={e=>allow(e.target.checked)}/>I have permission to use these images.</label>
-              <CreatorCreditBalance refreshKey={job?.status} costLabel="20 credits for two generated views"/>
+              <CreatorCreditBalance cost={20} refreshKey={job?.status} costLabel="20 credits for two generated views"/>
               <button type="button" className="studio-primary" disabled={!consent} onClick={()=>run("Submitting views",views)}>{waiting?"Generating views…":job?.status==="partial"?"Generate a new pair":"Generate side & back"}</button>
             </fieldset>}
             {waiting && <p role="status">You can continue to the other tabs. View sets are also available in Multi-View history.</p>}

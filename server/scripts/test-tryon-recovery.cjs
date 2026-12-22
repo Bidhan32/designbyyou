@@ -19,6 +19,7 @@ test("rolling allowance, refunds, booking recovery, ownership and idempotency",a
   const loader=isolatedServer({db,overrides:{
     "services/FashnCreatorTryOnService.js":{
       FAL_MODEL:"fal-ai/fashn/tryon/v1.6",prepareImage:async()=>"person",
+      startRunwayPrediction:async()=>{calls++;return {id:randomUUID(),provider:"fal",model:"fal-ai/fashn/tryon/v1.6"};},
       startPrediction:async()=>{calls++;return randomUUID();},
       getPrediction:async()=>({data:{status:"completed",output:["data:image/png;base64,fixture"]},credits:10}),
       savePrivateResult:async data=>{assert.match(data,/^data:image\/png/);return "private";},
@@ -33,7 +34,7 @@ test("rolling allowance, refunds, booking recovery, ownership and idempotency",a
     return handler({user,...req},{status(n){status=n;return this;},json(body){return {status,...body,http:status};}});
   }
   const file={buffer:Buffer.alloc(500),size:500,mimetype:"image/png"};
-  const start=()=>call(tools.start,{body:{action:"try_on"},files:{person_image:[file],garment_image:[file]}});
+  const start=(weekly=false,request_key=randomUUID())=>call(tools.start,{weeklyRunway:weekly,runwayPaidConfirmed:weekly,body:{action:"try_on",request_key},files:{person_image:[file],garment_image:[file]}});
   const finish=jobId=>call(tools.status,{params:{jobId}});
   const spent=async()=>Number((await db.query("SELECT allocated FROM free_ai_credit_months WHERE user_id=$1",[id])).rows[0].allocated);
   const quota=async()=> (await call(tools.history,{})).allowance;
@@ -43,13 +44,17 @@ test("rolling allowance, refunds, booking recovery, ownership and idempotency",a
   assert.equal(await spent(),0);
   const ids=[];
   for(let i=0;i<7;i++){
-    const job=await start();
+    const attempt=randomUUID();
+    const job=await start(i%2===1,attempt);
+    assert.equal((await start(i%2===1,attempt)).data.id,job.data.id);
     assert.equal(job.http,202);
+    assert.equal((await call(tools.history,{})).data.find(row=>row.id===job.data.id).request_key,attempt);
     ids.push(job.data.id);
     assert.equal((await finish(job.data.id)).data.status,"completed");
   }
   await call(tools.remove,{params:{jobId:ids[0]}});
   assert.equal((await start()).code,"DAILY_LIMIT_REACHED");
+  assert.equal((await start(true)).code,"DAILY_LIMIT_REACHED");
   assert.equal(await spent(),70);
   assert.equal(calls,8);
   const full=await quota();
@@ -73,7 +78,7 @@ test("rolling allowance, refunds, booking recovery, ownership and idempotency",a
   assert.equal((await submit()).http,409);
   await db.query("UPDATE ai_image_reservations SET created_at=now()-interval '24 hours 1 second' WHERE image_id=$1",[ids[0]]);
   assert.equal((await quota()).remaining,1);
-  const overdue=await start();
+  const overdue=await start(true);
   assert.equal(overdue.http,202);
   assert.equal(await spent(),90);
   assert.equal((await tools.expireStale()).rowCount,0);

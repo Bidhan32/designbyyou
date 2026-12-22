@@ -313,7 +313,7 @@ export default function CreatorMultiViewGenerator() {
           <div>
             <p className="text-[10px] font-bold uppercase tracking-normal text-action">Creative tools</p>
             <h1 className="mt-1 font-sans text-2xl sm:text-4xl">Front, Side &amp; Back Views</h1>
-            <CreatorCreditBalance refreshKey={[generating, job?.status, job?.front_status, job?.views?.side?.status, job?.views?.back?.status].join()} costLabel={subject === "garment" ? "30 credits for three generated views" : "20 credits for two generated views"} />
+            <CreatorCreditBalance cost={subject === "garment" ? 30 : 20} refreshKey={[generating, job?.status, job?.front_status, job?.views?.side?.status, job?.views?.back?.status].join()} costLabel={subject === "garment" ? "30 credits for three generated views" : "20 credits for two generated views"} />
             <p className="mt-2 max-w-3xl text-sm leading-6 text-muted">Create matching product-only front, right-side and back garment views, or keep the person for on-model views. Garment-only mode first extracts a standalone front product view before rotating it.</p>
           </div>
         </header>

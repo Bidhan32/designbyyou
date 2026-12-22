@@ -135,7 +135,10 @@ test("uploads and saved looks are free; each new fitting reserves 10 credits", a
     assert.equal((await fetch(root+"/garments/"+rack[0].id,{method:"DELETE"})).status,204);
     assert.equal((await fetch(root+"/garments/"+rack[0].id)).status,404);
     assert.equal((await uploadGarments(10,1)).status,200);
-    assert.equal((await (await fetch(root+"/allowance")).json()).remaining,0);
+    const allowance=async()=> (await (await fetch(root+"/allowance")).json());
+    assert.equal((await allowance()).remaining,6);
+    assert.equal((await allowance()).limit,7);
+    assert.ok((await allowance()).next_at);
     const fit=(index,paid)=>fetch(root+"/billing/"+rack[index].id,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({photo_id:id,confirm_ten_credits:paid})});
     assert.equal((await (await fit(1,false)).json()).code,"RUNWAY_CONFIRM_COST");
     assert.equal((await fit(1,true)).status,402);

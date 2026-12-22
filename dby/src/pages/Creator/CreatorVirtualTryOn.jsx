@@ -7,6 +7,7 @@ import { useConfirmation } from "../../components/ConfirmationProvider";
 import { useGenerationSelection } from "../../components/generationImage";
 import { useToolHandoff } from "../../components/toolHandoff";
 import ToolBookingAction from "../../components/ToolBookingAction";
+import TryOnUsage from "./TryOnUsage";
 import CreatorCreditBalance from "../../components/CreatorCreditBalance";
 "use strict";
 
@@ -109,6 +110,7 @@ export default function CreatorVirtualTryOn({ categoryHint, flatLay=false, initi
   const [progressError, setProgressError] = useState("");
   const [deletingId, setDeletingId] = useState(null);
   const historyHeading = useRef(null);
+  const submitting = useRef(false);
   const requestKey = useRef(null);
   const personInput = useRef(null);
   const garmentInput = useRef(null);
@@ -157,13 +159,7 @@ export default function CreatorVirtualTryOn({ categoryHint, flatLay=false, initi
     return () => { mounted = false; };
   }, [embedded]);
 
-  useEffect(()=>{
-    const sync=()=>{if(!document.hidden)refreshHistory().catch(()=>{});};
-    const until=Date.parse(allowance?.next_at)-Date.parse(allowance?.server_time);
-    const timer=Number.isFinite(until)?setTimeout(sync,Math.max(until+1000,2000)):null;
-    document.addEventListener("visibilitychange",sync);
-    return ()=>{clearTimeout(timer);document.removeEventListener("visibilitychange",sync);};
-  },[allowance,refreshHistory]);
+  const syncUsage = useCallback(() => { refreshHistory().catch(() => {}); }, [refreshHistory]);
 
   const activeJob = history.find(isActive) || (isActive(job) ? job : null);
   const activeJobId = activeJob?.id || null;
@@ -228,7 +224,7 @@ export default function CreatorVirtualTryOn({ categoryHint, flatLay=false, initi
 
   const submit = async (event) => {
     event.preventDefault();
-    if (busy || isPreparingImage()) return;
+    if (submitting.current || busy || isPreparingImage() || allowance?.remaining === 0) return;
     if (!person || !garment) return setError("Upload both a person photo and a garment photo.");
     setGenerating(true);
     setError(""); setProgressError("");
@@ -241,10 +237,20 @@ export default function CreatorVirtualTryOn({ categoryHint, flatLay=false, initi
     form.append("garment_photo_type", garmentPhotoType);
     form.append("request_key", requestKey.current);
     form.append("action", "try_on");
+    submitting.current = true;
     try {
-      const response = await API.post(ENDPOINT, form, {timeout:90000});
-      const created = response.data?.data;
-      if (!created?.id) throw new Error("Generation response was incomplete.");
+      let created;
+      try {
+        const response = await API.post(ENDPOINT, form, {timeout:90000});
+        created = response.data?.data;
+        if (!created?.id) throw new Error("Generation response was incomplete.");
+      } catch (err) {
+        if (err.response?.status < 500 || err.response?.data?.code === "TRYON_SUBMISSION_FAILED") throw err;
+        // The server may have accepted the final available slot before the connection dropped.
+        const rows = await refreshHistory().catch(() => []);
+        created = rows.find(row => row.request_key === requestKey.current);
+        if (!created) throw err;
+      }
       setSubmittedGarment({ id: created.id, file: garment, model: garmentModel });
       requestKey.current = null;
       if (campaign) setOriginal({ id: created.id, person });
@@ -256,6 +262,7 @@ export default function CreatorVirtualTryOn({ categoryHint, flatLay=false, initi
       if(err.response?.data?.code==="DAILY_LIMIT_REACHED")refreshHistory().catch(()=>{});
       if (err?.response?.data?.code === "TRYON_SUBMISSION_FAILED") requestKey.current = null;
     } finally {
+      submitting.current = false;
       setGenerating(false);
     }
   };
@@ -388,11 +395,7 @@ export default function CreatorVirtualTryOn({ categoryHint, flatLay=false, initi
                 </select>
               </div>
             </div>
-            {allowance && <p className="mt-3 text-sm font-semibold" role="status">
-              {allowance.remaining} of {allowance.limit} try-ons remaining
-              {allowance.next_at && <> · Next slot opens <time dateTime={allowance.next_at}>{new Date(allowance.next_at).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",second:"2-digit"})}</time></>}
-            </p>}
-            <p className="mt-3 text-xs text-muted">Up to 7 standalone try-ons per rolling 24 hours. Failed attempts do not count. Bookings and My Runway are separate.</p>
+            <TryOnUsage allowance={allowance} refresh={syncUsage} />
             {error && <p role="alert" className="mt-4 rounded-md bg-canvas p-3 text-sm text-action dark:bg-subtle">{error}</p>}
             {preparingImage && <p role="status" className="mt-3 text-sm text-muted">Preparing images...</p>}
             <button type="submit" disabled={preparingImage || busy || !person || !garment || allowance?.remaining===0} className="tool-action mt-6 flex min-h-9 w-full items-center justify-center gap-2 rounded-md bg-subtle px-4 text-sm font-bold text-ink hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50">

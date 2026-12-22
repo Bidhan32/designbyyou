@@ -334,8 +334,8 @@ const weeklyPairs = `WITH collection AS (
   ) l ON true
   LEFT JOIN creator_virtual_tryon_jobs j ON j.creator_id=$1 AND j.request_key=l.request_key`;
 router.get("/allowance",async(req,res)=>{
-  const {rows:[allowance]}=await db.query("SELECT runway_remaining($1) AS remaining",[req.user.id]);
-  res.json(allowance);
+  const {allowance}=require("../controllers/creators/creatorVirtualTryOnController");
+  res.json(await allowance(req.user.id));
 });
 router.get("/weekly",async(req,res)=>{
   const photo=req.query.photo_id || null;

@@ -1,10 +1,12 @@
 import { ImagePicker } from "./MyImages";
+import TryOnUsage from "./TryOnUsage";
+import CreatorCreditBalance from "../../components/CreatorCreditBalance";
 import SaveImage from "../../components/SaveImage";
 import ProjectFronts from "./ProjectFronts";
 import { useConfirmation } from "../../components/ConfirmationProvider";
 import { previewableImage } from "../../components/generationImage";
 import { backgroundRemovalPricing } from "../../components/backgroundRemovalPricing";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowUpRight, Check, Images, Upload, Maximize2, X, Play } from "lucide-react";
 import API from "../../api/axios";
@@ -149,6 +151,18 @@ export default function MyRunway() {
   const [manage,setManage]=useState(false);
   const [error,setError]=useState("");
   const [waiting,setWaiting]=useState(false);
+  const [allowance,setAllowance]=useState(null);
+  const [usageRevision,setUsageRevision]=useState(0);
+  const syncUsage=useCallback(()=>setUsageRevision(value=>value+1),[]);
+  useEffect(()=>{
+    const controller=new AbortController();
+    API.get(root+"/allowance",{signal:controller.signal}).then(({data})=>{
+      if(!controller.signal.aborted)setAllowance(data);
+    }).catch(()=>{
+      if(!controller.signal.aborted)setAllowance(null);
+    });
+    return ()=>controller.abort();
+  },[usageRevision]);
   const [loadedPhotoId,setLoadedPhotoId]=useState(null);
   const loaded=loadedPhotoId===photoId;
   const [photoLoadError,setPhotoLoadError]=useState("");
@@ -322,6 +336,7 @@ export default function MyRunway() {
           timer=setTimeout(()=>run(reply.active_job_id,true),1800);
           return;
         }
+        if(!jobId || reply.data?.status==="completed")syncUsage();
         const job=reply.data;
         if(blocked && ["completed","failed"].includes(job.status)){
           timer=setTimeout(()=>run(null),0);
@@ -336,6 +351,7 @@ export default function MyRunway() {
         }
       }catch(err){
         if(controller.signal.aborted)return;
+        syncUsage();
         setConfirmedFor(null);
         setError(err.response?.data?.message || err.message || "Could not prepare this fitting.");
         setWaiting(false);
@@ -344,7 +360,7 @@ export default function MyRunway() {
     if(existing) run(existing);
     else timer=setTimeout(()=>run(null),220);
     return ()=>{controller.abort();clearTimeout(timer);};
-  },[selected,photoId,looks,manage,loaded,error,confirmedFor,result]);
+  },[selected,photoId,looks,manage,loaded,error,confirmedFor,result,syncUsage]);
 
   useEffect(()=>{
     if(!waiting){setTick(0);return;}
@@ -393,6 +409,7 @@ export default function MyRunway() {
   }
   function startFitting(){
     if(!photo){openPhotos();return;}
+    if(allowance?.remaining===0 || busy)return;
     setConfirmedFor({id:selected,photoId,category});
     flyGarment(mirror.current);
   }
@@ -474,14 +491,16 @@ export default function MyRunway() {
             </div>
             {editingRack ? <button className="rw-link" disabled={busy} onClick={restoreImages}>Restore hidden projects and Showcase images</button> :
               <div className="rw-checkout">
+                <CreatorCreditBalance refreshKey={usageRevision} cost={10} costLabel="10 credits per new fitting" />
+                <TryOnUsage allowance={allowance} refresh={syncUsage} />
                 {photo && selectedLook && !worn && !selectedLook.image_url && <label className="rw-line mb-3 text-sm">Garment category
                   <select className="bg-surface text-ink rounded-lg p-2" disabled={busy} value={category} onChange={event=>setCategory(event.target.value)}>
                     <option value="auto">Automatic</option><option value="tops">Tops</option><option value="bottoms">Bottoms</option><option value="one-pieces">Dresses / One-pieces</option>
                   </select></label>}
                 {error ? <p role="alert">{error} <button className="rw-link" onClick={()=>{setError("");setLoadedPhotoId(null);refresh(n=>n+1);}}>Refresh fitting</button></p> :
-                  <button className="rw-try" disabled={busy || !ready || (!!photo && (!selectedLook || worn || !!selectedLook.image_url))}
+                  <button className="rw-try" disabled={busy || !ready || (!!photo && (!selectedLook || worn || !!selectedLook.image_url || allowance?.remaining===0))}
                     onClick={startFitting}>
-                    {waiting?fitMessage:!photo?"Add your photo to try on":worn?"Showing saved look":"Try on · 10 AI credits"}
+                    {waiting?fitMessage:!photo?"Add your photo to try on":worn?"Showing saved look":allowance?.remaining===0?"Daily limit reached":"Try on · 10 AI credits"}
                   </button>}
                 <p>New fittings save automatically. Reopen saved looks for free.</p>
               </div>}

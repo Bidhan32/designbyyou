@@ -35,16 +35,14 @@ async function expireStale(client,owner=null){
 exports.expireStale=()=>expireStale(db);
 
 async function allowance(id){
-  const {rows:[usage]}=await db.query(`SELECT count(*)::int AS used,
-    min(created_at)+interval '24 hours' AS next_at,now() AS server_time
-    FROM public.ai_image_reservations WHERE creator_id=$1
-    AND tool='creator_virtual_tryon_jobs' AND NOT booking_fitting AND status<>'failed'
-    AND created_at>now()-interval '24 hours'`,[id]);
+  const {rows:[usage]}=await db.query("SELECT used,next_at,now() AS server_time FROM public.shared_tryon_usage($1)",[id]);
   return {limit:7,remaining:Math.max(0,7-usage.used),next_at:usage.next_at,server_time:usage.server_time};
 }
 
+exports.allowance=allowance;
+
 function limitError(res){
-  return error(res,429,"DAILY_LIMIT_REACHED","You have used all 7 standalone try-ons in the last 24 hours. Each slot reopens 24 hours after generation.");
+  return error(res,429,"DAILY_LIMIT_REACHED","You have used all 7 shared Runway and Virtual Try-On slots in the last 24 hours. Each slot reopens 24 hours after generation.");
 }
 const saveFailures = new Set(["Generated image could not be saved.", "Result saving timed out."]);
 function canRetrySave(job) {
@@ -141,10 +139,10 @@ exports.start = async (req, res) => {
     await client.query("COMMIT"); txOpen = false;
   } catch (err) {
     if (txOpen && client) await client.query("ROLLBACK").catch(() => {});
-    console.error("[CreatorTryOn] Database submission:", err.code || err.message);
     if (err.code === "DB405") return error(res, 409, "RUNWAY_CONFIRM_COST", err.message);
     if (err.code === "DB429") return limitError(res);
     if (err.code === "DB402") return error(res, 402, "INSUFFICIENT_AI_CREDITS", err.message);
+    console.error("[CreatorTryOn] Database submission:", err.code || err.message);
     return error(res, 500, "DATABASE_ERROR", "Could not prepare the Virtual Try-On request.");
   } finally { client?.release(); }
   if (reused) return res.status(200).json({ status: "success", reused: true, data: safeJob(job) });
@@ -173,8 +171,8 @@ exports.history = async (req, res) => {
   if (!id) return error(res, 403, "CREATOR_REQUIRED", "A Creator account is required.");
   try {
     await expireStale(db,id);
-    const result = await db.query(`SELECT ${FIELDS} FROM public.creator_virtual_tryon_jobs WHERE creator_id=$1 ORDER BY created_at DESC LIMIT 30`, [id]);
-    return res.json({ status: "success", data: result.rows.map(safeJob), allowance: await allowance(id) });
+    const result = await db.query(`SELECT ${FIELDS},request_key FROM public.creator_virtual_tryon_jobs WHERE creator_id=$1 ORDER BY created_at DESC LIMIT 30`, [id]);
+    return res.json({ status: "success", data: result.rows.map(row => ({ ...safeJob(row), request_key: row.request_key })), allowance: await allowance(id) });
   } catch (err) {
     console.error("[CreatorTryOn] History:", err.code || err.message);
     return error(res, 500, "HISTORY_FAILED", "Could not load your Virtual Try-On history.");

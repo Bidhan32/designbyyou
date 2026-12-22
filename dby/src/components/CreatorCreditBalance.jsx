@@ -1,10 +1,13 @@
-import { useEffect, useState } from "react";
+import useRefreshOnReturn from "../hooks/useRefreshOnReturn";
+import { useCallback, useEffect, useState } from "react";
 import API from "../api/axios";
 
-export default function CreatorCreditBalance({ refreshKey, costLabel }) {
+export default function CreatorCreditBalance({ refreshKey, costLabel, cost = costLabel ? 10 : 0 }) {
   const [amount, setAmount] = useState(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const refresh = useCallback(() => setAttempt(value => value + 1), []);
+  useRefreshOnReturn(refresh);
   useEffect(() => {
     const controller = new AbortController();
     API.get("/creators/ai/credits", { signal: controller.signal }).then(({ data }) => {
@@ -18,6 +21,8 @@ export default function CreatorCreditBalance({ refreshKey, costLabel }) {
     <span className="font-semibold">Available AI credits</span>
     <span>{failed ? "Unavailable" : amount?.toLocaleString() ?? "Loading…"}</span>
     {costLabel && <span className="text-muted">{costLabel}</span>}
-    {failed && <button type="button" className="underline" onClick={() => { setFailed(false); setAttempt(value => value + 1); }}>Retry</button>}
+    {!failed && amount !== null && amount < cost &&
+      <span className="basis-full font-semibold">You need {cost - amount} more AI {cost - amount === 1 ? "credit" : "credits"} for a new generation.</span>}
+    {(failed || (amount !== null && amount < cost)) && <button type="button" className="underline" onClick={refresh}>{failed ? "Retry" : "Refresh balance"}</button>}
   </div>;
 }
