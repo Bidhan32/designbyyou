@@ -140,6 +140,61 @@ function Dispute({row,onSaved}) {
   </div>;
 }
 
+function PayPalCheck({ row, onSaved }) {
+  const [editing, setEditing] = useState(false);
+  const [reason, setReason] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function submit(event) {
+    event.preventDefault();
+    if (busy || !confirmed || reason.trim().length < 12) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { data } = await API.post(base + "/paypal-expiry/" + encodeURIComponent(row.id) + "/resolve", {
+        order_id: row.order_id, review_version: row.review_version, confirmed, reason: reason.trim(),
+      });
+      onSaved(data.message);
+    } catch (err) {
+      setError(err.response?.data?.message || "Could not confirm the result. Refresh PayPal checks.");
+      setConfirmed(false);
+      setBusy(false);
+    }
+  }
+  return <div className="space-y-2 break-words">
+    <div className="flex flex-wrap justify-between gap-2">
+      <strong>{row.needs_review ? "Needs review" : "Retry scheduled"}</strong>
+      {row.amount_cents != null && <strong>{amount(row.amount_cents / 100, row.currency)}</strong>}
+    </div>
+    <p>{row.reason === "paypal_http_404" ? "PayPal order unavailable — payment verification required." : row.reason.replaceAll("_", " ")}</p>
+    <p className="break-all">Booking {row.id} &middot; {row.status.replaceAll("_", " ")}</p>
+    <p className="break-all">PayPal order {row.order_id || "unavailable"} &middot; {row.payment_status?.replaceAll("_"," ") || "No local payment record"}</p>
+    <p>Created {new Date(row.created_at).toLocaleString()}</p>
+    <p className="text-sm text-muted">Last checked {new Date(row.checked_at).toLocaleString()} &middot; Attempts {row.attempts}</p>
+    <p className="text-sm text-muted">Next check {new Date(row.retry_at).toLocaleString()}</p>
+    {row.needs_review && !row.can_resolve && <p>Check merchant activity. Manual cancellation is unavailable for this payment.</p>}
+    {row.can_resolve && (!editing ? <button className={button} onClick={() => setEditing(true)}>Resolve as unpaid</button> :
+      <form className="space-y-3 rounded-md border border-line p-3" onSubmit={submit}>
+        <p>Check the correct PayPal business account from the booking date through today. Match the order, amount and currency. Leave this open if anything is uncertain.</p>
+        <label className="block">Review reason
+          <input className={input} required minLength={12} maxLength={400} disabled={busy}
+            placeholder="Describe the checks without personal or bank details" value={reason} onChange={e => setReason(e.target.value)} />
+        </label>
+        <label className="flex items-start gap-2">
+          <input className="mt-1 size-5 shrink-0" type="checkbox" required checked={confirmed} disabled={busy} onChange={e => setConfirmed(e.target.checked)} />
+          I checked the merchant report and found no payment, pending transaction or refund for this order.
+        </label>
+        <p className="text-sm">This rechecks PayPal before cancelling the draft. Your decision will be recorded in Activity. No charge or refund will be issued.</p>
+        {error && <p role="alert">{error}</p>}
+        <div className="flex flex-wrap gap-2">
+          <button className={button} type="button" disabled={busy} onClick={() => {setEditing(false); setConfirmed(false); setReason(""); setError("");}}>Keep open</button>
+          <button className={button} type="submit" disabled={busy || !confirmed || reason.trim().length < 12}>{busy ? "Checking PayPal…" : "Recheck and cancel draft"}</button>
+        </div>
+      </form>)}
+  </div>;
+}
+
 function Queue({ tab }) {
   const [status, setStatus] = useState("pending");
   const [offset, setOffset] = useState(0);
@@ -172,15 +227,7 @@ function Queue({ tab }) {
     {message && <p role="status">{message}</p>}
     {error ? <p role="alert">{error}</p> : rows === null ? <p role="status">Loadingâ€¦</p> : !rows.length ? <p>No records on this page.</p> :
       <ul className="divide-y divide-line rounded-md border border-line bg-surface">{rows.map(row =>
-        <li className="p-3" key={row.id}>{tab === "paypal" ? <div className="space-y-1 break-words">
-          <strong>{row.needs_review ? "Needs review" : "Retry scheduled"}</strong>
-          <p>{row.reason.replaceAll("_", " ")} &middot; Attempts {row.attempts}</p>
-          <p className="break-all">Booking {row.id}</p>
-          <p className="break-all">PayPal order {row.order_id || "unavailable"}</p>
-          <p>Last checked {new Date(row.checked_at).toLocaleString()}</p>
-          <p>Next check {new Date(row.retry_at).toLocaleString()}</p>
-          {row.needs_review && <p>Check the merchant account for a capture or refund before taking any action.</p>}
-        </div> : tab === "followups" ? <div className="space-y-1 break-words">
+        <li className="p-3" key={row.id}>{tab === "paypal" ? <PayPalCheck row={row} onSaved={msg => { setMessage(msg); refresh(); }} /> : tab === "followups" ? <div className="space-y-1 break-words">
           <strong>{row.status==="funded" ? "Designer response overdue" : row.status.startsWith("review") ? "Creator review overdue" : "Delivery overdue"}</strong>
           <p>{row.creator} &middot; {row.designer} &middot; {row.status.replaceAll("_"," ")}</p>
           <p>Booking {row.id} &middot; Due {new Date(row.due).toLocaleString()}</p>

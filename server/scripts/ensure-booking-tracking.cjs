@@ -6,7 +6,7 @@ const {loadMigrations,migrationStatus,applyMigrations}=require("../database/migr
 async function ensureTracking(client) {
   const migrations=loadMigrations(path.join(__dirname,"../database/migrations"));
   const {pending}=await migrationStatus(client,migrations);
-  const allowed=["0061_booking_tracking.sql","0062_tracking_notifications.sql","0063_project_updates.sql","0064_paypal_expiry_checks.sql"];
+  const allowed=["0061_booking_tracking.sql","0062_tracking_notifications.sql","0063_project_updates.sql","0064_paypal_expiry_checks.sql","0065_paypal_expiry_review.sql"];
   if (pending.some(name=>allowed.includes(name))) {
     if (pending.some(name=>!allowed.includes(name))) throw new Error("Unrelated migrations pending. Review db:status before deploying.");
     await applyMigrations(client,migrations);

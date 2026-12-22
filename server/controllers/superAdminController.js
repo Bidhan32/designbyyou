@@ -340,17 +340,94 @@ const getAttachedManualPayoutBankAccount = async (queryable, payout) => {
   return result.rows[0] || null;
 };
 
+// Reuse the same eligibility rules for the queue and the locked write.
+// The version binds the confirmation to the exact records the reviewer saw.
+const paypalReviewQuery = `
+  SELECT b.id, b.created_at, b.status, c.order_id, c.attempts, c.reason, c.checked_at,
+    c.retry_at, c.needs_review, p.status AS payment_status, p.amount_cents, p.currency,
+    concat_ws('-', b.xmin::text, p.xmin::text, c.xmin::text) AS review_version,
+    COALESCE(c.needs_review AND c.reason='paypal_http_404'
+      AND b.created_at <= now()-$1::int * interval '1 minute'
+      AND b.stripe_payment_intent_id IS NULL AND p.status='created'
+      AND p.capture_id IS NULL AND p.refund_id IS NULL AND p.order_id=c.order_id
+      AND NOT EXISTS (SELECT 1 FROM public.transactions t WHERE t.reference_id=b.id), false) AS can_resolve
+  FROM public.paypal_expiry_checks c JOIN bookings b ON b.id=c.booking_id
+  LEFT JOIN public.booking_paypal_payments p ON p.booking_id=b.id
+  WHERE b.payment_provider='paypal' AND b.provider_payment_id IS NOT DISTINCT FROM c.order_id
+    AND NOT b.escrow_locked AND b.status IN ('pending','awaiting_payment')
+    AND NOT COALESCE(b.dispute_hold,false)`;
+
+function expiryMinutes() {
+  return require("../services/p2pBookingExpiryService").getP2PBookingExpiryConfig().ttlMinutes;
+}
+
 exports.listPayPalExpiryChecks = async (req, res) => {
   const offset = Number(req.query.offset ?? 0);
   if (!Number.isSafeInteger(offset) || offset < 0) return res.sendStatus(400);
-  const { rows } = await db.query(`
-    SELECT b.id, c.order_id, c.attempts, c.reason, c.checked_at, c.retry_at, c.needs_review
-    FROM public.paypal_expiry_checks c JOIN bookings b ON b.id = c.booking_id
-    WHERE b.payment_provider = 'paypal' AND b.provider_payment_id IS NOT DISTINCT FROM c.order_id
-      AND NOT b.escrow_locked AND b.status IN ('pending', 'awaiting_payment')
-      AND NOT COALESCE(b.dispute_hold, false)
-    ORDER BY c.needs_review DESC, c.retry_at, b.id LIMIT 25 OFFSET $1`, [offset]);
+  const { rows } = await db.query(paypalReviewQuery +
+    " ORDER BY c.needs_review DESC, c.retry_at, b.id LIMIT 25 OFFSET $2", [expiryMinutes(), offset]);
   res.json({ data: rows });
+};
+
+exports.resolvePayPalExpiry = async (req, res) => {
+  const id = req.params.id;
+  const { order_id, review_version, confirmed, reason } = req.body || {};
+  if (!/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(id) ||
+      typeof order_id !== "string" || !/^[\w-]{1,127}$/.test(order_id) ||
+      typeof review_version !== "string" || !/^\d+-\d+-\d+$/.test(review_version) ||
+      confirmed !== true || typeof reason !== "string" || reason.trim().length < 12 ||
+      reason.length > 400 || /[\x00-\x1F\x7F]/.test(reason)) {
+    return res.status(400).json({ message: "Confirm the merchant report check and enter a reason of 12 to 400 characters." });
+  }
+  const stale = () => res.status(409).json({ message: "This booking changed or cannot be closed. Refresh PayPal checks." });
+  const eligible = async client => {
+    const { rows: [row] } = await client.query(paypalReviewQuery + " AND b.id=$2", [expiryMinutes(), id]);
+    return row?.can_resolve && row.order_id === order_id && row.review_version === review_version ? row : null;
+  };
+  if (!await eligible(db)) return stale();
+
+  // Do not hold financial locks during the remote lookup. Only a repeated,
+  // order-specific missing-resource response permits the manual exception.
+  try {
+    const checkout = require("../services/paypalBookingCheckout");
+    const config = checkout.processingConfig();
+    if (!config) return res.status(503).json({ message: "PayPal verification is unavailable." });
+    await checkout.paymentClient(config).getOrder(order_id);
+    return res.status(409).json({ message: "PayPal returned an order. Leave it for automatic reconciliation." });
+  } catch (error) {
+    const { status, data } = error?.response || {};
+    if (status !== 404 || error.config?.method !== "get" ||
+        !error.config?.url?.endsWith("/v2/checkout/orders/" + order_id) ||
+        data?.name !== "RESOURCE_NOT_FOUND" || !Array.isArray(data.details) ||
+        data.details.length !== 1 || data.details[0]?.issue !== "INVALID_RESOURCE_ID") {
+      return res.status(503).json({ message: "PayPal could not verify the missing order. The booking remains open." });
+    }
+  }
+
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT id FROM bookings WHERE id=$1 FOR UPDATE", [id]);
+    await client.query("SELECT booking_id FROM public.booking_paypal_payments WHERE booking_id=$1 FOR UPDATE", [id]);
+    await client.query("SELECT booking_id FROM public.paypal_expiry_checks WHERE booking_id=$1 FOR UPDATE", [id]);
+    const row = await eligible(client);
+    if (!row) {
+      await client.query("ROLLBACK");
+      return stale();
+    }
+    await client.query("UPDATE public.booking_paypal_payments SET status='cancelled', updated_at=now() WHERE booking_id=$1", [id]);
+    await client.query(`UPDATE bookings SET status='cancelled', cancelled_at=now(), updated_at=now(),
+      cancellation_reason='Expired checkout reviewed as unpaid.' WHERE id=$1`, [id]);
+    await activity.record(client, req.user, "paypal_expiry_review", id,
+      `${row.status} / ${order_id} / ${row.amount_cents} ${row.currency} cents`,
+      "Cancelled as unpaid. Merchant report checked, PayPal returned INVALID_RESOURCE_ID. " + reason.trim());
+    await client.query("DELETE FROM public.paypal_expiry_checks WHERE booking_id=$1", [id]);
+    await client.query("COMMIT");
+    return res.json({ message: "Unpaid draft cancelled. Review saved in Activity." });
+  } catch {
+    await client.query("ROLLBACK");
+    return res.status(500).json({ message: "Could not confirm the resolution. Refresh before trying again." });
+  } finally { client.release(); }
 };
 
 exports.listBookingFollowUps = async (req,res) => {

@@ -8,6 +8,7 @@ const actions = {
   bank_verification: "Bank verification",
   project_tracking: "Project tracking",
   showcase_publish: "Showcase publish",
+  paypal_expiry_review: "PayPal unpaid resolution",
   manual_payout: "Manual payout",
 };
 const control = "min-h-9 rounded-md border border-line bg-surface px-3 text-sm";

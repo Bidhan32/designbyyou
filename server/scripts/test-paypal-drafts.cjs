@@ -58,7 +58,7 @@ test("PayPal drafts share checkout terms, stay private and recover after switchi
   const booking=app.load("controllers/P2PBookingController.js"), pp=app.load("controllers/paypalBookingController.js");
   async function call(fn,id,body={},expected=200,user=creator) {
     const res={code:200,status(code){this.code=code;return this;},set(){return this;},json(value){this.body=value;return this;}};
-    await fn({body,query:{},params:{id},user:{id:user,role:"creator",isEmailVerified:true}},res);
+    await fn({body,query:{},params:{id},user:typeof user==="object"?user:{id:user,role:"creator",isEmailVerified:true}},res);
     assert.equal(res.code,expected,fn.name+" "+res.body?.message);
     return res.body;
   }
@@ -207,4 +207,52 @@ test("PayPal drafts share checkout terms, stay private and recover after switchi
   assert.equal((await sweep()).review,1);
   assert.equal((await check(wrong.id)).reason,"order_details_mismatch");
   assert.equal((await db.query("SELECT status FROM booking_paypal_payments WHERE booking_id=$1",[wrong.id])).rows[0].status,"created");
+
+  const actor={id:randomUUID(),role:"superadmin",fullName:"Reviewer"};
+  const rowFor=async sample=>(await checks()).find(row=>row.id===sample.id);
+  const review=await rowFor(missing);
+  assert.equal(review.can_resolve,true);
+  assert.equal((await rowFor(activity)).can_resolve,false);
+  const body={order_id:review.order_id,review_version:review.review_version,confirmed:true,reason:"Merchant report checked for all dates"};
+  const resolve=(status,overrides={},user=actor)=>call(admin.resolvePayPalExpiry,missing.id,{...body,...overrides},status,user);
+  await resolve(400,{confirmed:false});
+  await resolve(400,{reason:" "});
+  await resolve(409,{review_version:"1-2-3"});
+  await resolve(409,{order_id:"other"});
+  await resolve(503); // HTTP 404 alone cannot authorize cancellation.
+  const unavailable=Object.assign(new Error("private"),{
+    config:{method:"get",url:"https://api-m.sandbox.paypal.com/v2/checkout/orders/"+review.order_id},
+    response:{status:404,data:{name:"RESOURCE_NOT_FOUND",details:[{issue:"INVALID_RESOURCE_ID"}]}}
+  });
+  orders.set(review.order_id,{...missing.order,status:"COMPLETED"});
+  await resolve(409);
+  orders.set(review.order_id,unavailable);
+  await resolve(500,{}, {...actor,id:null}); // Force the audit INSERT to fail.
+  assert.equal((await rowFor(missing)).can_resolve,true);
+  assert.equal((await check(missing.id)).attempts,1);
+
+  const originalLookup=paypal.getOrder;
+  paypal.getOrder=async id=>{
+    await db.query("UPDATE booking_paypal_payments SET status='capture_pending' WHERE booking_id=$1",[missing.id]);
+    return originalLookup(id);
+  };
+  await resolve(409);
+  paypal.getOrder=originalLookup;
+  assert.equal((await rowFor(missing)).can_resolve,false);
+  await resolve(409);
+  await db.query("UPDATE booking_paypal_payments SET status='created' WHERE booking_id=$1",[missing.id]);
+  await resolve(409);
+  body.review_version=(await rowFor(missing)).review_version;
+  await resolve(200);
+  await resolve(409);
+  assert.equal(await rowFor(missing),undefined);
+  assert.equal(await check(missing.id),undefined);
+  const audit=await db.query("SELECT * FROM admin_activity WHERE target_id=$1 AND action='paypal_expiry_review'",[missing.id]);
+  assert.equal(audit.rowCount,1);
+  assert.equal(audit.rows[0].actor_id,actor.id);
+  assert.ok(audit.rows[0].new_value.includes(body.reason));
+  assert.equal((await db.query("SELECT status FROM bookings WHERE id=$1",[missing.id])).rows[0].status,"cancelled");
+  assert.equal((await db.query("SELECT status FROM booking_paypal_payments WHERE booking_id=$1",[missing.id])).rows[0].status,"cancelled");
+  assert.equal((await db.query("SELECT * FROM transactions WHERE reference_id=$1",[missing.id])).rowCount,0);
+  assert.equal(captures,2);
 });

@@ -21,17 +21,23 @@ async function main() {
     } }],
   });
   let status = "processing";
-  let submissions = 0;
+  let submissions = 0, resolutions = 0;
   global.financeApi = {
     async get(url, { params }) {
-      if (url.endsWith("/finance/paypal-expiry")) return { data: { data: [{
+      if (url.endsWith("/finance/paypal-expiry")) return { data: { data: resolutions ? [] : [{
         id: "b1", order_id: "order123", needs_review: true, reason: "paypal_http_404",
-        attempts: 1, checked_at: Date.now(), retry_at: Date.now()+86400000,
+        status:"pending",payment_status:"created",can_resolve:true,review_version:"1-2-3",
+        amount_cents:9800,currency:"USD",created_at:Date.now(),attempts: 1, checked_at: Date.now(), retry_at: Date.now()+86400000,
       }] } };
       assert.equal(url, "/superadmin/finance/manual-payouts");
       return { data: { data: params.status === status ? [{ id: "p1", status, amount: 20, currency: "USD" }] : [] } };
     },
     async post(url, payload) {
+      if (url === "/superadmin/finance/paypal-expiry/b1/resolve") {
+        assert.deepEqual(payload,{order_id:"order123",review_version:"1-2-3",confirmed:true,reason:"Checked the merchant report"});
+        resolutions++;
+        return {data:{message:"Review saved in Activity."}};
+      }
       assert.equal(url, "/superadmin/finance/manual-payouts/p1/complete");
       assert.ok(payload.transfer_reference);
       submissions++;
@@ -69,8 +75,19 @@ async function main() {
   assert.ok(button(hosts[1], "Review"));
   await act(async () => roots[0].render(React.createElement(MemoryRouter,
     { key: "paypal", initialEntries: ["/superadmin/finance?tab=paypal"] }, React.createElement(mod.exports.default))));
-  assert.match(hosts[0].textContent, /Needs review.*paypal http 404.*order123.*Next check/);
-  assert.equal(hosts[0].querySelector("li button"), null);
+  const host=hosts[0];
+  assert.match(host.textContent, /Needs review.*USD 98.00.*PayPal order unavailable.*order123.*Next check/);
+  await click(button(host,"Resolve as unpaid"));
+  const submit=button(host,"Recheck and cancel draft");
+  assert.ok(submit.disabled);
+  await change(host.querySelector("form input:not([type=checkbox])"),"Checked the merchant report","input");
+  assert.ok(submit.disabled);
+  await click(host.querySelector("form input[type=checkbox]"));
+  assert.ok(!submit.disabled);
+  await click(submit);
+  assert.equal(resolutions,1);
+  assert.match(host.textContent,/Review saved in Activity/);
+  assert.equal(button(host,"Resolve as unpaid"),undefined);
   for (const root of roots) await act(async () => root.unmount());
   console.log("PASS two payout review screens reconcile a stale completion and show the completed record.");
 }
