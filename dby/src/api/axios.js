@@ -9,6 +9,7 @@ Version 2.0
 */
 
 import axios from "axios";
+import { trackUpload } from "./uploadProgress.js";
 
 /*=========================================================
 API Client
@@ -35,6 +36,7 @@ API.interceptors.request.use(
     const csrf = localStorage.getItem("dby:csrf");
     if (csrf && !config.headers["X-CSRF-Token"]) config.headers["X-CSRF-Token"] = csrf;
 
+    trackUpload(config);
     return config;
   },
 
@@ -62,9 +64,10 @@ Response Interceptor
 =========================================================*/
 
 API.interceptors.response.use(
-  (response) => response,
+  (response) => { response.config?.finishImageUpload?.(); return response; },
 
   (error) => {
+    error.config?.finishImageUpload?.();
     const status = error.response?.status;
 
     const data = error.response?.data;

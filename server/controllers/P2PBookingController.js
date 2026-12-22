@@ -1818,6 +1818,13 @@ Only Designers currently eligible for NEW bookings appear.
 =========================================================
 */
 
+function pendingDesignerAccess(res, terms) {
+  const message = terms?.unlock_is_draft
+    ? "You already have a draft with a designer access fee. Open My Bookings to resume or cancel it before starting another paid unlock."
+    : "You already have a designer access booking. Review it in My Bookings before starting another paid unlock.";
+  return sendError(res, 409, message, "DESIGNER_ACCESS_PENDING");
+}
+
 exports.getDesignerAccess = async (req,res) => {
   const id = getAuthenticatedUserId(req);
   if (!isUuid(req.params.id)) return res.sendStatus(404);
@@ -2237,7 +2244,7 @@ exports.createP2PBooking = async (req, res) => {
     plan.fee_cents = appointmentFee(scheduledAt);
     const terms = await designerTerms(db,creatorId,receiverId,plan,price.cents);
     if (!terms) return sendError(res,409,"Designer unavailable.");
-    if (terms.unlock_pending) return sendError(res,409,"Finish or cancel your pending unlock booking before paying another access fee.");
+    if (terms.unlock_pending) return pendingDesignerAccess(res, terms);
     const connectionFeeCents = terms.fee_cents;
     const totalChargeCents = price.cents - terms.discount_cents + connectionFeeCents + terms.access_cents;
 
@@ -2479,6 +2486,7 @@ exports.createP2PBooking = async (req, res) => {
             latest.discount_cents !== terms.discount_cents || latest.access_rank !== terms.access_rank) {
           await rollbackQuietly(client);
           await cancelPaymentIntentQuietly(paymentIntent.id);
+          if (latest?.unlock_pending) return pendingDesignerAccess(res, latest);
           return sendError(res,409,"Your booking terms changed. Review your bookings before trying again.");
         }
         const bookingResult = await client.query(
@@ -2625,6 +2633,9 @@ exports.createP2PBooking = async (req, res) => {
       await cancelPaymentIntentQuietly(paymentIntent.id);
     }
 
+    if (error.code === "23505" && error.constraint === "bookings_pending_designer_unlock") {
+      return pendingDesignerAccess(res);
+    }
     console.error("P2P booking creation failed:", error);
 
     return sendError(
@@ -4538,7 +4549,7 @@ async function validateDraftPayment(db, booking) {
     const base = moneyToCents(booking.agreed_price);
     const plan = await bookingTerms(db, user, isActiveSubscription(user), base);
     plan.fee_cents = appointmentFee(booking.scheduled_at);
-    const terms = await designerTerms(db, creator, booking.designer_id, plan, base);
+    const terms = await designerTerms(db, creator, booking.designer_id, plan, base, booking.id);
     if (!terms || terms.unlock_pending || ["access_cents","discount_cents","fee_cents","access_rank"]
       .some(key => (quote[key] ?? 0) !== (terms[key] ?? 0))) {
       return issue("Your booking terms have changed. Cancel this draft and review a new quote.");

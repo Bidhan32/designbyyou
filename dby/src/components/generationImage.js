@@ -5,7 +5,7 @@ import { optimizeImage } from "./optimizeImage.js";
 export const maxGenerationBytes = 20 * 1024 * 1024;
 
 export async function previewableImage(file, signal, normalize = false) {
-  file = await optimizeImage(file, maxGenerationBytes, { signal });
+  file = await optimizeImage(file, maxGenerationBytes, { signal, maxEdge: 2048, targetBytes: 2 * 1024 * 1024 });
   if (!file.size || file.size > maxGenerationBytes) throw new Error("Unsupported image.");
   if (!normalize && ["image/jpeg","image/png","image/webp"].includes(file.type)) return file;
   const form = new FormData();

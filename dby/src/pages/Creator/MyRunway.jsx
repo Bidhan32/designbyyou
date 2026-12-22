@@ -166,24 +166,59 @@ export default function MyRunway() {
     event.target.value="";
     return addGarments(files);
   }
-  async function addGarments(files){
-    if(!files.length)return;
+  const rackRequest=useRef(null);
+  const [transfers,setTransfers]=useState([]);
+  useEffect(()=>()=>rackRequest.current?.abort(),[]);
+
+  async function addGarments(files,retryIndex=null){
+    if(!files.length || rackRequest.current || savingRack)return;
     setRackError("");
-    if(files.length>10-uploadCount){
+    if(retryIndex===null && files.length>10-uploadCount){
       setRackError(`Your wardrobe has ${10-uploadCount} available slots.`);
       return;
     }
-    const form=new FormData();
-
+    const controller=new AbortController();
+    rackRequest.current=controller;
+    const signal=controller.signal;
+    if(retryIndex===null)setTransfers(files.map(()=>({status:"Waiting"})));
     setSavingRack(true);
-    try{
-      for (const file of files) form.append("garments",await previewableImage(file));
-      await API.post(root+"/garments",form,{timeout:120000});
-      setFilter("Uploads");
-      setEditingRack(false);
-      refresh(n=>n+1);
-    }catch(err){setRackError(err.response?.data?.message || "Could not save your garments. Try uploading again.");}
-    finally{setSavingRack(false);}
+    let saved=false;
+    try {
+      for (const [position,source] of files.entries()){
+        const index=retryIndex ?? position;
+        const mark=(status,file=null,prepared=false)=>{
+          if(!signal.aborted)setTransfers(rows=>rows.map((row,i)=>i===index?{status,file,prepared}:row));
+        };
+        mark("Preparing");
+        let image;
+        try {
+          image=retryIndex!==null && transfers[index].prepared ? source : await previewableImage(source,signal);
+          if(signal.aborted)return;
+          const form=new FormData();
+          form.append("garments",image);
+          mark("Uploading");
+          let done=false;
+          try {
+            await API.post(root+"/garments",form,{timeout:120000,signal,onUploadProgress:({loaded,total})=>{
+              if(!done && total)mark(loaded>=total?"Saving":`Uploading ${Math.floor(loaded*100/total)}%`);
+            }});
+          } finally { done=true; }
+          mark("Saved");
+          saved=true;
+        }catch(err){
+          if(signal.aborted)return;
+          mark(err.response?.data?.message || (image?"Upload unconfirmed":"Could not prepare image"), image || source, Boolean(image));
+        }
+      }
+      if(saved && !signal.aborted){
+        setFilter("Uploads");
+        setEditingRack(false);
+        refresh(n=>n+1);
+      }
+    }finally{
+      rackRequest.current=null;
+      if(!signal.aborted)setSavingRack(false);
+    }
   }
   async function restoreImages(){
     setSavingRack(true);setRackError("");
@@ -451,6 +486,17 @@ export default function MyRunway() {
                 <p>New fittings save automatically. Reopen saved looks for free.</p>
               </div>}
             {(rackLoadError || photoLoadError) && <p role="alert">{photoLoadError || rackLoadError} <button className="rw-link" onClick={()=>refresh(n=>n+1)}>Reload</button></p>}
+            {transfers.length>0 && <div className="my-2 max-h-48 overflow-y-auto rounded-lg border border-line p-2 text-sm">
+              <div className="flex items-center justify-between gap-2">
+                <span role="status">{transfers.filter(row=>row.status==="Saved").length} of {transfers.length} saved</span>
+                {!savingRack && <button type="button" className="rw-link" onClick={()=>setTransfers([])}>Dismiss</button>}
+              </div>
+              {transfers.map((row,index)=><div key={index} className="flex flex-wrap items-center justify-between gap-1 py-1">
+                <span>Garment {index+1} &middot; {row.status}</span>
+                {row.file && <button type="button" className="rw-link min-h-11" disabled={busy}
+                  onClick={()=>addGarments([row.file],index)}>Retry garment {index+1}</button>}
+              </div>)}
+            </div>}
             {rackError && <p role="alert">{rackError}</p>}
           </section>
         </div>

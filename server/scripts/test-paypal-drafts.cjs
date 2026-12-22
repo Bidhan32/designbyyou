@@ -62,10 +62,11 @@ test("PayPal drafts share checkout terms, stay private and recover after switchi
     assert.equal(res.code,expected,fn.name+" "+res.body?.message);
     return res.body;
   }
-  const create=async scheduled_at=>(await call(booking.createP2PBooking,null,{
+  const request=scheduled_at=>({
     receiver_id:designer,client_request_id:randomUUID(),agreed_price:100,booking_type:"commission",
     brief_text:"A custom garment with fitted sleeves.",deadline:new Date(Date.now()+7*86400000).toISOString(),scheduled_at,
-  },201)).booking.id;
+  });
+  const create=async scheduled_at=>(await call(booking.createP2PBooking,null,request(scheduled_at),201)).booking.id;
   const project=await create(null);
   const version = async id => (await call(booking.getBookingPayment,id)).payment.checkoutVersion;
   const quote={expected_total_cents:10000,checkout_version:await version(project)};
@@ -99,6 +100,45 @@ test("PayPal drafts share checkout terms, stay private and recover after switchi
   await db.query("UPDATE bookings SET created_at=now()-interval '30 days' WHERE id=$1",[expired]);
   await call(pp.prepare,expired,{...quote,checkout_version:await version(expired)},409);
   await call(booking.cancelCheckout,expired);
+
+  // A deferred access fee reserves one checkout, without starting a project.
+  const rank = n => db.query("UPDATE designer_profiles SET total_completed_bookings=$1 WHERE user_id=$2",[n,designer]);
+  await rank(50);
+  const accessDraft=await create(null);
+  const accessTerms=await call(booking.getDesignerAccess,designer);
+  assert.equal(accessTerms.unlock_booking_id,accessDraft);
+  assert.equal(accessTerms.unlock_is_draft,true);
+  const intentCount=intents.size;
+  const conflict=await call(booking.createP2PBooking,null,request(null),409);
+  assert.equal(conflict.code,"DESIGNER_ACCESS_PENDING");
+  assert.equal(intents.size,intentCount);
+  const accessQuote={expected_total_cents:40000,checkout_version:await version(accessDraft)};
+  await call(booking.checkPayment,accessDraft,accessQuote);
+  const accessOrder=await call(pp.prepare,accessDraft,accessQuote);
+  assert.equal(orders.get(accessOrder.orderId).purchase_units[0].amount.value,"400.00");
+  await rank(0);
+  const ordinary=await create(null);
+  await call(booking.cancelCheckout,ordinary);
+  await rank(50);
+  await call(booking.cancelCheckout,accessDraft);
+  assert.equal((await call(booking.getDesignerAccess,designer)).unlock_pending,false);
+  const previousIntents=new Set(intents.keys());
+  const attempt=async body=>{
+    const res={code:200,status(code){this.code=code;return this;},json(value){this.body=value;return this;}};
+    await booking.createP2PBooking({body,query:{},params:{},user:{id:creator,role:"creator",isEmailVerified:true}},res);
+    return res;
+  };
+  const attempts=await Promise.all([attempt(request(null)),attempt(request(null))]);
+  assert.deepEqual(attempts.map(r=>r.code).sort(),[201,409]);
+  assert.equal(attempts.find(r=>r.code===409).body.code,"DESIGNER_ACCESS_PENDING");
+  const openIntents=[...intents.values()].filter(i=>!previousIntents.has(i.id) && i.status!=="canceled");
+  assert.equal(openIntents.length,1);
+  const replacement=attempts.find(r=>r.code===201).body.booking.id;
+  assert.equal((await call(booking.getDesignerAccess,designer)).unlock_booking_id,replacement);
+  await call(booking.cancelCheckout,replacement);
+  assert.equal((await db.query("SELECT * FROM booking_emails")).rowCount,0);
+  assert.equal(captures,0);
+  await rank(0);
 
   await db.query("UPDATE users SET subscription_tier='monthly',subscription_status='active',stripe_subscription_price_id='price_pro_fixture' WHERE id=$1",[creator]);
   await db.query("INSERT INTO bookings(creator_id,designer_id,brief_text,agreed_price,deadline,status) VALUES($1,$2,'Earlier completed commission',200,now(),'completed')",[creator,designer]);

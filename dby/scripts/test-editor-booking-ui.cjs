@@ -10,6 +10,10 @@ const h = React.createElement, host = document.getElementById("root");
 let root, closes = 0, saves = 0, posts = [], confirmations = 0, verificationAttempts = 0;
 globalThis.__booking = { API: {
   get: async url => {
+    if (url.endsWith("/access")) return { data: {
+      designer_level: "Diamond", access_cents: 30000, unlock_pending: true,
+      unlock_is_draft: url.includes("/draft/"), unlock_booking_id: "existing-booking",
+    } };
     if (url.endsWith("/paypal/config")) return { data: { enabled: false } };
     if (url.endsWith("/appointments")) return { data: { slots: [] } };
     assert.equal(url, "/p2p-bookings/designers");
@@ -58,6 +62,13 @@ async function click(text) { const node = [...host.querySelectorAll("button")].f
 (async () => {
   const Directory = await load("../src/pages/Creator/DesignerDirectory.jsx");
   root = createRoot(host);
+  const Access = await load("../src/pages/Creator/DesignerAccess.jsx");
+  for (const [id,label] of [["draft","Open existing draft"],["funded","View access booking"]]) {
+    await act(async () => root.render(h(MemoryRouter, {}, h(Access, {id}))));
+    const link = host.querySelector("a");
+    assert.equal(link.textContent.trim(),label);
+    assert.equal(link.getAttribute("href"),"/creator/bookings/existing-booking");
+  }
   await act(async () => root.render(h(MemoryRouter, {}, h(Directory))));
   const directoryIds = Array.from(host.querySelectorAll('a[href*="bookings/new?designer_id="]'),
     link => new URL(link.href).searchParams.get("designer_id")).sort();

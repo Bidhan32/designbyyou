@@ -51,27 +51,28 @@ async function normalizeImage(bytes) {
 function generationUpload(limits, method, ...fields) {
   // Busboy signals LIMIT_FILE_SIZE at equality. Allow the exact advertised limit.
   const { minSourceDimension, ...multerLimits } = limits;
-  const parse = multer({limits: {...multerLimits, fileSize: MAX_IMAGE_BYTES + 1}})[method](...fields);
-  return (req, res, next) => parse(req, res, async error => {
-    if (error?.code === "LIMIT_FILE_SIZE") return res.status(413).json({code:"IMAGE_TOO_LARGE",message:"Choose an image up to 20 MB."});
-    if (error) return next(error);
-    const files = req.file ? [req.file] : Object.values(req.files || {}).flat();
+  const storage = require("./imageStorage")(async file => {
     try {
-      for (const file of files) {
-        if (minSourceDimension) {
-          const metadata = await sharp(file.buffer, { limitInputPixels: 100_000_000, failOn: "error", pages: 1 }).metadata();
-          if (!metadata.width || !metadata.height || metadata.width < minSourceDimension || metadata.height < minSourceDimension) {
-            return res.status(400).json({ code: "IMAGE_TOO_SMALL", message: `Choose an image at least ${minSourceDimension} × ${minSourceDimension} pixels.` });
-          }
+      if (minSourceDimension) {
+        const metadata = await sharp(file.buffer, { limitInputPixels: 100_000_000, failOn: "error", pages: 1 }).metadata();
+        if (!metadata.width || !metadata.height || metadata.width < minSourceDimension || metadata.height < minSourceDimension) {
+          throw Object.assign(new Error(`Choose an image at least ${minSourceDimension} x ${minSourceDimension} pixels.`), {code:"IMAGE_TOO_SMALL"});
         }
-        file.buffer = await normalizeImage(file.buffer);
-        file.size = file.buffer.length;
-        file.mimetype = "image/webp";
-        file.originalname = "image.webp";
       }
-    } catch {
-      return res.status(400).json({code:"INVALID_IMAGE_TYPE",message:"This image could not be decoded. Try exporting it as JPG or PNG."});
+      const buffer = await normalizeImage(file.buffer);
+      return {buffer, size:buffer.length, mimetype:"image/webp", originalname:"image.webp"};
+    } catch (err) {
+      if (err.code === "IMAGE_TOO_SMALL") throw err;
+      throw Object.assign(new Error("This image could not be decoded. Try exporting it as JPG or PNG."), {code:"INVALID_IMAGE_TYPE"});
     }
+  });
+  const parse = multer({storage, limits: {...multerLimits, fileSize: MAX_IMAGE_BYTES + 1}})[method](...fields);
+  return (req, res, next) => parse(req, res, error => {
+    if (error?.code === "LIMIT_FILE_SIZE") return res.status(413).json({code:"IMAGE_TOO_LARGE",message:"Choose an image up to 20 MB."});
+    if (["IMAGE_TOO_SMALL","INVALID_IMAGE_TYPE","IMAGE_BUSY"].includes(error?.code)) {
+      return res.status(error.code === "IMAGE_BUSY" ? 503 : 400).json({code:error.code,message:error.message});
+    }
+    if (error) return next(error);
     next();
   });
 }

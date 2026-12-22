@@ -39,6 +39,62 @@ test("generation accepts raster and vector inputs, uses a still frame and preser
   assert.equal((await sharp(await normalizeImage(tiny)).metadata()).width,128);
 });
 
+test("private staging serializes raw conversions, preserves order and cleans up failures", async t=>{
+  const storage=require("../middlewares/imageStorage");
+  const fs=require("node:fs/promises");
+  const { PassThrough, Readable }=require("node:stream");
+  const os=require("node:os");
+  const temp=await fs.mkdtemp(require("node:path").join(os.tmpdir(),"dby-upload-test-"));
+  t.after(()=>fs.rm(temp,{recursive:true,force:true}));
+  t.mock.method(os,"tmpdir",()=>temp);
+  let active=0,peak=0;
+  const engine=storage(async ({buffer})=>{
+    active++;
+    peak=Math.max(peak,active);
+    try {
+      await new Promise(resolve=>setTimeout(resolve,10));
+      if(buffer.toString()==="invalid")throw new Error("invalid input");
+      return {size:buffer.length};
+    } finally {active--;}
+  });
+  const store=stream=>new Promise((resolve,reject)=>engine._handleFile({}, {stream}, (e,v)=>e?reject(e):resolve(v)));
+  const inputs=["first","invalid","third","last"];
+  const results=await Promise.allSettled(inputs.map(s=>store(Readable.from([Buffer.from(s)]))));
+  assert.equal(peak,1);
+  assert.deepEqual(results.map(r=>r.value?.size),[5,undefined,5,4]);
+  const source=new PassThrough();
+  const interrupted=store(source);
+  source.write("partial");
+  await new Promise(resolve=>setTimeout(resolve,30));
+  source.destroy(new Error("interrupted"));
+  await assert.rejects(interrupted,/interrupted/);
+  assert.deepEqual(await fs.readdir(temp),[]);
+});
+
+test("five multipart sketches reach the controller in selection order only after validation",async t=>{
+  const app=express();
+  let submitted=0;
+  app.post("/",generationUpload({files:5,fields:0,parts:6},"array","sketch",5),async(req,res)=>{
+    submitted++;
+    res.json(await Promise.all(req.files.map(async f=>(await sharp(f.buffer).metadata()).width)));
+  });
+  const server=app.listen(0,"127.0.0.1");
+  await require("node:events").once(server,"listening");
+  t.after(()=>new Promise(resolve=>{server.closeAllConnections();server.close(resolve);}));
+  const send=async widths=>{
+    const form=new FormData();
+    for(const width of widths){
+      const bytes=width ? await sharp({create:{width,height:160,channels:4,background:"transparent"}}).png().toBuffer() : Buffer.from("invalid");
+      form.append("sketch",new Blob([bytes],{type:"image/png"}),"sketch.png");
+    }
+    return fetch("http://127.0.0.1:"+server.address().port,{method:"POST",body:form});
+  };
+  assert.equal((await send([170,0,182])).status,400);
+  const widths=[215,177,180,140,222];
+  assert.deepEqual(await (await send(widths)).json(),widths);
+  assert.equal(submitted,1);
+});
+
 test("multipart accepts exactly 20 MiB, rejects one byte more, and checks the contents", async t=>{
   const app=express();
   app.post("/",generationUpload({files:1,fields:0,parts:2},"single","image"),(req,res)=>res.type(req.file.mimetype).send(req.file.buffer));

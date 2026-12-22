@@ -111,19 +111,22 @@ router.delete("/photos/:id",mutations,async(req,res)=>{
 });
 
 const {createHash}=require("node:crypto");
-const garmentUpload=multer({limits:{files:10,fileSize:maxBytes+1,fields:0}}).array("garments",10);
-router.post("/garments",mutations,(req,res,next)=>garmentUpload(req,res,err=>err
-  ? res.status(400).json({message:"Choose up to 10 garment images, each under 20 MB."}) : next()),async(req,res)=>{
+const garmentStorage=require("../middlewares/imageStorage")(async file=>{
+  const image=await preparePhoto(file);
+  const thumbnail=await sharp(image).resize(220,280,{fit:"inside",withoutEnlargement:true}).webp().toBuffer();
+  return {image,thumbnail,digest:createHash("sha256").update(file.buffer).digest("hex"),
+    title:file.originalname.replace(/\.[^.]+$/,"").slice(0,100) || "Garment"};
+});
+const garmentUpload=multer({storage:garmentStorage,limits:{files:10,fileSize:maxBytes+1,fields:0}}).array("garments",10);
+router.post("/garments",mutations,(req,res,next)=>garmentUpload(req,res,err=>{
+  if(!err)return next();
+  if(err.code==="IMAGE_BUSY")return res.status(503).json({message:err.message});
+  if(err.httpStatus===400)return res.status(400).json({message:err.message});
+  if(err instanceof multer.MulterError)return res.status(400).json({message:"Choose up to 10 garment images, each up to 20 MB."});
+  next(err);
+}),async(req,res)=>{
   if(!req.files?.length)return res.status(400).json({message:"Choose at least one garment image."});
-  const items=[];
-  for(const file of req.files){
-    try {
-      const image=await preparePhoto(file);
-      const thumbnail=await sharp(image).resize(220,280,{fit:"inside",withoutEnlargement:true}).webp().toBuffer();
-      items.push({image,thumbnail,digest:createHash("sha256").update(file.buffer).digest("hex"),
-        title:file.originalname.replace(/\.[^.]+$/,"").slice(0,100) || "Garment"});
-    }catch(err){return res.status(400).json({message:file.originalname+" — "+err.message});}
-  }
+  const items=req.files;
   const owner=req.user.id;
   const client=await db.connect();
   try{

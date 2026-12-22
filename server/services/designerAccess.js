@@ -18,17 +18,25 @@ function priceAccess(plan, base, history) {
     : bronzePending ? 0 : (rank + 1) * multiplier;
   return {
     ...plan, designer_level: level, access_rank: rank, access_cents: access,
-    unlock_pending: access > 0 && history.pending,
+    unlock_pending: access > 0 && Boolean(history.pending),
+    ...(access > 0 && history.pending_id ? {
+      unlock_booking_id: history.pending_id,
+      unlock_is_draft: history.pending_draft,
+    } : {}),
     remaining_cents: remaining, bronze_pending: bronzePending,
     discount_percent: percent, discount_cents: Math.round(base * percent / 100),
   };
 }
 
-async function designerTerms(db, creatorId, designerId, plan, base) {
+// A payable draft occupies the same unique slot as a funded unlock. Exclude
+// only the draft being verified, never a booking ID supplied by the browser.
+async function designerTerms(db, creatorId, designerId, plan, base, currentDraftId = null) {
   const { rows:[history] } = await db.query(`
     SELECT coalesce(dp.total_completed_bookings,0) AS completed,
       c.legacy_discount_subscription_id = c.stripe_subscription_id AS legacy,
-      totals.*
+      totals.*, outstanding.id IS NOT NULL AS pending, outstanding.id AS pending_id,
+      (outstanding.status IN ('pending','awaiting_payment') AND NOT outstanding.escrow_locked
+        AND NOT COALESCE(outstanding.dispute_hold,false)) AS pending_draft
     FROM users c JOIN users d ON d.id=$2 AND d.role='designer' AND d.approval_status='approved'
     LEFT JOIN designer_profiles dp ON dp.user_id=d.id
     CROSS JOIN LATERAL (
@@ -36,11 +44,14 @@ async function designerTerms(db, creatorId, designerId, plan, base) {
                FILTER (WHERE status='completed'),0) AS spent,
         coalesce(sum((membership_terms->>'access_cents')::int) FILTER (WHERE status='completed'),0) AS paid,
         coalesce(max((membership_terms->>'access_rank')::int) FILTER
-          (WHERE status='completed' AND (membership_terms->>'access_cents')::int>0),0) AS paid_rank,
-        coalesce(bool_or(escrow_locked AND status NOT IN ('completed','cancelled') AND
-          (membership_terms->>'access_cents')::int>0),false) AS pending
+          (WHERE status='completed' AND (membership_terms->>'access_cents')::int>0),0) AS paid_rank
       FROM bookings WHERE creator_id=c.id
-    ) totals WHERE c.id=$1`,[creatorId, designerId]);
+    ) totals
+    LEFT JOIN bookings outstanding ON outstanding.creator_id=c.id
+      AND (outstanding.membership_terms->>'access_cents')::int>0
+      AND outstanding.status NOT IN ('completed','cancelled')
+      AND outstanding.id IS DISTINCT FROM $3::uuid
+    WHERE c.id=$1`,[creatorId, designerId, currentDraftId]);
   return history && priceAccess(plan,base,history);
 }
 

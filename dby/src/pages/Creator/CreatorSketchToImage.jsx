@@ -86,6 +86,8 @@ function SketchTile({ file, index, disabled, remove }) {
 
 export default function CreatorSketchToImage() {
   const [sketches, setSketches] = useState([]);
+  const [remaining, setRemaining] = useState([]);
+  const [uploadLabel,setUploadLabel] = useState("");
   const [preparing, setPreparing] = useState(false);
   const pending = useRef(null);
   const sketch = sketches.length > 0;
@@ -171,21 +173,25 @@ export default function CreatorSketchToImage() {
     }
     const controller = new AbortController();
     pending.current = controller;
+    setRemaining([]);
     setPreparing(true);
     setError("");
-    const prepared = [];
+    let count=0;
     try {
       for (const source of files) {
         const file = await previewableImage(source, controller.signal);
         if (!ACCEPTED.includes(file.type) || file.size < 20 || file.size > MAX_FILE_BYTES) throw new Error();
-        prepared.push(file);
+        if (controller.signal.aborted) return;
+        count++;
+        setSketches(previous => [...previous, file]);
+        if (!retry) setJob(null);
+        requestKey.current = null;
       }
-      if (controller.signal.aborted) return;
-      setSketches(previous => [...previous, ...prepared]);
-      if (!retry) setJob(null);
-      requestKey.current = null;
     } catch {
-      if (!controller.signal.aborted) setError("Could not prepare " + files[prepared.length].name + ". No files from this selection were added.");
+      if (!controller.signal.aborted) {
+        setRemaining(files.slice(count));
+        setError("Could not prepare sketch " + (sketches.length + count + 1) + ". Retry or choose another image.");
+      }
     } finally {
       pending.current = null;
       if (!controller.signal.aborted) setPreparing(false);
@@ -194,6 +200,7 @@ export default function CreatorSketchToImage() {
 
   function clearAndCreateNew() {
     if (busy) return;
+    setRemaining([]);
     setSketches([]);
     setJob(null);
     setInstruction("");
@@ -208,12 +215,13 @@ export default function CreatorSketchToImage() {
 
   async function submit(event) {
     event.preventDefault();
-    if (busy || pending.current || sending.current) return;
+    if (busy || pending.current || sending.current || remaining.length) return;
     if (retry && sketches.length !== retry.count) return setError("Reattach all original sketches in selection order.");
     if (!sketch) { setError("Upload a sketch before generating."); return; }
     if (instruction.trim().length > 500) { setError("Instructions must be 500 characters or fewer."); return; }
     if (!crypto.randomUUID && !requestKey.current && !retry) return setError("Open the app over HTTPS to generate securely.");
     sending.current = true;
+    setUploadLabel("Uploading sketches...");
     setGenerating(true);
     setError(""); setPollError(""); setDownloadError("");
     if (retry) requestKey.current = job.request_key;
@@ -228,7 +236,12 @@ export default function CreatorSketchToImage() {
       // Axios sets the multipart boundary for FormData.
       let created;
       try {
-        const response = await API.post(ENDPOINT, body, { timeout: 150000 });
+        const response = await API.post(ENDPOINT, body, { timeout: 150000,
+          onUploadProgress: ({loaded,total}) => {
+            if (total && sending.current) setUploadLabel(loaded >= total
+              ? "Starting generation..." : "Uploading sketches " + Math.floor(loaded*100/total) + "%");
+          },
+        });
         created = response.data?.data;
       } catch (error) {
         if (error.response && error.response.status < 500) throw error;
@@ -342,11 +355,11 @@ export default function CreatorSketchToImage() {
               <span className="mt-2 text-sm font-semibold">{preparing ? "Preparing sketches..." : sketches.length === 5 ? "All five sketches selected" : sketch ? "Add sketches" : "Choose sketches"}</span>
               <span className="mt-1 text-xs text-muted">Large images are optimized automatically</span>
             </label>
-            <ImagePicker disabled={busy||sketches.length===5} choose={file=>addFiles([file])}/>
-            <input id="sketch-upload" ref={fileInputRef} type="file" accept="image/*,.heic,.heif,.tif,.tiff,.avif,.bmp" multiple disabled={busy || sketches.length === 5}
+            <ImagePicker disabled={busy||remaining.length>0||sketches.length===5} choose={file=>addFiles([file])}/>
+            <input id="sketch-upload" ref={fileInputRef} type="file" accept="image/*,.heic,.heif,.tif,.tiff,.avif,.bmp" multiple disabled={busy || remaining.length>0 || sketches.length === 5}
               onChange={event => { const files = Array.from(event.target.files); event.target.value = ""; addFiles(files); }} className="sr-only" />
             {sketch && <div className="mt-3 flex gap-2 overflow-x-auto pb-1 sm:grid sm:grid-cols-5">
-              {sketches.map((file, index) => <SketchTile key={index} file={file} index={index} disabled={busy}
+              {sketches.map((file, index) => <SketchTile key={index} file={file} index={index} disabled={busy || remaining.length>0}
                 remove={() => { setSketches(previous => previous.filter((_, i) => i !== index)); requestKey.current = null; setError(""); }} />)}
             </div>}
             <div className="mt-5">
@@ -375,13 +388,17 @@ export default function CreatorSketchToImage() {
             <p className="mt-1 text-right text-xs text-muted">{instruction.length} / 500</p>
             <p className="mt-3 text-xs leading-5 text-muted">Fabric and instructions apply to every sketch. AI rendering may change fine details.</p>
             {error && <div role="alert" className="mt-4 rounded-md border border-line bg-canvas p-3 text-sm text-action dark:bg-subtle">{error}</div>}
+            {remaining.length>0 && <div className="flex flex-wrap gap-3 text-sm">
+              <button type="button" className="min-h-11 font-semibold underline" disabled={busy} onClick={()=>addFiles(remaining)}>Retry from sketch {sketches.length+1}</button>
+              <button type="button" className="min-h-11 underline" disabled={busy} onClick={()=>{setRemaining([]);setError("");}}>Discard remaining selection</button>
+            </div>}
             {retry && <p role="status" className="mt-3 text-sm">
               Retry sketches {retry.missing.join(", ")}. Successful renders will be reused.
               {sketches.length !== retry.count && " Select all " + retry.count + " originals in the same order to verify the set."}
             </p>}
-            <button type="submit" disabled={busy || !sketch || Boolean(retry && sketches.length !== retry.count)} className="tool-action mt-3 sm:mt-6 flex min-h-9 w-full items-center justify-center gap-2 rounded-md bg-subtle px-5 text-sm font-bold text-ink hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50">
+            <button type="submit" disabled={busy || remaining.length>0 || !sketch || Boolean(retry && sketches.length !== retry.count)} className="tool-action mt-3 sm:mt-6 flex min-h-9 w-full items-center justify-center gap-2 rounded-md bg-subtle px-5 text-sm font-bold text-ink hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50">
               {busy ? <Loader2 size={18} className="animate-spin" /> : <WandSparkles size={18} />}
-              {preparing ? "Preparing sketches..." : generating ? "Uploading sketches..." : activeJobId ? "Rendering in progress" : retry ? "Retry failed sketches" : sketches.length > 1 ? "Render " + sketches.length + " designs in one picture" : "Render Realistic Garment"}
+              {preparing ? "Preparing sketches..." : generating ? uploadLabel : activeJobId ? "Rendering in progress" : retry ? "Retry failed sketches" : sketches.length > 1 ? "Render " + sketches.length + " designs in one picture" : "Render Realistic Garment"}
             </button>
           </form>
           <section aria-label="Sketch conversion result" className="rounded-md border border-line bg-surface p-4">

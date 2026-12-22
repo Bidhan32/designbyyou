@@ -102,6 +102,21 @@ async function run() {
         assert.equal(document.querySelector('img[alt="Rendered garment designs"]').src,job.result_urls[0]);
       } finally { global.fetch=savedFetch; }
       console.log("PASS selected only the fifth garment for Runway and restored the combined sheet");
+      const interrupted=file("interrupted.heic","image/heic");
+      let previews=0;
+      global.mockApi.post = async path => {
+        assert.equal(path,"/creators/generation-image-preview");
+        if (++previews===1) throw new Error("Offline");
+        return {data:new Blob([new Uint8Array(128)],{type:"image/webp"})};
+      };
+      await choose("sketch-upload",[file("original.png"),interrupted,file("last.png")]);
+      assert.ok(button("Retry from sketch 2"));
+      await submit();
+      assert.equal(previews,1);
+      await React.act(async()=>button("Retry from sketch 2").click());
+      assert.equal(previews,2);
+      assert.match(document.body.textContent,/Render 3 designs/);
+      await mount("SketchToImage-fresh");
       const originals = Array.from({length:5},(_,i)=>file(i+".png"));
       let key, posts=0;
       global.mockApi.post = async (_,form,options) => {
