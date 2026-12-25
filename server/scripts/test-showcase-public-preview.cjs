@@ -14,7 +14,7 @@ const functionText = source.slice(bodyStart, bodyEnd);
 const calls = [];
 let resultRow = null;
 const context = {
-  Object, Buffer, console,
+  Object, Buffer, console, validHardware:require("../services/hardwareRules").validHardware,
   db: { query: async (...args) => {calls.push(args); return { rows: resultRow ? [resultRow] : [] };} },
   makePublic3DOverlay: async (source) => (typeof source === 'string' && source.startsWith('data:image/png;base64,') ? source : null),
   SHOWCASE_3D_HEX: /^#[0-9a-f]{6}$/i,
@@ -42,6 +42,14 @@ assert.equal(modelIds.length,16);
   assert.ok(!Object.hasOwn(preview,'canvas_state'));
   assert.ok(!Object.hasOwn(preview,'clothingArtworkLayers'));
   assert.ok(!Object.hasOwn(preview,'modelUrl'));
+  const pin={region:"frontLeftLeg",mesh:0,vertices:[0,1,2],weights:[.5,.5,0],private:true};
+  resultRow.hardware=[{kind:"button",size:12,path:[pin],private:true},
+    {kind:"snap",path:[{...pin,weights:[1,1,1]}]}];
+  const trimmed=await context.getPreview('00000000-0000-0000-0000-000000000001');
+  assert.equal(trimmed.hardware.length,1);
+  assert.equal(trimmed.hardware[0].size,2);
+  assert.ok(!("private" in trimmed.hardware[0]));
+  assert.ok(!("private" in trimmed.hardware[0].path[0]));
   const stroke=[0,0,0,.2,.05,0,0];
   resultRow.shape=[null,[],[1,2,3,4,5,6,7],...Array(100).fill(stroke)];
   resultRow.prints={front:'data:image/png;base64,AA==',back:'private'};

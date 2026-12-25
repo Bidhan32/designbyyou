@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import * as THREE from "three";
 import {readFile} from "node:fs/promises";
 import {GLTFLoader} from "three/examples/jsm/loaders/GLTFLoader.js";
-import {openFabric,buildHardware,releaseHardware,pinHit,traceSurface,validHardware} from "../src/pages/sketches/editor/hardware3D.js";
+import {detailAtRay,openFabric,buildHardware,releaseHardware,pinHit,traceSurface,validHardware} from "../src/pages/sketches/editor/hardware3D.js";
 
 function pin(regions,x,y) {
   const caster=new THREE.Raycaster(new THREE.Vector3(x,y,4),new THREE.Vector3(0,0,-1));
@@ -97,4 +97,39 @@ test("open zipper creates a real, reversible aperture without cutting the back o
   restore();
   assert.equal(front.geometry,geometry);
   assert.equal(pin(regions,0,.55).region,"front");
+});
+
+test("direct selection only hits visible hardware",()=>{
+  const root=new THREE.Group(), layer=new THREE.Group();
+  const panel=new THREE.Mesh(new THREE.PlaneGeometry(2,2));
+  root.add(panel,layer);
+  const regions=new Map([["front",[panel]]]);
+  const detail={kind:"button",path:[pin(regions,0,0)]};
+  const group=buildHardware(root,regions,[detail],2.65);
+  group.detail=detail;
+  layer.add(group);
+  root.updateMatrixWorld(true);
+  const ray=new THREE.Ray(new THREE.Vector3(.006,0,4),new THREE.Vector3(0,0,-1));
+  assert.equal(detailAtRay(layer,ray,4,[detail]),0);
+  assert.equal(detailAtRay(layer,ray,3,[detail]),-1);
+  releaseHardware(group);
+});
+
+test("editor and API agree on geometry, colour, size, budget and invalid paths",async()=>{
+  const {default:api}=await import("../../server/services/hardwareRules.js");
+  const a={region:"front",mesh:0,vertices:[0,1,2],weights:[.2,.5,.3],extra:"private"};
+  const zip={kind:"zip",path:[a,a],open:4,size:99,colour:"invalid"};
+  const invalid=[{...a,mesh:-1},{...a,vertices:[0,1,-1]},{...a,weights:[0,1,1]},{...a,region:"x".repeat(101)}];
+  const data=[zip,...invalid.map(pin=>({...zip,path:[a,pin]}))];
+  const clean=validHardware(data);
+  assert.deepEqual(clean,api.validHardware(data));
+  assert.equal(clean.length,1);
+  assert.equal(clean[0].size,2);
+  assert.equal(clean[0].open,1);
+  assert.equal(clean[0].path[0].extra,undefined);
+  const project=hardware3D=>({objects:{shirt:{metadata:{hardware3D}}}});
+  assert.ok(api.validateProjectHardware(project([zip])));
+  assert.equal(api.validateProjectHardware(project(data)),false);
+  assert.equal(api.validateProjectHardware(project(Array(86).fill(zip))),false);
+  assert.equal(validHardware(Array(86).fill(zip)).length,85);
 });

@@ -5,28 +5,19 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 export const hardwareTypes = {zip:"Zipper", snap:"Snap", button:"Button", seam:"Stitch row"};
 const vec = () => new T.Vector3();
 const clamp = T.MathUtils.clamp;
-const colour = value => /^#[a-f0-9]{6}$/i.test(value) ? value : "#baa16a";
+import {validHardware} from "./hardwareRules.js";
+export {validHardware,canPlaceHardware} from "./hardwareRules.js";
 
-// Limit generated geometry, not the number of decorations. A long zipper
-// produces hundreds of solids, while a button uses only six.
-const cost={button:1,snap:1,zip:24,seam:6};
-const budget=2048;
-export function canPlaceHardware(items,kind) {
-  return items.reduce((sum,item)=>sum+cost[item.kind],cost[kind])<=budget;
-}
-
-export function validHardware(items) {
-  if (!Array.isArray(items)) return [];
-  let remaining=budget;
-  return items.filter(item => item && Object.hasOwn(hardwareTypes,item.kind)
-    && Array.isArray(item.path) && item.path.length>0 && item.path.length<=49 &&
-    item.path.every(p=>p && typeof p.region==="string" && Number.isInteger(p.mesh) && p.mesh>=0 &&
-      Array.isArray(p.vertices) && p.vertices.length===3 && p.vertices.every(i=>Number.isInteger(i)&&i>=0) &&
-      Array.isArray(p.weights) && p.weights.length===3 && p.weights.every(v=>Number.isFinite(v)&&v>=-.001&&v<=1.001)
-      && Math.abs(p.weights.reduce((a,b)=>a+b,0)-1)<.002))
-    .filter(item=>(remaining-=cost[item.kind])>=0)
-    .map(item=>({...item, colour:colour(item.colour), size:clamp(Number(item.size)||1,.5,2),
-      open:clamp(Number(item.open)||0,0,1)}));
+// Hardware normally ignores pointer events so painting and orbiting work.
+// Test the solid meshes only on a deliberate tap in hardware mode.
+export function detailAtRay(layer,ray,distance,items) {
+  if(!layer)return -1;
+  const caster=new T.Raycaster(ray.origin,ray.direction,0,distance+.002);
+  const hits=[];
+  for(const group of layer.children)for(const mesh of group.children)
+    T.Mesh.prototype.raycast.call(mesh,caster,hits);
+  hits.sort((a,b)=>a.distance-b.distance);
+  return hits.length?items.indexOf(hits[0].object.parent.detail):-1;
 }
 
 // Keep triangle coordinates instead of screen coordinates so hardware follows reshaping.

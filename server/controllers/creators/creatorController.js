@@ -384,6 +384,7 @@ function parseJson(value) {
 Fashion Editor Project Validation
 =========================================================*/
 
+const {validateProjectHardware}=require("../../services/hardwareRules");
 function validateEditorProjectPayload(rawProjectData) {
   const parsed = parseJson(rawProjectData);
 
@@ -414,6 +415,10 @@ function validateEditorProjectPayload(rawProjectData) {
     return {
       error: "The editor project must contain an objects array or object map.",
     };
+  }
+
+  if (!validateProjectHardware(projectData)) {
+    return {error: "Invalid 3D hardware or too many details on a garment."};
   }
 
   let serializedProject;

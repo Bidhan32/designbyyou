@@ -1,4 +1,4 @@
-import {buildHardware,releaseHardware,pinHit,traceSurface,openFabric} from "./hardware3D";
+import {validHardware,detailAtRay,buildHardware,releaseHardware,pinHit,traceSurface,openFabric} from "./hardware3D";
 import {useHardware} from "./useHardware";
 import { useConfirmation } from "../../../components/ConfirmationProvider";
 import TryOnButton from "../../Creator/TryOnButton";
@@ -134,7 +134,7 @@ function replaceArtworkLayer(stack, layerId, kind, updates) {
   return stack;
 }
 
-function Model({ shape, hardware, onHardwarePick, brush, fittedSize, onSnapshot, exportModel = false, modelUrl, templateId, regions, colours, artwork, wireframe, selectedRegions,
+function Model({ shape, hardware, onHardwarePick, onHardwareSelect, brush, fittedSize, onSnapshot, exportModel = false, modelUrl, templateId, regions, colours, artwork, wireframe, selectedRegions,
   onRegionClick, onRegionPointerDown, placementMode, placementRegionId, onPlacementStart, onPlacementMove,
   onPlacementEnd, onPlacementCancel, onError,
   onModelAudit = null, highlightSelection = false, transformMode = false, transformEntry = null, onTransformStart = null,
@@ -249,19 +249,37 @@ function Model({ shape, hardware, onHardwarePick, brush, fittedSize, onSnapshot,
   useEffect(()=>{
     const layer=hardwareRef.current;
     if(!layer)return;
-    const wanted=new Set(Array.isArray(hardware)?hardware:[]);
-    for(const group of [...layer.children]) {
-      if(!wanted.delete(group.detail))releaseHardware(group);
+    // Undo and project serialization can replace every object reference.
+    // Reuse unchanged solids even after that round trip, including duplicates.
+    const available=new Map();
+    for(const group of layer.children) {
+      if(!available.has(group.signature))available.set(group.signature,[]);
+      available.get(group.signature).push(group);
     }
-    for(const detail of wanted) {
-      const group=buildHardware(modelRootRef.current,prepared.meshesByRegion,[detail],2.65);
+    for(const detail of hardware || []) {
+      const signature=JSON.stringify(detail);
+      let group=available.get(signature)?.pop();
+      if(!group) {
+        group=buildHardware(modelRootRef.current,prepared.meshesByRegion,[detail],2.65);
+        group.signature=signature;
+        layer.add(group);
+      }
       group.detail=detail;
-      layer.add(group);
     }
-    const restore=openFabric(prepared.meshesByRegion,hardware,2.65);
+    for(const groups of available.values())for(const group of groups)releaseHardware(group);
+    invalidate();
+  },[hardware,prepared,shape,brush,invalidate]);
+
+  // Colour, buttons and selection never change the fabric cut.
+  const openings=useMemo(()=>JSON.stringify((hardware || [])
+    .filter(detail=>detail.kind==="zip" && detail.open>0)
+    .map(({kind,path,size,open})=>({kind,path,size,open}))),[hardware]);
+  useEffect(()=>{
+    if(brush || openings==="[]")return;
+    const restore=openFabric(prepared.meshesByRegion,JSON.parse(openings),2.65);
     invalidate();
     return restore;
-  },[hardware,prepared,shape,brush,invalidate]);
+  },[openings,prepared,shape,brush,invalidate]);
 
 
   // Alert the editor if a newly registered model is missing expected region meshes.
@@ -426,6 +444,10 @@ function Model({ shape, hardware, onHardwarePick, brush, fittedSize, onSnapshot,
     const hit = findRegionHit(event);
     if (!hit) return;
     event.stopPropagation();
+    if(onHardwareSelect) {
+      onHardwareSelect(detailAtRay(hardwareRef.current,event.ray,hit.surface.distance,hardware),hit.regionId);
+      return;
+    }
     if(onHardwarePick) {
       const regions=prepared.meshesByRegion;
       onHardwarePick(pinHit(hit.surface,regions,event.ray),(a,b)=>traceSurface(a,b,regions));
@@ -433,7 +455,7 @@ function Model({ shape, hardware, onHardwarePick, brush, fittedSize, onSnapshot,
     }
     const native = event.nativeEvent || event.sourceEvent || {};
     onRegionClick(hit.regionId, Boolean(native.shiftKey || native.ctrlKey || native.metaKey));
-  }, [onRegionClick, placementMode, transformMode, findRegionHit, onHardwarePick, prepared]);
+  }, [onRegionClick, placementMode, transformMode, findRegionHit, onHardwarePick, onHardwareSelect, hardware, prepared]);
 
   const handlePointerDown = useCallback((event) => {
     if (!placementMode) {
@@ -557,13 +579,14 @@ export function WornEditorGarment({ garment, fittedSize }) {
 
 export function GarmentFrontSnapshot({ shape, hardware, modelUrl, templateId, colours, artwork, ready, failed, background, exportModel = false }) {
   const regions = useMemo(() => getClothingTemplateColourRegions(templateId), [templateId]);
+  const cleanHardware=useMemo(()=>validHardware(hardware),[hardware]);
   return (
           <ViewerErrorBoundary onError={failed}>
             <Canvas dpr={1} frameloop="demand" camera={{ position: CAMERAS.front, fov: 40 }} gl={{ antialias: true }}>
               {background && <color attach="background" args={[background]} />}
               <ambientLight intensity={1.4}/><hemisphereLight args={["#ffffff", "#475569", 1.4]}/>
               <directionalLight position={[4, 6, 6]} intensity={2.5}/><directionalLight position={[-5, 2, -4]} intensity={1.5}/>
-              <Suspense fallback={null}><Model hardware={hardware} shape={shape} modelUrl={modelUrl} templateId={templateId} regions={regions}
+              <Suspense fallback={null}><Model hardware={cleanHardware} shape={shape} modelUrl={modelUrl} templateId={templateId} regions={regions}
                 colours={colours} artwork={artwork} wireframe={false} selectedRegions={[]} onSnapshot={ready} onError={failed} exportModel={exportModel}/></Suspense>
             </Canvas>
           </ViewerErrorBoundary>
@@ -1603,7 +1626,7 @@ export default function Garment3DViewer({
               <directionalLight position={[4, 6, 6]} intensity={2.5}/>
               <directionalLight position={[-5, 2, -4]} intensity={1.5}/>
               <Suspense fallback={<Html center><div className="rounded bg-surface px-4 py-3 text-xs">Loading garment…</div></Html>}>
-                <Model hardware={details.items} onHardwarePick={details.onPick} shape={shape} brush={brush} modelUrl={resolvedModelUrl} templateId={templateId} regions={regions} colours={resolvedColours} artwork={artworkForModel}
+                <Model hardware={details.items} onHardwarePick={details.onPick} onHardwareSelect={details.onSelect} shape={shape} brush={brush} modelUrl={resolvedModelUrl} templateId={templateId} regions={regions} colours={resolvedColours} artwork={artworkForModel}
                    wireframe={wireframe} selectedRegions={selectedRegions} highlightSelection={highlightSelection}
                    onRegionPointerDown={handleRegionPointerDown} onRegionClick={handleModelRegionClick} onError={onError}
                   onModelAudit={onModelAudit}

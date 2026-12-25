@@ -3,11 +3,20 @@ import HardwareControls from "./HardwareControls";
 import {validHardware} from "./hardware3D";
 export function useHardware(key,enabled,data,save,guard) {
   const [state,set]=useState(null);
+  // Never resume a half-placed detail after switching garments or undoing.
+  if(state && (state.key!==key || !enabled || (state.pending && state.source!==data))) {
+    set(enabled && state.key===key ? {key,index:state.index} : null);
+  }
   const active=enabled && state?.key===key;
   const items=useMemo(()=>validHardware(data),[data]);
   const close=()=>set(null);
-  const preview=active ? state.preview : null;
-  const pending=active && state.pending;
+  const index=Math.min(state?.index ?? items.length-1,items.length-1);
+  const pending=active && state.source===data ? state.pending : null;
+  const select=index=>set({key,index});
+  function commit(next,i) {
+    save(next);
+    select(i);
+  }
   function pick(hit,trace) {
     if(!hit || !guard.current.consumeClick(hit.region)) return;
     const needsPath=["zip","seam"].includes(pending.kind);
@@ -20,15 +29,19 @@ export function useHardware(key,enabled,data,save,guard) {
       set({...state,message:"Choose a longer, continuous section on the same side."});
       return;
     }
-    state.select(items.length);
-    save([...items,{...pending,path}]);
-    set({key});
+    const next=items.slice();
+    const target=state.replace ?? items.length;
+    next[target]={...pending,path};
+    commit(next,target);
   }
   const marker=useMemo(()=>pending?.path.length
     ? [...items,{...pending,kind:"button",colour:"#27edb2",size:.55}] : null,[pending,items]);
-  return {active,open:()=>set({key}),items:preview || marker || items,onPick:pending?pick:null,
-    controls:active && <HardwareControls key={key} items={items} pending={pending} message={state.message}
-      onClose={close} onPreview={preview=>set({...state,preview})}
-      onStart={(pending,select)=>set({key,pending,select})}
-      onSave={next=>{save(next);set({key});}}/>};
+  return {active,open:()=>set({key}),items:marker || items,onPick:pending?pick:null,
+    onSelect:active && !pending ? (i,region)=>{
+      if(guard.current.consumeClick(region) && i>=0)select(i);
+    }:null,
+    controls:active && <HardwareControls key={key} items={items} index={index} select={select}
+      pending={pending} message={pending?state.message:""} onClose={close}
+      onStart={(pending,replace)=>set({key,index,pending,replace,source:data})}
+      onSave={commit}/>};
 }
