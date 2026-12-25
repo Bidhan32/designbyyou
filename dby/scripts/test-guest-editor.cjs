@@ -29,7 +29,7 @@ test("guest controls require login, then restore the editable design without a g
       b.onLoad({filter:/.*/,namespace:"fixture"},args=>({contents:args.path.includes("axios")
         ? 'export default new Proxy({},{get(_,key){if(global.allowSave && key==="post") return async (path,body)=>{global.requests.push({path,body});return {data:{data:{id:123,version:1}}}};global.requests.push(key);throw Error("Unexpected request")}})'
         : `export default function Stub(){return null}
-           export function useAuth(){return {user:null}}
+           export function useAuth(){return {user:global.editorUser || null}}
            export function useConfirmation(){return async()=>true}
            export function useToolHandoff(){}
            export function prepareHandoff(){}
@@ -93,7 +93,24 @@ test("guest controls require login, then restore the editable design without a g
     assert.equal(global.requests.length,1);
     assert.match(global.requests[0].path,/editor-projects$/);
     assert.deepEqual(global.requests[0].body.project_data.objects.seam.points,[12,24,64,90]);
+    window.history.replaceState({}, "", "/designer/fashion-editor");
+    global.editorUser={id:"designer-1",role:"designer"};
+    global.requests=[];
+    await act(async()=>root.render(h(BrowserRouter,null,h(Editor,{designer:true,key:"designer"}))));
+    await act(async()=>{
+      store.getState().newDocument();
+      store.getState().addObject({id:"collar",type:"line",points:[10,20,50,60],stroke:"#333333",strokeWidth:4});
+    });
+    await click("File");
+    assert.doesNotMatch(document.body.textContent,/AI Preview|AI tools|Book a Designer|Try On/i);
+    assert.match(document.body.textContent,/Export PNG/);
+    await click("Save this design to My Projects");
+    assert.equal(global.requests.length,1);
+    assert.equal(global.requests[0].path,"/designer/editor-projects");
+    assert.deepEqual(global.requests[0].body.project_data.objects.collar.points,[10,20,50,60]);
+    assert.equal(window.location.pathname,"/designer/fashion-editor/123");
   } finally {
+    delete global.editorUser;
     await act(async()=>root.unmount());
     window.close();
   }

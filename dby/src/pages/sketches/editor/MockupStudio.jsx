@@ -21,7 +21,7 @@ async function decodeLayer(layer){
   return {...layer,paint:layer.paint?await decode(layer.paint):null,selection:await decode(layer.selection)};
 }
 const stamps=["Fill","Stripes","Pick","Item"];
-export default function MockupStudio({kind,source,layout,initial,placing=!source,onApply,onClose}){
+export default function MockupStudio({manualOnly=false,kind,source,layout,initial,placing=!source,onApply,onClose}){
   const canvas=useRef(null),engine=useRef(null),frame=useRef(null),stroke=useRef(null);
   const [ready,setReady]=useState(false),[busy,setBusy]=useState(false);
   const [error,setError]=useState(""),[compare,setCompare]=useState(false);
@@ -43,7 +43,7 @@ export default function MockupStudio({kind,source,layout,initial,placing=!source
       if(!live)return;
       const layers=initial?.layers?await Promise.all(initial.layers.slice(0,8).map(decodeLayer)):null;
       let mask=initial?.detected?.startsWith?.("data:image/png;base64,")?await loadImage(initial.detected):null;
-      if(!kind && !layout && !layers){
+      if(!manualOnly && !kind && !layout && !layers){
         setStatus("Checking for clothing on this device…");
         try{
           const {clothingMask}=await import("./clothingMask");
@@ -62,7 +62,7 @@ export default function MockupStudio({kind,source,layout,initial,placing=!source
     }
     prepare().catch(()=>{if(live)setError("Could not open this image. Try a PNG or JPG upload.");});
     return ()=>{live=false;cancelAnimationFrame(frame.current);frame.current=null;engine.current=null;};
-  },[kind,source,layout,initial]);
+  },[kind,source,layout,initial,manualOnly]);
   useEffect(()=>{
     current.current=opt;
     engine.current?.render(opt,compare);

@@ -58,6 +58,8 @@ Everything below is intentionally designer-only.
 router.use(requireHandler("protect", protect));
 
 router.use(requireHandler("authorize('designer')", authorize("designer")));
+
+router.get("/studio/categories", require("../controllers/creators/creatorController").getCreatorStudioCategories);
 router.patch("/my-inventory/:designId/cover", require("../controllers/uploadCover"));
 router.patch("/my-inventory/:designId/category", require("../controllers/designCategory"));
 

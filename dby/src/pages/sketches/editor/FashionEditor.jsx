@@ -3,8 +3,6 @@ import { beginDesignTrial, currentTrial, finishTrial } from "../../../guestTrial
 import { useConfirmation } from "../../../components/ConfirmationProvider";
 import { fashionPreviewForm, previewPng } from "../../../components/fashionPreview";
 import { prepareHandoff, prepareModelHandoff, toolPath, useToolHandoff } from "../../../components/toolHandoff";
-import ToolBookingAction from "../../../components/ToolBookingAction";
-import CreatorCreditBalance from "../../../components/CreatorCreditBalance";
 /*
 =========================================================
 FashionVision Professional Editor
@@ -13,7 +11,6 @@ Version 3.7.0 — Creator Showcase Share
 =========================================================
 */
 
-import TryOnButton from "../../Creator/TryOnButton";
 import React, {
   memo,
   useCallback,
@@ -39,7 +36,7 @@ import { assertProjectSize } from "./fabricStorage";
 import { replaceMasks } from "./garmentMaskLayers";
 import { isCustomFabric } from "../brushes/CustomFabric";
 import { fashionPreset } from "../brushes/StampBrush";
-import { cleanGarmentRegionStack, summarizeGarmentArtwork } from "./GarmentArtworkCleanup";
+import { cleanGarmentRegionStack } from "./GarmentArtworkCleanup";
 import { DEFAULT_GARMENT_TEXT_STYLE, restyleGarmentTextLayer } from "./GarmentTextArtwork";
 
 import ImageTool, {
@@ -92,12 +89,14 @@ import {
   useFashionEditorStore,
 } from "../useFashionEditorStore";
 
-import { createGarmentArtworkClipboard, applyGarmentArtworkTransfer, getGarmentMirrorPartner } from "./GarmentArtworkTransfer";
+import { applyGarmentArtworkTransfer } from "./GarmentArtworkTransfer";
 import { getPatternLayers, withPatternLayers } from "./GarmentPatternLayers";
 
 // Keep optional studios and checkout out of the first drawing session.
 const GarmentTemplateBrowser = React.lazy(() => import("./GarmentTemplateBrowser"));
 const FashionEditorBookingModal = React.lazy(() => import("./FashionEditorBookingModal"));
+const EditorShowcaseDialog = React.lazy(() => import("./EditorShowcaseDialog"));
+const EditorPreviewDialog = React.lazy(() => import("./EditorPreviewDialog"));
 const TrimsDialog = React.lazy(() => import("./TrimsDialog"));
 const MockupStudio = React.lazy(() => import("./MockupStudio"));
 const DesignWorkspace = React.lazy(() => import("../../Creator/DesignWorkspace"));
@@ -421,14 +420,6 @@ const DEFAULT_PATTERN_SETTINGS = Object.freeze({
 /*=========================================================
 Creator Cloud Project Configuration
 =========================================================*/
-
-const CREATOR_EDITOR_ENDPOINT = "/creators/editor-projects";
-
-const CREATOR_EDITOR_ROUTE = "/creator/fashion-editor";
-
-const CREATOR_SHOWCASE_ROUTE = "/creator/showcase";
-
-const SHOWCASE_CATEGORIES_ENDPOINT = "/creators/studio/categories";
 
 const SHOWCASE_DISCOVERY_ENDPOINT = "/creator-showcase/discovery";
 
@@ -1570,402 +1561,7 @@ function DocumentNameField({ documentData, setDocumentName }) {
  * Works with every ClothingTemplates entry, including Dress (2D-only).
  * Selection is view state only; colors persist through FashionEditor's existing bridge.
  */
-function ClothingMultiRegionColourPanel({
-  templateId = "", garmentObjectId = "", regions = [], disabled = false,
-  onApply = null, onApplyArtwork = null, onTransferArtwork = null,
-  onEditText = null, onEditPattern = null, onManageArtwork = null, artwork = {}, artworkLayers = {},
-}) {
-  const confirmAction = useConfirmation();
-  const [selectedIds, setSelectedIds] = useState([]);
-  const [artworkType, setArtworkType] = useState("image");
-  const [artworkText, setArtworkText] = useState("DesignByYou");
-  const [artworkTextColour, setArtworkTextColour] = useState("#111111");
-  const [newTextStyle, setNewTextStyle] = useState(DEFAULT_GARMENT_TEXT_STYLE);
-  const [editingTextRegion, setEditingTextRegion] = useState("");
-  const [editingPatternRegion, setEditingPatternRegion] = useState("");
-  const [editingPatternId, setEditingPatternId] = useState("");
-  const [patternBusy, setPatternBusy] = useState(false);
-  const [editingTextId, setEditingTextId] = useState("");
-  const [applyingArtwork, setApplyingArtwork] = useState(false);
-  const batchInputRef = useRef(null);
-  const [paintColour, setPaintColour] = useState("#111111");
-  const [transferSource, setTransferSource] = useState("");
-  const [transferLayer, setTransferLayer] = useState("all");
-  const [artworkClipboard, setArtworkClipboard] = useState(null);
-  const [transferBusy, setTransferBusy] = useState(false);
-  const [cleanupBusy, setCleanupBusy] = useState(false);
-  const [cleanupRegion, setCleanupRegion] = useState("");
-  const [cleanupLayerId, setCleanupLayerId] = useState("");
-
-  // A newly selected garment starts without stale selections from the previous garment.
-  useEffect(() => {
-    setSelectedIds([]);
-    setPaintColour("#111111");
-    setTransferSource("");
-    setTransferLayer("all");
-    setArtworkClipboard(null);
-    setCleanupRegion("");
-    setCleanupLayerId("");
-  }, [templateId, garmentObjectId]);
-
-  const validRegionIds = useMemo(
-    () => new Set(regions.map((region) => region.id)), [regions],
-  );
-  const selected = selectedIds.filter((id) => validRegionIds.has(id));
-  const selectedSet = new Set(selected);
-  const groups = useMemo(() => {
-    const byGroup = new Map();
-    regions.forEach((region) => {
-      const group = String(region.group || "other");
-      if (!byGroup.has(group)) byGroup.set(group, []);
-      byGroup.get(group).push(region.id);
-    });
-    return [...byGroup.entries()]
-      .filter(([, ids]) => ids.length > 1)
-      .map(([id, ids]) => ({ id, ids, label: getClothingGroupLabel(id) }));
-  }, [regions]);
-
-  const choose = (ids) => setSelectedIds(
-    [...new Set(ids)].filter((id) => validRegionIds.has(id)),
-  );
-  const toggle = (id) => {
-    if (!validRegionIds.has(id)) return;
-    setSelectedIds((current) => current.includes(id)
-      ? current.filter((item) => item !== id)
-      : [...current, id]);
-  };
-  const doBatchArtwork = async (kind, payload) => {
-    if (applyingArtwork || disabled || !selected.length || typeof onApplyArtwork !== "function") return;
-    setApplyingArtwork(true);
-    try { await onApplyArtwork(selected, kind, payload); }
-    finally { setApplyingArtwork(false); }
-  };
-  const handleBatchFile = async (event) => {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (file) await doBatchArtwork(artworkType, file);
-  };
-  const resolvedSource = validRegionIds.has(transferSource) ? transferSource : (regions[0]?.id || "");
-  const sourceRawStack = artworkLayers[resolvedSource];
-  const currentSourceStack = sourceRawStack && typeof sourceRawStack === "object"
-    ? sourceRawStack : null;
-  const availableSourceLayers = [
-    ...getPatternLayers(currentSourceStack).map((item, i) => ({ id: item.id, name: `Fabric pattern ${i + 1}` })),
-    ...(currentSourceStack?.logos || []).map((item, i) => ({ id: item.id, name: `Logo ${i + 1}` })),
-    ...(currentSourceStack?.texts || []).map((item, i) => ({ id: item.id, name: `Text ${i + 1}${item.text ? `: ${item.text}` : ""}` })),
-  ].filter((item) => item.id);
-  const editRegion = validRegionIds.has(editingTextRegion) ? editingTextRegion : (regions[0]?.id || "");
-  const editableTexts = (artworkLayers?.[editRegion]?.texts || []).filter((item) =>
-    item && typeof item.text === "string" && item.text.trim());
-  const currentText = editableTexts.find((item) => item.id === editingTextId) || editableTexts[0] || null;
-  const saveExisting2DText = async (changes) => {
-    if (!currentText || disabled || applyingArtwork || transferBusy ||
-        typeof onEditText !== "function") return false;
-    return onEditText(editRegion, currentText.id, changes);
-  };
-  const patternRegion = validRegionIds.has(editingPatternRegion) ? editingPatternRegion : (regions[0]?.id || "");
-  const editablePatterns = getPatternLayers(artworkLayers?.[patternRegion]);
-  const savedPattern = editablePatterns.find((item) => item.id === editingPatternId) || editablePatterns.at(-1) ||
-    (artwork?.[patternRegion]?.type === "pattern" ? { id: "legacy-pattern", ...artwork[patternRegion] } : null);
-  const patternTargets = selected.filter((id) => id !== patternRegion);
-  const saveExisting2DPattern = async (settings) => {
-    if (!savedPattern || disabled || applyingArtwork || transferBusy || patternBusy ||
-        typeof onEditPattern !== "function") return false;
-    setPatternBusy(true);
-    try { return await onEditPattern(patternRegion, savedPattern.id, settings); }
-    finally { setPatternBusy(false); }
-  };
-  const syncPattern2D = async () => {
-    if (disabled || patternBusy || transferBusy || applyingArtwork ||
-        !savedPattern || !patternTargets.length || !onTransferArtwork) return false;
-    const sourceStack = artworkLayers[patternRegion] || {
-      pattern: savedPattern, logos: [], texts: [],
-    };
-    const clipboard = createGarmentArtworkClipboard({
-      templateId, garmentObjectId, sourceRegionId: patternRegion,
-      stack: sourceStack, layerId: savedPattern.id,
-    });
-    if (!clipboard) return false;
-    setPatternBusy(true);
-    try { return await onTransferArtwork({clipboard, targetRegionIds: patternTargets,
-      operation: "paste", mirrorX: false}); }
-    finally { setPatternBusy(false); }
-  };
-  const canCopySource = Boolean(currentSourceStack?.pattern || currentSourceStack?.logos?.length ||
-    currentSourceStack?.texts?.length || artwork[resolvedSource]?.source);
-  const targetIds = selected.filter((id) => id !== artworkClipboard?.sourceRegionId);
-  const mirrorPartner = getGarmentMirrorPartner(
-    artworkClipboard?.sourceRegionId || resolvedSource, regions.map((r) => r.id));
-
-  // Phase 3.5: on-screen summaries only. A saved empty stack suppresses legacy artwork.
-  const cleanupRegionId = validRegionIds.has(cleanupRegion) ? cleanupRegion : (regions[0]?.id || "");
-  const cleanupHasStack = Object.prototype.hasOwnProperty.call(artworkLayers || {}, cleanupRegionId);
-  const cleanupSourceSummary = summarizeGarmentArtwork(artworkLayers?.[cleanupRegionId],
-    cleanupHasStack ? null : artwork?.[cleanupRegionId]);
-  const cleanupLayer = cleanupSourceSummary.layers.find((item) => item.id === cleanupLayerId)
-    || cleanupSourceSummary.layers[0] || null;
-  const selectionSummary = selected.reduce((sum, id) => {
-    const saved = Object.prototype.hasOwnProperty.call(artworkLayers || {}, id);
-    const current = summarizeGarmentArtwork(artworkLayers?.[id], saved ? null : artwork?.[id]);
-    return { pattern: sum.pattern + current.pattern, logos: sum.logos + current.logos,
-      texts: sum.texts + current.texts, total: sum.total + current.total };
-  }, { pattern: 0, logos: 0, texts: 0, total: 0 });
-  const allArtworkCount = regions.reduce((total, region) => {
-    const saved = Object.prototype.hasOwnProperty.call(artworkLayers || {}, region.id);
-    return total + summarizeGarmentArtwork(artworkLayers?.[region.id],
-      saved ? null : artwork?.[region.id]).total;
-  }, 0);
-  const canManageArtwork = !disabled && !applyingArtwork && !transferBusy && !patternBusy &&
-    !cleanupBusy && typeof onManageArtwork === "function";
-  const runCleanup = async (operation, ids = selected, layerId = "") => {
-    if (!canManageArtwork || !ids.length) return false;
-    if (operation === "remove-layer" && !layerId) return false;
-    const label = operation === "clear-patterns" ? "all fabric patterns"
-      : operation === "clear-logos" ? "all logos" : operation === "clear-text" ? "all text layers"
-      : operation === "remove-layer" ? "the selected artwork layer" : "all artwork";
-    if (!(await confirmAction({ title:"Remove artwork?", label:"Remove artwork", description:`Remove ${label} from ${ids.length} garment region(s)? Garment colors stay unchanged. Undo is available.` }))) return false;
-    setCleanupBusy(true);
-    try {
-      const saved = await onManageArtwork({ operation, regionIds: ids, layerId });
-      if (saved) setCleanupLayerId("");
-      return saved;
-    } catch (error) {
-      console.error("Unable to manage 2D garment artwork:", error);
-      return false;
-    } finally { setCleanupBusy(false); }
-  };
-
-  const copyRegionArtwork = async () => {
-    if (disabled || transferBusy || !canCopySource || !resolvedSource) return;
-    setTransferBusy(true);
-    try {
-      const { normalizeRegionArtworkStack } = await import("./Garment3DTextures");
-      const hasStack = Object.prototype.hasOwnProperty.call(artworkLayers, resolvedSource);
-      const sourceStack = normalizeRegionArtworkStack(artworkLayers[resolvedSource],
-        hasStack ? null : artwork[resolvedSource]);
-      const clipboard = createGarmentArtworkClipboard({
-        templateId, garmentObjectId, sourceRegionId: resolvedSource,
-        stack: sourceStack, layerId: transferLayer,
-      });
-      if (clipboard) setArtworkClipboard(clipboard);
-    } finally { setTransferBusy(false); }
-  };
-  const transferArtwork = async (operation, mirrorX) => {
-    if (disabled || applyingArtwork || transferBusy || !artworkClipboard || !targetIds.length ||
-        typeof onTransferArtwork !== "function") return;
-    if (operation === "sync" && !(await confirmAction({ title:"Replace artwork?", label:"Replace artwork", description:`Replace ALL artwork on ${targetIds.length} selected target region(s)? You can Undo this.` }))) return;
-    setTransferBusy(true);
-    try { await onTransferArtwork({ clipboard: artworkClipboard, targetRegionIds: targetIds, operation, mirrorX }); }
-    finally { setTransferBusy(false); }
-  };
-
-  const hexValid = /^#[0-9a-f]{6}$/i.test(paintColour);
-  const presets = [
-    "#ffffff", "#111111", "#475569", "#ef4444", "#f97316", "#eab308",
-    "#22c55e", "#06b6d4", "#3b82f6", "#8b5cf6", "#ec4899", "#a16207",
-  ];
-
-  return (
-    <details open className="mt-4 rounded-md border border-line bg-subtle p-3">
-      <summary className="cursor-pointer text-xs font-semibold text-action">
-        Multi-region color editor <span className="text-[10px] font-normal text-muted">({selected.length} selected)</span>
-      </summary>
-      <p className="mb-3 mt-2 text-[10px] leading-relaxed text-muted">
-        Select any combination of parts, then apply one color. One Apply action equals one Undo step.
-      </p>
-      <div className="mb-3 flex flex-wrap gap-1.5" role="group" aria-label="Quick 2D garment selections">
-        <button type="button" className="rounded-md border border-line bg-subtle px-2 py-1.5 text-[10px] text-ink" onClick={() => choose(regions.map((r) => r.id))}>All</button>
-        <button type="button" className="rounded-md border border-line bg-subtle px-2 py-1.5 text-[10px] text-ink" onClick={() => choose(regions.filter((r) => getClothingRegionView(r) === "front").map((r) => r.id))}>Front</button>
-        <button type="button" className="rounded-md border border-line bg-subtle px-2 py-1.5 text-[10px] text-ink" onClick={() => choose(regions.filter((r) => getClothingRegionView(r) === "back").map((r) => r.id))}>Back</button>
-        <button type="button" className="rounded-md border border-line bg-subtle px-2 py-1.5 text-[10px] text-ink" onClick={() => choose([])}>Clear selection</button>
-        {groups.map((group) => (
-          <button key={group.id} type="button" className="rounded-md border border-line bg-surface px-2 py-1.5 text-[10px] text-muted hover:bg-subtle"
-            onClick={() => choose(group.ids)}>{group.label}</button>
-        ))}
-      </div>
-      <div className="grid grid-cols-1 gap-1.5" role="group" aria-label="Select 2D clothing regions">
-        {regions.map((region) => (
-          <label key={region.id} className={`flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 text-[10px] ${selectedSet.has(region.id) ? "border-line bg-subtle text-ink" : "border-line bg-surface text-muted"}`}>
-            <input type="checkbox" checked={selectedSet.has(region.id)} onChange={() => toggle(region.id)}
-              aria-label={`Select ${region.label}`} className="shrink-0 accent-action" />
-            <span className="min-w-0 flex-1 truncate">{region.label}</span>
-            <span className="text-[11px] text-muted">{CLOTHING_VIEW_LABELS[getClothingRegionView(region)] || "Other"}</span>
-          </label>
-        ))}
-      </div>
-      <div className="mt-3 border-t border-line pt-3">
-        <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-muted">Apply color to selected parts</p>
-        <div className="mb-3 grid grid-cols-6 gap-1.5">
-          {presets.map((swatch) => (
-            <button key={swatch} type="button" title={swatch} aria-label={`Select ${swatch}`}
-              aria-pressed={paintColour.toLowerCase() === swatch}
-              onClick={() => setPaintColour(swatch)}
-              className={`h-7 rounded-md border-2 ${paintColour.toLowerCase() === swatch ? "border-line ring-1 ring-action" : "border-line"}`}
-              style={{ backgroundColor: swatch }}/>
-          ))}
-        </div>
-        <div className="mb-3 flex items-center gap-2">
-          <input type="color" aria-label="Choose custom 2D garment color" value={hexValid ? paintColour : "#111111"}
-            onChange={(event) => setPaintColour(event.target.value)} className="h-9 w-11 shrink-0 cursor-pointer rounded border border-line bg-surface"/>
-          <input type="text" aria-label="2D garment color hex" maxLength={7} value={paintColour}
-            onChange={(event) => setPaintColour(event.target.value)}
-            className="min-w-0 flex-1 rounded-md border border-line bg-surface px-2 py-1.5 font-mono text-xs text-ink"/>
-        </div>
-        <button type="button" disabled={disabled || !selected.length || !hexValid || typeof onApply !== "function"}
-          onClick={() => onApply(selected, paintColour)}
-          className="min-h-9 w-full rounded-md border border-line bg-action px-3 py-2 text-xs font-semibold text-on-action hover:bg-action disabled:cursor-not-allowed disabled:opacity-40 hover:text-on-action">
-          Apply to {selected.length} region{selected.length === 1 ? "" : "s"}
-        </button>
-        {disabled && <p className="mt-2 text-[10px] text-action">Unlock the garment and its layer to edit colors.</p>}
-      </div>
-      <details className="mt-4 space-y-2 border-t border-line pt-3">
-        <summary className="cursor-pointer text-xs font-semibold text-ink">Apply artwork to selected regions</summary>
-          <p className="text-[10px] text-muted">Add a separate editable logo, text, or pattern layer to each selected garment part. Existing artwork stays intact. One Apply = one Undo.</p>
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Batch 2D artwork type">
-          {[{ id: "image", label: "Logo" }, { id: "pattern", label: "Pattern" }, { id: "text", label: "Text" }].map(({id, label}) =>
-            <button type="button" key={id} aria-pressed={artworkType === id}
-              onClick={() => setArtworkType(id)}
-              className={`rounded-md border px-2.5 py-1.5 text-xs ${artworkType === id ? "border-line bg-action text-on-action" : "border-line bg-surface text-muted"}`}>{label}</button>)}
-        </div>
-        {artworkType === "text" ? <>
-          <input aria-label="2D batch garment text" className="w-full rounded-md border border-line bg-surface px-2 py-2 text-xs text-ink" maxLength={60} value={artworkText} onChange={(event) => setArtworkText(event.target.value)} />
-          <label className="flex items-center gap-2 text-[10px] text-muted">Text color
-            <input type="color" value={artworkTextColour} onChange={(event) => setArtworkTextColour(event.target.value)} className="h-8 w-10 rounded" />
-          </label>
-          <GarmentTextStyleFields value={{ ...newTextStyle, color: artworkTextColour }}
-            onChange={(value) => { setNewTextStyle(value); setArtworkTextColour(value.color); }}
-            disabled={disabled || applyingArtwork}/>
-          <button type="button" disabled={disabled || applyingArtwork || !selected.length || !artworkText.trim() || !onApplyArtwork}
-            className="min-h-9 w-full rounded-md border border-line bg-action px-2 py-2 text-xs font-semibold text-on-action disabled:opacity-40"
-            onClick={() => void doBatchArtwork("text", {text: artworkText,
-              color: artworkTextColour, textStyle: { ...newTextStyle, color: artworkTextColour }})}>
-            {applyingArtwork ? "Applying…" : `Add text to ${selected.length} regions`}
-          </button>
-        </> : <>
-          <input ref={batchInputRef} type="file" className="hidden" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={(event) => void handleBatchFile(event)} />
-          <button type="button" disabled={disabled || applyingArtwork || !selected.length || !onApplyArtwork}
-            className="min-h-9 w-full rounded-md border border-line bg-action px-2 py-2 text-xs font-semibold text-on-action disabled:opacity-40"
-            onClick={() => batchInputRef.current?.click()}>
-            {applyingArtwork ? "Applying…" : `Upload ${artworkType === "pattern" ? "pattern" : "logo"} to ${selected.length} regions`}
-          </button>
-        </>}
-        <p className="text-[10px] text-muted">New artwork remains editable per region in 3D Studio. Existing single-region 2D artwork controls are unchanged.</p>
-      </details>
-      <details className="mt-4 space-y-2 border-t border-line pt-3">
-        <summary className="cursor-pointer text-xs font-semibold text-ink">Existing text layers</summary>
-        <p className="text-[10px] text-muted">Choose a region and one of its saved text layers. Update its content or typography without affecting other layers.</p>
-        <label className="block space-y-1 text-[10px] text-muted">Region
-          <select className="w-full rounded-md border border-line bg-surface p-2 text-xs" value={editRegion}
-            onChange={(event) => { setEditingTextRegion(event.target.value); setEditingTextId(""); }}>
-            {regions.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
-          </select>
-        </label>
-        {editableTexts.length ? <>
-          <label className="block space-y-1 text-[10px] text-muted">Text layer
-            <select className="w-full rounded-md border border-line bg-surface p-2 text-xs"
-              value={currentText?.id || ""} onChange={(event) => setEditingTextId(event.target.value)}>
-              {editableTexts.map((item) => <option key={item.id} value={item.id}>{item.text}</option>)}
-            </select>
-          </label>
-          {currentText && <GarmentTextControls key={`${editRegion}:${currentText.id}`}
-            entry={currentText} disabled={disabled || applyingArtwork || transferBusy}
-            onSave={saveExisting2DText}/>}
-        </> : <p className="rounded-md border border-line bg-surface p-2 text-[10px] text-muted">No editable text on this region. Add text using the artwork controls above first.</p>}
-      </details>
-      <details className="mt-4 space-y-2 border-t border-line pt-3">
-        <summary className="cursor-pointer text-xs font-semibold text-ink">Fabric Pattern Studio</summary>
-        <p className="text-[10px] text-muted">Edit the pattern in one region or copy its saved repeat design to your selected panels above. Text and logos are retained.</p>
-        <label className="block space-y-1 text-[10px] text-muted">Pattern source region
-          <select className="w-full rounded-md border border-line bg-surface p-2 text-xs" value={patternRegion}
-            onChange={(event) => setEditingPatternRegion(event.target.value)}>
-            {regions.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
-          </select>
-        </label>
-        {editablePatterns.length > 1 && <label className="block space-y-1 text-[10px] text-muted">Pattern layer
-          <select value={savedPattern?.id || ""} onChange={(event) => setEditingPatternId(event.target.value)} className="w-full rounded border border-line bg-surface p-2 text-ink">
-            {editablePatterns.map((item, i) => <option key={item.id} value={item.id}>Pattern {i + 1}</option>)}
-          </select></label>}
-        {savedPattern ? <GarmentPatternControls key={`${patternRegion}:${savedPattern.id}`}
-          entry={savedPattern} disabled={disabled || applyingArtwork || transferBusy || patternBusy}
-          onSave={saveExisting2DPattern} onSync={syncPattern2D}
-          syncTargets={patternTargets.length}/>
-          : <p className="rounded border border-line bg-surface p-2 text-[10px] text-muted">This region has no fabric pattern yet. Upload one using the multi-region artwork tools above.</p>}
-      </details>
-      <details className="mt-4 space-y-2 border-t border-line pt-3">
-        <summary className="cursor-pointer text-xs font-semibold text-ink">Copy / Mirror / Sync artwork</summary>
-        <p className="text-[10px] text-muted">Choose the source region and layer, copy it, then use the region checkboxes above to select destinations. Paste appends; Sync replaces every destination's full artwork stack.</p>
-        <label className="block space-y-1 text-[10px] text-muted">Copy from region
-          <select className="w-full rounded border border-line bg-surface p-2 text-xs" value={resolvedSource}
-            onChange={(event) => { setTransferSource(event.target.value); setTransferLayer("all"); }}>
-            {regions.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
-          </select>
-        </label>
-        <label className="block space-y-1 text-[10px] text-muted">Artwork to copy
-          <select className="w-full rounded border border-line bg-surface p-2 text-xs" value={availableSourceLayers.some((item) => item.id === transferLayer) ? transferLayer : "all"}
-            onChange={(event) => setTransferLayer(event.target.value)}>
-            <option value="all">All artwork in source region</option>
-            {availableSourceLayers.map((layer) => <option key={layer.id} value={layer.id}>{layer.name}</option>)}
-          </select>
-        </label>
-        <button type="button" disabled={disabled || transferBusy || !canCopySource}
-          onClick={() => void copyRegionArtwork()}
-          className="w-full rounded border border-line bg-subtle px-3 py-2 text-xs font-semibold text-ink disabled:opacity-40">Copy artwork</button>
-        {artworkClipboard && <p className="text-[10px] text-action">Copied: {artworkClipboard.label} from {artworkClipboard.sourceRegionId}. {targetIds.length} destination(s) selected.</p>}
-        {mirrorPartner && <button type="button" className="w-full rounded border border-line bg-surface px-2 py-2 text-xs text-ink"
-          onClick={() => choose([mirrorPartner])}>Select opposite left/right region ({regions.find((r) => r.id === mirrorPartner)?.label})</button>}
-        <div className="grid grid-cols-2 gap-2">
-          <button type="button" disabled={disabled || transferBusy || !targetIds.length || !artworkClipboard || !onTransferArtwork} onClick={() => void transferArtwork("paste", false)}
-            className="rounded border border-line bg-action px-2 py-2 text-xs text-on-action disabled:opacity-40">Paste to selected</button>
-          <button type="button" disabled={disabled || transferBusy || !targetIds.length || !artworkClipboard || !onTransferArtwork} onClick={() => void transferArtwork("paste", true)}
-            className="rounded border border-line bg-action px-2 py-2 text-xs text-on-action disabled:opacity-40">Mirror placement</button>
-          <button type="button" disabled={disabled || transferBusy || !targetIds.length || artworkClipboard?.scope !== "region" || !onTransferArtwork} onClick={() => void transferArtwork("sync", false)}
-            className="col-span-2 rounded border border-line bg-subtle px-2 py-2 text-xs text-action disabled:opacity-40">Sync now (replace target artwork)</button>
-        </div>
-        <p className="text-[10px] text-muted">Mirroring reverses horizontal position and rotation, not logo pixels or readable text. Sync is a one-time copy, not a permanent link. The source region is never overwritten.</p>
-      </details>
-      <details className="mt-4 space-y-3 border-t border-line pt-3">
-        <summary className="cursor-pointer text-xs font-semibold text-ink">Manage &amp; clear artwork</summary>
-        <p className="text-[10px] text-muted">Delete logos, text, or patterns in the selected regions above. Artwork resets never change garment colors; each confirmed change is one Undo step.</p>
-        <p className="text-[10px] text-muted">Selected: {selected.length} region(s) · {selectionSummary.logos} logos · {selectionSummary.texts} text · {selectionSummary.pattern} patterns</p>
-        <div className="grid grid-cols-2 gap-2">
-          {[
-            ["clear-logos", "Clear logos", selectionSummary.logos],
-            ["clear-text", "Clear text", selectionSummary.texts],
-            ["clear-patterns", "Clear patterns", selectionSummary.pattern],
-            ["clear-all", "Clear selected regions", selectionSummary.total],
-          ].map(([operation, label, count]) =>
-            <button key={operation} type="button" disabled={!canManageArtwork || !selected.length || !count}
-              className="rounded border border-line bg-subtle px-2 py-2 text-xs text-action disabled:opacity-40"
-              onClick={() => void runCleanup(operation)}>{label}</button>)}
-        </div>
-        <label className="block space-y-1 text-[10px] text-muted">Region for individual layer removal
-          <select className="w-full rounded border border-line bg-surface p-2 text-xs" value={cleanupRegionId}
-            onChange={(event) => { setCleanupRegion(event.target.value); setCleanupLayerId(""); }}>
-            {regions.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
-          </select>
-        </label>
-        <label className="block space-y-1 text-[10px] text-muted">Artwork layer
-          <select className="w-full rounded border border-line bg-surface p-2 text-xs" value={cleanupLayer?.id || ""}
-            disabled={!cleanupSourceSummary.total} onChange={(event) => setCleanupLayerId(event.target.value)}>
-            {!cleanupSourceSummary.total && <option value="">No artwork on this region</option>}
-            {cleanupSourceSummary.layers.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-          </select>
-        </label>
-        <button type="button" disabled={!canManageArtwork || !cleanupLayer}
-          className="w-full rounded border border-line bg-subtle px-3 py-2 text-xs font-semibold text-action disabled:opacity-40"
-          onClick={() => void runCleanup("remove-layer", [cleanupRegionId], cleanupLayer?.id)}>
-          Remove selected artwork layer
-        </button>
-        <button type="button" disabled={!canManageArtwork || !allArtworkCount}
-          className="w-full rounded border border-line bg-subtle px-3 py-2 text-xs font-bold text-ink disabled:opacity-40"
-          onClick={() => void runCleanup("reset-garment", regions.map((r) => r.id))}>
-          Reset all garment artwork ({allArtworkCount} layer{allArtworkCount === 1 ? "" : "s"})
-        </button>
-        {!onManageArtwork && <p className="text-[10px] text-action">Install the updated FashionEditor artwork management bridge.</p>}
-      </details>
-    </details>
-  );
-}
+import ClothingMultiRegionColourPanel from "./ClothingMultiRegionColourPanel";
 
 /*=========================================================
 Fashion Editor
@@ -1976,11 +1572,15 @@ function checkFabricEdit(state,object,document=state.document) {
   assertProjectSize({document,layers:state.layers,objects:compactImageObjects(objects),symmetry:state.symmetry},4096);
 }
 
-function FashionEditor({ guest = false }) {
+function FashionEditor({ guest = false, designer = false }) {
+  const editorEndpoint = designer ? "/designer/editor-projects" : "/creators/editor-projects";
+  const editorRoute = designer ? "/designer/fashion-editor" : "/creator/fashion-editor";
+  const showcaseRoute = designer ? "/designer/explore" : "/creator/showcase";
+  const categoriesEndpoint = designer ? "/designer/studio/categories" : "/creators/studio/categories";
   const accessDialog = useRef(null);
   const [transferError, setTransferError] = useState("");
   const [incoming] = useState(() => {
-    if (guest || window.location.pathname !== CREATOR_EDITOR_ROUTE) return null;
+    if (designer || guest || window.location.pathname !== editorRoute) return null;
     const trial = currentTrial();
     return trial?.tool === "editor" ? trial : null;
   });
@@ -3215,14 +2815,14 @@ function FashionEditor({ guest = false }) {
     setCloudProjectVersion(null);
     setProjectLoading(false);
     setProjectSaving(false);
-    if (!guest) navigate(CREATOR_EDITOR_ROUTE, {
+    if (!guest) navigate(editorRoute, {
       replace: true,
     });
 
     window.requestAnimationFrame(fitCanvas);
 
     showToast("New design created.");
-  }, [guest, confirmReplaceDocument, newDocument, navigate, fitCanvas, showToast]);
+  }, [confirmReplaceDocument, newDocument, guest, navigate, editorRoute, fitCanvas, showToast]);
 
   const handleOpenProject = useCallback(() => {
     if (requireCreator()) return;
@@ -3260,7 +2860,7 @@ function FashionEditor({ guest = false }) {
 
         setCloudProjectId(null);
         setCloudProjectVersion(null);
-        if (!guest) navigate(CREATOR_EDITOR_ROUTE, {
+        if (!guest) navigate(editorRoute, {
           replace: true,
         });
 
@@ -3277,7 +2877,7 @@ function FashionEditor({ guest = false }) {
         showToast("The project file could not be opened.", "error");
       }
     },
-    [guest, loadProject, navigate, fitCanvas, showToast],
+    [loadProject, guest, navigate, editorRoute, fitCanvas, showToast],
   );
 
   const handleSaveProject = useCallback(
@@ -3352,7 +2952,7 @@ function FashionEditor({ guest = false }) {
 
         if (cloudProjectId) {
           response = await API.put(
-            `${CREATOR_EDITOR_ENDPOINT}/${encodeURIComponent(cloudProjectId)}`,
+            `${editorEndpoint}/${encodeURIComponent(cloudProjectId)}`,
             {
               title,
               project_data: project,
@@ -3369,7 +2969,7 @@ function FashionEditor({ guest = false }) {
         } else {
           cloudCreateKey.current ||= globalThis.crypto.randomUUID();
           response = await API.post(
-            CREATOR_EDITOR_ENDPOINT,
+            editorEndpoint,
             {
               title,
               project_data: project,
@@ -3415,7 +3015,7 @@ function FashionEditor({ guest = false }) {
           skipNextRouteLoadRef.current = savedProjectId;
 
           navigate(
-            `${CREATOR_EDITOR_ROUTE}/${encodeURIComponent(savedProjectId)}`,
+            `${editorRoute}/${encodeURIComponent(savedProjectId)}`,
             {
               replace: true,
             },
@@ -3461,21 +3061,7 @@ function FashionEditor({ guest = false }) {
         setSaving?.(false);
       }
     },
-    [
-      guest, requireCreator,
-      projectLoading,
-      getProjectData,
-      documentData.name,
-      cloudProjectId,
-      cloudProjectVersion,
-      routeProjectId,
-      setSaving,
-      setSaveError,
-      markSaved,
-      markDraftSaved,
-      navigate,
-      showToast,
-    ],
+    [guest, projectLoading, routeProjectId, cloudProjectId, cloudProjectVersion, getProjectData, documentData.name, setSaving, requireCreator, showToast, setSaveError, editorEndpoint, markSaved, markDraftSaved, navigate, editorRoute],
   );
 
   /*=====================================================
@@ -3520,7 +3106,7 @@ function FashionEditor({ guest = false }) {
     setProjectLoading(false);
     setSaveConflict(false);
     setRecoveryOpen(false);
-    navigate(CREATOR_EDITOR_ROUTE, { replace: true });
+    navigate(editorRoute, { replace: true });
     window.requestAnimationFrame(fitCanvas);
     showToast("Draft recovered as a separate copy. The original draft remains until you remove it.");
   };
@@ -3535,7 +3121,7 @@ function FashionEditor({ guest = false }) {
         return;
       }
     }
-    navigate("/creator/projects");
+    navigate(designer ? "/designer/projects" : "/creator/projects");
   };
 
   const handleCloseDesignerBooking = useCallback(() => {
@@ -3547,7 +3133,7 @@ function FashionEditor({ guest = false }) {
   // Do not infer payment success from URL parameters or client-side state.
   const stripeReturnHandledRef = useRef(false);
   useEffect(() => {
-    if (guest || stripeReturnHandledRef.current) return;
+    if (designer || guest || stripeReturnHandledRef.current) return;
     const params = new URLSearchParams(window.location.search);
     const bookingId = params.get("editor_booking_id");
     if (!bookingId || !/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(bookingId)) return;
@@ -3563,7 +3149,7 @@ function FashionEditor({ guest = false }) {
       .catch((error) => {
         showToast(getApiErrorMessage(error, "Could not verify the booking payment. Open your bookings to check its status."), "error");
       });
-  }, [guest, showToast]);
+  }, [designer, guest, showToast]);
 
   const handleDownloadProject = useCallback(() => {
     if (requireCreator()) return;
@@ -3594,7 +3180,7 @@ function FashionEditor({ guest = false }) {
 
     if (persistence.dirty) {
       const confirmed = window.confirm(
-        "This design has unsaved changes. Leave the Fashion Editor and open the Creator Showcase?",
+        "This design has unsaved changes. Leave the Fashion Editor?",
       );
 
       if (!confirmed) {
@@ -3602,8 +3188,8 @@ function FashionEditor({ guest = false }) {
       }
     }
 
-    navigate(CREATOR_SHOWCASE_ROUTE);
-  }, [requireCreator, persistence.dirty, navigate]);
+    navigate(showcaseRoute);
+  }, [requireCreator, persistence.dirty, navigate, showcaseRoute]);
 
   /*=====================================================
     Cloud Project Loading
@@ -3647,7 +3233,7 @@ function FashionEditor({ guest = false }) {
 
       try {
         const response = await API.get(
-          `${CREATOR_EDITOR_ENDPOINT}/${encodeURIComponent(requestedProjectId)}`,
+          `${editorEndpoint}/${encodeURIComponent(requestedProjectId)}`,
           {
             signal: abortController.signal,
           },
@@ -3713,7 +3299,7 @@ function FashionEditor({ guest = false }) {
       active = false;
       abortController.abort();
     };
-  }, [routeProjectId, loadProject, fitCanvas, showToast]);
+  }, [routeProjectId, loadProject, fitCanvas, showToast, editorEndpoint]);
 
   /*=====================================================
     AI Fashion Request Cleanup
@@ -3870,7 +3456,7 @@ function FashionEditor({ guest = false }) {
   }, [requireCreator, exporting, captureStagePngDataUrl, documentData.name, showToast]);
 
   /*=====================================================
-    Share to Creator Showcase
+    Share to Showcase
 
     Fashion Editor owns its own Showcase publishing flow.
     It never routes through CreatorUpload.
@@ -3898,7 +3484,7 @@ function FashionEditor({ guest = false }) {
 
     try {
       const [categoriesResponse, discoveryResponse] = await Promise.all([
-        API.get(SHOWCASE_CATEGORIES_ENDPOINT, {
+        API.get(categoriesEndpoint, {
           signal: abortController.signal,
         }),
         API.get(SHOWCASE_DISCOVERY_ENDPOINT, {
@@ -3978,7 +3564,7 @@ function FashionEditor({ guest = false }) {
         setShowcaseMetadataLoading(false);
       }
     }
-  }, []);
+  }, [categoriesEndpoint]);
 
   const handleShowcaseFormChange = useCallback((field, value) => {
     setShowcaseShareForm((current) => ({
@@ -4347,7 +3933,7 @@ function FashionEditor({ guest = false }) {
         showcaseShareControllerRef.current = abortController;
 
         await API.post(
-          `${CREATOR_EDITOR_ENDPOINT}/${encodeURIComponent(savedProjectId)}/share`,
+          `${editorEndpoint}/${encodeURIComponent(savedProjectId)}/share`,
           formData,
           {
             signal: abortController.signal,
@@ -4373,7 +3959,7 @@ function FashionEditor({ guest = false }) {
         setShowcaseShareOpen(false);
         setEditorError(null);
 
-        showToast("Design shared to the Creator Showcase.");
+        showToast("Design shared to Showcase.");
       } catch (error) {
         const message = getApiErrorMessage(
           error,
@@ -4393,30 +3979,12 @@ function FashionEditor({ guest = false }) {
         setShowcaseSharing(false);
       }
     },
-    [
-      showcaseSharing,
-      projectLoading,
-      projectSaving,
-      objectCount,
-      showcaseShareForm,
-      showcaseMetadataLoading,
-      showcaseMetadataError,
-      showcaseMetadataReady,
-      selectedShowcaseCategory,
-      selectedShowcaseStyle,
-      selectedShowcaseGarment,
-      selectedShowcaseTermIds,
-      showcaseTags,
-      showcaseTagInput,
-      handleSaveProject,
-      captureShowcasePreviewAsset,
-      showToast,
-    ],
+    [showcaseSharing, projectLoading, projectSaving, objectCount, showcaseShareForm.title, showcaseShareForm.description, showcaseShareForm.category_id, showcaseShareForm.format, showcaseShareForm.allow_remix, showcaseMetadataLoading, showcaseMetadataError, showcaseMetadataReady, selectedShowcaseCategory, selectedShowcaseStyle, selectedShowcaseGarment, selectedShowcaseTermIds, showcaseTags, showcaseTagInput, handleSaveProject, captureShowcasePreviewAsset, editorEndpoint, showToast],
   );
 
 
   const handleOpenDesignerBooking = useCallback(() => {
-    if (requireCreator()) return;
+    if (designer || requireCreator()) return;
     setMobileMenuOpen(false);
     if (projectLoading || projectSaving || saveInFlightRef.current || showcaseSharing) return;
     if (objectCount <= 0) {
@@ -4431,7 +3999,7 @@ function FashionEditor({ guest = false }) {
       setDesignerBookingPreview("");
     }
     setDesignerBookingOpen(true);
-  }, [requireCreator, projectLoading, projectSaving, showcaseSharing, objectCount, showToast, documentData.width, documentData.height, captureStagePngDataUrl]);
+  }, [designer, requireCreator, projectLoading, projectSaving, showcaseSharing, objectCount, showToast, documentData.width, documentData.height, captureStagePngDataUrl]);
 
   async function openImageStudio(){
     if(!selectedImageObject || selectedImageLocked)return;
@@ -4465,7 +4033,7 @@ function FashionEditor({ guest = false }) {
   }
 
   async function openDesignWorkspace(useImage=false){
-    if (requireCreator()) return;
+    if (designer || requireCreator()) return;
     try{
       if(!objectCount)return showToast("Add a garment or image first.");
       const image=useImage?selectedImageObject:null;
@@ -4481,7 +4049,7 @@ function FashionEditor({ guest = false }) {
   }
 
   const handleOpenCreativeTool = async (destination, sourceImage, modelBlob) => {
-    if (requireCreator()) return;
+    if (designer || requireCreator()) return;
     if (preparingTool.current) return;
     if (projectLoading || projectSaving || saveInFlightRef.current) return showToast("Please wait for the project to finish loading or saving.");
     if (!signedInUser?.id) {
@@ -4528,7 +4096,7 @@ function FashionEditor({ guest = false }) {
     =====================================================*/
 
   const handleGenerateAiFashionPreview = useCallback(async () => {
-    if (requireCreator()) return;
+    if (designer || requireCreator()) return;
     setMobileMenuOpen(false);
 
     if (aiFashionGenerating || aiFashionControllerRef.current) {
@@ -4674,21 +4242,7 @@ function FashionEditor({ guest = false }) {
 
       setAiFashionGenerating(false);
     }
-  }, [
-    requireCreator,
-    aiFashionGenerating,
-    aiPreviewInstructions,
-    aiReference,
-    objectCount,
-    documentData.width,
-    documentData.height,
-    captureStagePngDataUrl,
-    selectedClothingTemplate,
-    selectedClothingDualView,
-    selectedClothingColours,
-    selectedClothingArtwork,
-    showToast,
-  ]);
+  }, [designer, requireCreator, aiFashionGenerating, objectCount, showToast, aiReference, selectedClothingTemplate, selectedClothingDualView, aiPreviewInstructions, selectedClothingColours, selectedClothingArtwork, documentData.width, documentData.height, captureStagePngDataUrl]);
 
   const handleOpenAiFashionImage = useCallback(() => {
     if (requireCreator()) return;
@@ -4769,12 +4323,12 @@ function FashionEditor({ guest = false }) {
   }, [requireCreator, aiFashionResult, aiFashionSaving, documentData.name, showToast]);
 
   const handleOpenAiFashionPreview = useCallback(() => {
-    if (requireCreator()) return;
+    if (designer || requireCreator()) return;
     setMobileMenuOpen(false);
     setAiReference(selectedClothingTemplate && objectCount === 1 ? "garment" : "canvas");
     setAiFashionPreviewOpen(true);
 
-  }, [requireCreator, selectedClothingTemplate, objectCount]);
+  }, [designer, requireCreator, selectedClothingTemplate, objectCount]);
 
   /*=====================================================
     Layer Helpers
@@ -5396,7 +4950,7 @@ function FashionEditor({ guest = false }) {
   useToolHandoff(file => {
     imageInputModeRef.current = { mode: "place", objectId: null };
     importImageFile(file);
-  }, !guest && !projectLoading);
+  }, !guest && !designer && !projectLoading);
 
   function handleImageFileChange(event) {
     const file = event.target.files?.[0];
@@ -7756,7 +7310,7 @@ function FashionEditor({ guest = false }) {
       } : {},
     });
   }
-  function applyFashionBrush({id, name, color, size, spacing, opacity, straight}, fabric) {
+  function applyFashionBrush({id, name, color, size, spacing, opacity, straight, hardware, slider, weight}, fabric) {
     if (fabric) {
       const state = useFashionEditorStore.getState();
       if (!state.document.fabricBrushes?.some(item=>item.id===id)) {
@@ -7771,6 +7325,11 @@ function FashionEditor({ guest = false }) {
       color = colours.primary;
     }
     const fashion = {id, name, spacing, straight};
+    if (id.startsWith("zip-")) {
+      if (hardware) fashion.hardware = hardware;
+      if (slider != null && id !== "zip-two") fashion.slider = slider;
+    }
+    if (weight != null) fashion.weight = weight;
     if (fashionDialog.target) {
       const stroke = objects[fashionDialog.target];
       if (!stroke || !updateObject(stroke.id, {
@@ -9846,7 +9405,7 @@ function FashionEditor({ guest = false }) {
                               onClick={() => handleEditorToolSelection(EDITOR_TOOLS.PATTERN_MASK)}>
                               <Scan size={16}/> Pattern Mask
                             </button>}
-                            <ClothingMultiRegionColourPanel
+                            <ClothingMultiRegionColourPanel getClothingGroupLabel={getClothingGroupLabel} getClothingRegionView={getClothingRegionView} CLOTHING_VIEW_LABELS={CLOTHING_VIEW_LABELS}
                               key={selectedImageObject?.id || selectedClothingTemplate.id}
                               templateId={selectedClothingTemplate.id}
                               garmentObjectId={selectedImageObject?.id || ""}
@@ -11961,7 +11520,7 @@ function FashionEditor({ guest = false }) {
       {/* Header */}
 
       {!focusMode && <header className="relative z-[70] flex h-14 shrink-0 items-center gap-1 border-b border-line bg-surface px-1 sm:gap-2 sm:px-3 [&_button]:min-h-11">
-        <button type="button" onClick={handleOpenCreatorShowcase} title="Open Creator Showcase" className="hidden shrink-0 rounded-md px-2 text-xs font-semibold hover:bg-subtle md:block">Showcase</button>
+        <button type="button" onClick={handleOpenCreatorShowcase} title={designer ? "Open Explore" : "Open Creator Showcase"} className="hidden shrink-0 rounded-md px-2 text-xs font-semibold hover:bg-subtle md:block">{designer ? "Explore" : "Showcase"}</button>
         <button type="button" onClick={handleOpenProjects} disabled={projectLoading || projectSaving} className="hidden shrink-0 rounded-md px-2 text-xs hover:bg-subtle lg:block">My projects</button>
         <div className="min-w-0 flex-1">
           <DocumentNameField documentData={documentData} setDocumentName={setDocumentName} />
@@ -11982,7 +11541,7 @@ function FashionEditor({ guest = false }) {
             <span className="lg:hidden">{projectSaving ? "..." : "Save"}</span>
             <span className="hidden lg:inline">{projectSaving ? "Saving..." : "Save to My Projects"}</span>
           </HeaderButton>
-          {signedInUser?.role === "creator" && <details className="relative hidden sm:block">
+          {!designer && signedInUser?.role === "creator" && <details className="relative hidden sm:block">
             <summary className="flex h-11 cursor-pointer list-none items-center rounded-md border border-line bg-subtle px-3 text-xs font-semibold text-ink">AI tools</summary>
             <div className="absolute right-0 top-full z-[90] mt-2 w-48 rounded-md border border-line bg-surface p-1 shadow-lg">
               <button type="button" className="block min-h-11 w-full rounded-md px-3 text-left text-sm font-bold hover:bg-subtle" onClick={()=>openDesignWorkspace()}>Design workspace</button>
@@ -12004,23 +11563,23 @@ function FashionEditor({ guest = false }) {
               {showcaseSharing ? "Sharing…" : "Share"}
             </HeaderButton>
 
-            <HeaderButton
+            {!designer && <HeaderButton
               onClick={handleOpenDesignerBooking}
               disabled={projectLoading || projectSaving || showcaseSharing || objectCount <= 0}
               title="Save the current private design and book an approved designer"
               className="border-line bg-subtle text-ink hover:bg-action hover:text-on-action"
             >
               Book a Designer
-            </HeaderButton>
+            </HeaderButton>}
 
-            <HeaderButton
+            {!designer && <HeaderButton
               onClick={handleOpenAiFashionPreview}
               disabled={projectLoading}
               active={aiFashionPreviewOpen}
               title="Turn the current editor design into a realistic AI fashion image"
             >
               {aiFashionGenerating ? "AI Generating…" : "AI Preview"}
-            </HeaderButton>
+            </HeaderButton>}
           </div>
 
           <HeaderButton
@@ -12107,11 +11666,11 @@ function FashionEditor({ guest = false }) {
                   <li>Select the garment and open Pattern Mask. Choose a region, draw an outline or cover the whole garment.</li>
                   <li>Choose a fabric, adjust its size and rotation, then tap Apply fabric.</li>
                   <li>Use two fingers to zoom and pan. Choose Fit to bring the full design back into view.</li>
-                  <li>Use 3D for supported garments. Save to My Projects before sharing or booking.</li>
+                  <li>Use 3D for supported garments. Save to My Projects before sharing.</li>
                 </ol>
               </details>
-              <button type="button" onClick={handleOpenCreatorShowcase} className="w-full rounded-md px-3 text-left text-sm hover:bg-subtle md:hidden">Showcase</button>
-              {signedInUser?.role === "creator" && <div className="border-b border-line pb-1 sm:hidden">
+              <button type="button" onClick={handleOpenCreatorShowcase} className="w-full rounded-md px-3 text-left text-sm hover:bg-subtle md:hidden">{designer ? "Explore" : "Showcase"}</button>
+              {!designer && signedInUser?.role === "creator" && <div className="border-b border-line pb-1 sm:hidden">
                 <button type="button" className="min-h-11 w-full px-3 text-left text-sm font-bold" onClick={()=>openDesignWorkspace()}>Design workspace</button>
                 {EDITOR_AI_TOOLS.map(([key, label]) => <button key={key} type="button" disabled={projectLoading || projectSaving} onClick={() => { setMobileMenuOpen(false); handleOpenCreativeTool(key); }} className="w-full rounded-md px-3 text-left text-sm hover:bg-subtle">{label}</button>)}
               </div>}
@@ -12160,14 +11719,14 @@ function FashionEditor({ guest = false }) {
                 {showcaseSharing ? "Sharing to Showcase…" : "Share to Showcase"}
               </button>
 
-              <button
+              {!designer && <button
                 type="button"
                 onClick={handleOpenDesignerBooking}
                 disabled={projectLoading || projectSaving || showcaseSharing || objectCount <= 0}
                 className="flex min-h-9 w-full items-center rounded-md px-3 text-left text-sm font-semibold text-action hover:bg-subtle disabled:opacity-40"
               >
                 Book a Designer
-              </button>
+              </button>}
 
               <button
                 type="button"
@@ -12186,7 +11745,7 @@ function FashionEditor({ guest = false }) {
                 {exporting ? "Exporting PNG…" : "Export PNG"}
               </button>
 
-              <button
+              {!designer && <button
                 type="button"
                 disabled={projectLoading}
                 onClick={handleOpenAiFashionPreview}
@@ -12197,7 +11756,7 @@ function FashionEditor({ guest = false }) {
                   : aiFashionResult?.imageUrl
                     ? "View AI Preview"
                     : "AI Preview"}
-              </button>
+              </button>}
 
               <div className="my-1 h-px bg-subtle sm:hidden" />
 
@@ -12236,7 +11795,7 @@ function FashionEditor({ guest = false }) {
             onClick={openImageStudio}>
             Paint &amp; Liquify
           </button>}
-        {selectedImageObject && signedInUser?.role==="creator" && <button type="button"
+        {!designer && selectedImageObject && signedInUser?.role==="creator" && <button type="button"
           onClick={()=>openDesignWorkspace(true)} className="shrink-0 rounded-lg px-2 text-xs font-semibold text-action">Design workspace</button>}
         {activeSymmetryTool && (
           <>
@@ -13194,8 +12753,8 @@ function FashionEditor({ guest = false }) {
                 >
                   <Garment3DViewer
                     cameraMemory={cameraMemory}
-                    canTryOn={signedInUser?.role === "creator"}
-                    onOpenCreativeTool={signedInUser?.role === "creator" ? handleOpenCreativeTool : null}
+                    canTryOn={!designer && signedInUser?.role === "creator"}
+                    onOpenCreativeTool={!designer && signedInUser?.role === "creator" ? handleOpenCreativeTool : null}
                     onUndo={undo} onRedo={redo} canUndo={canUndo} canRedo={canRedo}
                     onExit={() => setEditorViewMode("2d")}
                     templateId={selectedClothingTemplate?.id || ""}
@@ -13207,6 +12766,12 @@ function FashionEditor({ guest = false }) {
                     onArtworkChange={handle3DArtworkChange}
                     onArtworkUpload={handle3DArtworkUpload}
                     onPaintStudio={openImageStudio}
+                    hardware={selectedImageObject?.metadata?.hardware3D}
+                    onHardwareChange={hardware3D=>{
+                      const item=useFashionEditorStore.getState().objects[selectedImageObject?.id];
+                      if(item)updateSelectedImage({metadata:{...item.metadata,hardware3D,
+                        clothingUpdatedAt:new Date().toISOString()}},"Edit 3D hardware");
+                    }}
                     shape={selectedImageObject?.metadata?.meshPulls}
                     onShapeChange={meshPulls=>{
                       const item=useFashionEditorStore.getState().objects[selectedImageObject?.id];
@@ -13312,7 +12877,7 @@ function FashionEditor({ guest = false }) {
       </footer>}
 
       {/* Phase 5.1B: private booking; independent of Showcase sharing. */}
-      {!guest && designerBookingOpen && <React.Suspense fallback={toolFallback}><FashionEditorBookingModal
+      {!designer && !guest && designerBookingOpen && <React.Suspense fallback={toolFallback}><FashionEditorBookingModal
         open={designerBookingOpen}
         onClose={handleCloseDesignerBooking}
         onSaveProject={handleSaveProject}
@@ -13327,724 +12892,67 @@ function FashionEditor({ guest = false }) {
       {/* Creator Showcase share modal */}
 
       {showcaseShareOpen && (
-        <div className="fixed inset-0 z-[115] flex items-center justify-center bg-black/80 p-3 sm:p-4">
-          <button
-            type="button"
-            aria-label="Close Share to Showcase"
-            disabled={showcaseSharing}
-            onClick={handleCloseShowcaseShare}
-            className="absolute inset-0 h-full w-full cursor-default disabled:cursor-wait"
-          />
-
-          <section
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="showcase-share-title"
-            className="relative z-10 flex max-h-[94dvh] w-full max-w-3xl flex-col overflow-hidden rounded-md border border-line bg-surface"
-          >
-            <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-4 py-4 sm:px-5">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-md border border-line bg-subtle px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-action">
-                    Showcase
-                  </span>
-
-                  <span className="rounded-md border border-line bg-surface px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
-                    {cloudProjectId
-                      ? `Private project #${cloudProjectId}`
-                      : "Cloud project created on share"}
-                  </span>
-                </div>
-
-                <h2
-                  id="showcase-share-title"
-                  className="mt-2 text-base font-bold text-ink sm:text-lg"
-                >
-                  Share to Creator Showcase
-                </h2>
-
-                <p className="mt-1 max-w-2xl text-[11px] leading-5 text-muted">
-                  Publish a Showcase representation of this Fashion Editor
-                  project. The editable source stays private in your account.
-                </p>
-              </div>
-
-              <button
-                type="button"
-                disabled={showcaseSharing}
-                onClick={handleCloseShowcaseShare}
-                aria-label="Close Share to Showcase"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-line bg-surface text-lg text-muted transition hover:border-line hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                ×
-              </button>
-            </div>
-
-            <form
-              onSubmit={handleShareToShowcase}
-              className="flex min-h-0 flex-1 flex-col"
-            >
-              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
-                {showcaseShareError && (
-                  <div
-                    role="alert"
-                    className="mb-4 rounded-md border border-line bg-subtle px-4 py-3 text-xs leading-5 text-action"
-                  >
-                    {showcaseShareError}
-                  </div>
-                )}
-
-                {showcaseMetadataError && (
-                  <div className="mb-4 flex flex-col gap-3 rounded-md border border-line bg-subtle p-4 sm:flex-row sm:items-center sm:justify-between">
-                    <p className="text-xs leading-5 text-action">
-                      {showcaseMetadataError}
-                    </p>
-
-                    <button
-                      type="button"
-                      disabled={showcaseMetadataLoading || showcaseSharing}
-                      onClick={() => {
-                        void loadShowcaseMetadata();
-                      }}
-                      className="min-h-9 shrink-0 rounded-md border border-line bg-surface px-3 text-[10px] font-bold uppercase tracking-wide text-action hover:bg-subtle disabled:opacity-40"
-                    >
-                      Retry
-                    </button>
-                  </div>
-                )}
-
-                <div className="grid gap-5 md:grid-cols-[220px_minmax(0,1fr)]">
-                  <div className="space-y-4">
-                    <div className="overflow-hidden rounded-md border border-line bg-surface">
-                      <div className="flex aspect-[4/5] items-center justify-center bg-black/40 p-3">
-                        {showcasePreviewDataUrl ? (
-                          <img
-                            src={showcasePreviewDataUrl}
-                            alt="Fashion Editor Showcase preview"
-                            className="max-h-full max-w-full object-contain"
-                            draggable={false}
-                          />
-                        ) : (
-                          <div className="px-4 text-center">
-                            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-md bg-subtle text-lg font-semibold text-action">
-                              FV
-                            </div>
-
-                            <p className="mt-3 text-xs font-semibold text-muted">
-                              Preview prepared when sharing
-                            </p>
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="border-t border-line px-3 py-3">
-                        <p className="text-[11px] font-semibold uppercase tracking-[0.15em] text-muted">
-                          Fashion Editor Preview
-                        </p>
-
-                        <p className="mt-1 text-[10px] leading-4 text-muted">
-                          {documentData.width} × {documentData.height}px ·{" "}
-                          {objectCount} object{objectCount === 1 ? "" : "s"}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="rounded-md border border-line bg-subtle p-3">
-                      <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-action">
-                        Private editable source
-                      </p>
-
-                      <p className="mt-2 text-[10px] leading-5 text-muted">
-                        The Showcase receives this preview and discovery
-                        metadata. Your full Fashion Editor project_data stays in
-                        the private cloud project.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="space-y-4">
-                    <label className="block">
-                      <span className="mb-2 block text-[10px] font-bold uppercase tracking-[0.14em] text-muted">
-                        Title
-                      </span>
-
-                      <input
-                        type="text"
-                        required
-                        minLength={2}
-                        maxLength={SHOWCASE_MAX_TITLE_LENGTH}
-                        value={showcaseShareForm.title}
-                        disabled={showcaseSharing}
-                        onChange={(event) => {
-                          handleShowcaseFormChange("title", event.target.value);
-                        }}
-                        placeholder="e.g. Asymmetrical Silk Blazer"
-                        className="h-11 w-full rounded-md border border-line bg-surface px-3 text-sm text-ink outline-none placeholder:text-muted focus:border-line disabled:opacity-50"
-                      />
-                    </label>
-
-                    <label className="block">
-                      <div className="mb-2 flex items-center justify-between gap-3">
-                        <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-muted">
-                          Description
-                        </span>
-
-                        <span className="font-mono text-[11px] text-muted">
-                          {showcaseShareForm.description.length}/
-                          {SHOWCASE_MAX_DESCRIPTION_LENGTH}
-                        </span>
-                      </div>
-
-                      <textarea
-                        required
-                        minLength={10}
-                        maxLength={SHOWCASE_MAX_DESCRIPTION_LENGTH}
-                        rows={4}
-                        value={showcaseShareForm.description}
-                        disabled={showcaseSharing}
-                        onChange={(event) => {
-                          handleShowcaseFormChange(
-                            "description",
-                            event.target.value,
-                          );
-                        }}
-                        placeholder="Describe the silhouette, materials, inspiration, construction details, mood, or visual direction..."
-                        className="w-full resize-y rounded-md border border-line bg-surface px-3 py-2.5 text-sm leading-6 text-ink outline-none placeholder:text-muted focus:border-line disabled:opacity-50"
-                      />
-                    </label>
-
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <label className="block">
-                        <span className="mb-2 block text-[10px] font-bold uppercase tracking-[0.14em] text-muted">
-                          Creative Category
-                        </span>
-
-                        <select
-                          value={showcaseShareForm.category_id}
-                          disabled={
-                            showcaseSharing ||
-                            showcaseMetadataLoading ||
-                            showcaseCategories.length === 0
-                          }
-                          onChange={(event) => {
-                            handleShowcaseFormChange(
-                              "category_id",
-                              event.target.value,
-                            );
-                          }}
-                          className="h-11 w-full rounded-md border border-line bg-surface px-3 text-xs text-ink outline-none focus:border-line disabled:opacity-50"
-                        >
-                          <option value="">
-                            {showcaseMetadataLoading
-                              ? "Loading categories…"
-                              : "Select category"}
-                          </option>
-
-                          {showcaseCategories.map((category) => (
-                            <option key={category.id} value={category.id}>
-                              {category.name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-
-                      <label className="block">
-                        <span className="mb-2 block text-[10px] font-bold uppercase tracking-[0.14em] text-muted">
-                          Creative Format
-                        </span>
-
-                        <select
-                          value={showcaseShareForm.format}
-                          disabled={showcaseSharing}
-                          onChange={(event) => {
-                            handleShowcaseFormChange(
-                              "format",
-                              event.target.value,
-                            );
-                          }}
-                          className="h-11 w-full rounded-md border border-line bg-surface px-3 text-xs text-ink outline-none focus:border-line disabled:opacity-50"
-                        >
-                          {SHOWCASE_FORMAT_OPTIONS.map((option) => (
-                            <option key={option.value} value={option.value}>
-                              {option.label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </div>
-
-                    {selectedShowcaseCategory?.description && (
-                      <p className="-mt-2 text-[11px] leading-4 text-muted">
-                        {selectedShowcaseCategory.description}
-                      </p>
-                    )}
-
-                    <div className="rounded-md border border-line bg-subtle p-4">
-                      <div className="mb-3">
-                        <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-action">
-                          Showcase Discovery
-                        </p>
-
-                        <p className="mt-1 text-[10px] leading-4 text-muted">
-                          Choose one outfit type and one garment. Occasions are
-                          optional and may include more than one.
-                        </p>
-                      </div>
-
-                      <div className="grid gap-3 sm:grid-cols-2">
-                        <label className="block">
-                          <span className="mb-2 block text-[10px] font-semibold text-muted">
-                            Outfit type
-                          </span>
-
-                          <select
-                            value={showcaseShareForm.style_term_id}
-                            disabled={
-                              showcaseSharing ||
-                              showcaseMetadataLoading ||
-                              showcaseDiscovery.styles.length === 0
-                            }
-                            onChange={(event) => {
-                              handleShowcaseFormChange(
-                                "style_term_id",
-                                event.target.value,
-                              );
-                            }}
-                            className="h-11 w-full rounded-md border border-line bg-surface px-3 text-xs text-ink outline-none focus:border-line disabled:opacity-50"
-                          >
-                            <option value="">
-                              {showcaseMetadataLoading
-                                ? "Loading styles…"
-                                : "Select outfit type"}
-                            </option>
-
-                            {showcaseDiscovery.styles.map((style) => (
-                              <option key={style.id} value={style.id}>
-                                {style.name}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-
-                        <label className="block">
-                          <span className="mb-2 block text-[10px] font-semibold text-muted">
-                            Garment
-                          </span>
-
-                          <select
-                            value={showcaseShareForm.garment_term_id}
-                            disabled={
-                              showcaseSharing ||
-                              showcaseMetadataLoading ||
-                              showcaseDiscovery.garments.length === 0
-                            }
-                            onChange={(event) => {
-                              handleShowcaseFormChange(
-                                "garment_term_id",
-                                event.target.value,
-                              );
-                            }}
-                            className="h-11 w-full rounded-md border border-line bg-surface px-3 text-xs text-ink outline-none focus:border-line disabled:opacity-50"
-                          >
-                            <option value="">
-                              {showcaseMetadataLoading
-                                ? "Loading garments…"
-                                : "Select garment"}
-                            </option>
-
-                            {showcaseDiscovery.garments.map((garment) => (
-                              <option key={garment.id} value={garment.id}>
-                                {garment.emoji ? `${garment.emoji} ` : ""}
-                                {garment.name}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      </div>
-
-                      {showcaseDiscovery.occasions.length > 0 && (
-                        <div className="mt-4">
-                          <span className="mb-2 block text-[10px] font-semibold text-muted">
-                            Occasions · Optional
-                          </span>
-
-                          <div className="flex flex-wrap gap-2">
-                            {showcaseDiscovery.occasions.map((occasion) => {
-                              const selected =
-                                showcaseShareForm.occasion_term_ids.includes(
-                                  occasion.id,
-                                );
-
-                              return (
-                                <button
-                                  key={occasion.id}
-                                  type="button"
-                                  disabled={showcaseSharing}
-                                  aria-pressed={selected}
-                                  onClick={() => {
-                                    handleToggleShowcaseOccasion(occasion.id);
-                                  }}
-                                  className={[
-                                    "rounded-md border px-3 py-2 text-[10px] font-semibold transition disabled:opacity-40",
-                                    selected
-                                      ? "border-line bg-subtle text-action"
-                                      : "border-line bg-surface text-muted hover:border-line hover:text-ink",
-                                  ].join(" ")}
-                                >
-                                  {occasion.emoji ? `${occasion.emoji} ` : ""}
-                                  {occasion.name}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    <div>
-                      <div className="mb-2 flex items-center justify-between gap-3">
-                        <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-muted">
-                          Tags · Optional
-                        </span>
-
-                        <span className="text-[11px] text-muted">
-                          {showcaseTags.length}/{SHOWCASE_MAX_TAGS}
-                        </span>
-                      </div>
-
-                      <div className="flex min-h-11 items-center gap-2 rounded-md border border-line bg-surface px-2 focus-within:border-line">
-                        <input
-                          type="text"
-                          maxLength={SHOWCASE_MAX_TAG_LENGTH}
-                          value={showcaseTagInput}
-                          disabled={
-                            showcaseSharing ||
-                            showcaseTags.length >= SHOWCASE_MAX_TAGS
-                          }
-                          onChange={(event) => {
-                            setShowcaseTagInput(event.target.value);
-                            setShowcaseShareError("");
-                          }}
-                          onKeyDown={handleShowcaseTagKeyDown}
-                          placeholder="silk, layered, modern…"
-                          className="h-10 min-w-0 flex-1 bg-transparent px-1 text-xs text-ink outline-none placeholder:text-muted disabled:opacity-50"
-                        />
-
-                        <button
-                          type="button"
-                          disabled={
-                            showcaseSharing ||
-                            showcaseTags.length >= SHOWCASE_MAX_TAGS ||
-                            !normalizeShowcaseTag(showcaseTagInput)
-                          }
-                          onClick={handleAddShowcaseTag}
-                          className="h-8 rounded-md bg-subtle px-3 text-[10px] font-bold text-muted hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-30"
-                        >
-                          Add
-                        </button>
-                      </div>
-
-                      <p className="mt-1.5 text-[11px] text-muted">
-                        Press Enter or comma to add a tag.
-                      </p>
-
-                      {showcaseTags.length > 0 && (
-                        <div className="mt-2 flex flex-wrap gap-2">
-                          {showcaseTags.map((tag) => (
-                            <span
-                              key={tag}
-                              className="inline-flex items-center gap-1 rounded-md border border-line bg-surface py-1 pl-2.5 pr-1 text-[11px] text-muted"
-                            >
-                              #{tag}
-                              <button
-                                type="button"
-                                disabled={showcaseSharing}
-                                onClick={() => {
-                                  setShowcaseTags((current) =>
-                                    current.filter((item) => item !== tag),
-                                  );
-                                }}
-                                className="flex h-5 w-5 items-center justify-center rounded-md text-muted hover:bg-subtle hover:text-ink disabled:opacity-40"
-                                aria-label={`Remove ${tag} tag`}
-                              >
-                                ×
-                              </button>
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
-                    <label className="flex cursor-pointer items-start gap-3 rounded-md border border-line bg-subtle p-4">
-                      <input
-                        type="checkbox"
-                        checked={showcaseShareForm.allow_remix}
-                        disabled={showcaseSharing}
-                        onChange={(event) => {
-                          handleShowcaseFormChange(
-                            "allow_remix",
-                            event.target.checked,
-                          );
-                        }}
-                        className="mt-0.5 h-4 w-4 shrink-0 accent-action"
-                      />
-
-                      <span className="min-w-0">
-                        <span className="block text-xs font-semibold text-action">
-                          Allow Remix
-                        </span>
-
-                        <span className="mt-1 block text-[10px] leading-5 text-muted">
-                          Other Creators may make their own private editable
-                          copy from the Showcase. Your original project is never
-                          changed.
-                        </span>
-                      </span>
-                    </label>
-                  </div>
-                </div>
-              </div>
-
-              <div className="shrink-0 border-t border-line bg-subtle px-4 py-4 sm:px-5">
-                {showcaseSharing && (
-                  <div className="mb-3">
-                    <div className="mb-1.5 flex items-center justify-between gap-3 text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
-                      <span>Publishing to Showcase</span>
-                      <span>{showcaseUploadProgress}%</span>
-                    </div>
-
-                    <div className="h-1.5 overflow-hidden rounded-full bg-subtle">
-                      <div
-                        className="h-full rounded-full bg-action transition-all text-on-action"
-                        style={{
-                          width: `${showcaseUploadProgress}%`,
-                        }}
-                      />
-                    </div>
-                  </div>
-                )}
-
-                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
-                  <p className="text-[11px] leading-4 text-muted">
-                    Sharing saves the latest editor state first. You stay in
-                    Fashion Editor after publishing.
-                  </p>
-
-                  <div className="flex shrink-0 gap-2">
-                    <button
-                      type="button"
-                      disabled={showcaseSharing}
-                      onClick={handleCloseShowcaseShare}
-                      className="min-h-9 rounded-md border border-line bg-surface px-4 text-xs font-semibold text-muted hover:border-line hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      Cancel
-                    </button>
-
-                    <button
-                      type="submit"
-                      disabled={
-                        showcaseSharing ||
-                        showcaseMetadataLoading ||
-                        !showcaseMetadataReady
-                      }
-                      className="min-h-9 rounded-md bg-action px-5 text-xs font-semibold text-on-action transition hover:bg-action disabled:cursor-not-allowed disabled:bg-subtle disabled:text-muted hover:text-on-action"
-                    >
-                      {showcaseSharing
-                        ? showcaseUploadProgress > 0
-                          ? `Sharing ${showcaseUploadProgress}%`
-                          : "Saving & Sharing…"
-                        : showcaseMetadataLoading
-                          ? "Loading Options…"
-                          : "Share to Showcase"}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </form>
-          </section>
-        </div>
+        <React.Suspense fallback={toolFallback}>
+          <EditorShowcaseDialog {...{
+            showcaseSharing,
+            handleCloseShowcaseShare,
+            cloudProjectId,
+            handleShareToShowcase,
+            showcaseShareError,
+            showcaseMetadataError,
+            showcaseMetadataLoading,
+            loadShowcaseMetadata,
+            showcasePreviewDataUrl,
+            documentData,
+            objectCount,
+            SHOWCASE_MAX_TITLE_LENGTH,
+            showcaseShareForm,
+            handleShowcaseFormChange,
+            SHOWCASE_MAX_DESCRIPTION_LENGTH,
+            showcaseCategories,
+            SHOWCASE_FORMAT_OPTIONS,
+            selectedShowcaseCategory,
+            showcaseDiscovery,
+            handleToggleShowcaseOccasion,
+            showcaseTags,
+            SHOWCASE_MAX_TAGS,
+            SHOWCASE_MAX_TAG_LENGTH,
+            showcaseTagInput,
+            setShowcaseTagInput,
+            setShowcaseShareError,
+            handleShowcaseTagKeyDown,
+            normalizeShowcaseTag,
+            handleAddShowcaseTag,
+            setShowcaseTags,
+            showcaseUploadProgress,
+            showcaseMetadataReady
+          }} />
+        </React.Suspense>
       )}
 
       {/* AI realistic fashion preview */}
 
-      {aiFashionPreviewOpen && (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/75 p-3 sm:p-4">
-          <button
-            type="button"
-            aria-label="Close AI fashion preview"
-            onClick={() => {
-              setAiFashionPreviewOpen(false);
-            }}
-            className="absolute inset-0 h-full w-full cursor-default"
-          />
-
-          <section
-            role="dialog"
-            aria-modal="true"
-            aria-label="AI realistic fashion preview"
-            className="relative z-10 flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-md border border-line bg-surface"
-          >
-            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="rounded-md border border-line bg-subtle px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-action">
-                    AI
-                  </span>
-
-                  <h2 className="truncate text-sm font-bold text-ink sm:text-base">
-                    Realistic Fashion Preview
-                  </h2>
-                </div>
-
-                {selectedClothingTemplate && <label className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
-                  Preview reference
-                  <select className="rounded border border-line bg-surface p-1 text-ink" value={aiReference}
-                    disabled={aiFashionGenerating} onChange={event => setAiReference(event.target.value)}>
-                    <option value="canvas">Full sketch with visible layers</option>
-                    <option value="garment">Selected garment only</option>
-                  </select>
-                </label>}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setAiFashionPreviewOpen(false);
-                }}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-line bg-surface text-lg text-muted hover:border-line hover:text-ink"
-                aria-label="Close AI preview"
-              >
-                ×
-              </button>
-            </div>
-
-            <div className="min-h-0 flex-1 overflow-y-auto p-4">
-              <div className="mb-4 space-y-2">
-                <label htmlFor="fashion-preview-instructions" className="block text-sm font-semibold text-ink">
-                  Style or changes <span className="font-normal text-muted">(optional)</span>
-                </label>
-                <textarea id="fashion-preview-instructions" rows={3} maxLength={1000}
-                  value={aiPreviewInstructions} disabled={aiFashionGenerating}
-                  onChange={event => setAiPreviewInstructions(event.target.value)}
-                  aria-describedby="fashion-preview-help"
-                  placeholder="Keep the cut and chest logo. Make the sleeves dark green and use matte denim."
-                  className="block w-full resize-y rounded-md border border-line bg-canvas p-3 text-base text-ink sm:text-sm" />
-                <p id="fashion-preview-help" className="text-xs text-muted">
-                  Leave blank for a faithful render. Each generation uses your current design as its reference.
-                </p>
-                {signedInUser?.role === "creator" && <CreatorCreditBalance refreshKey={aiFashionGenerating} costLabel="10 credits per new preview" />}
-                <button type="button" disabled={aiFashionGenerating || objectCount <= 0}
-                  onClick={handleGenerateAiFashionPreview}
-                  className="min-h-9 rounded-md bg-action px-4 text-sm font-semibold text-on-action disabled:opacity-50">
-                  {aiFashionGenerating ? "Generating…" : aiFashionResult ? "Generate again" : "Generate preview"}
-                </button>
-                <p className="text-xs text-muted">{objectCount <= 0 ? "Add a sketch or garment to generate a preview." :
-                  signedInUser?.role === "creator" ? "Credits are reserved while processing. Failed previews are refunded. Reuse the same result within 24 hours at no extra cost." :
-                  "New previews count toward your account’s 24-hour allowance."}</p>
-              </div>
-              {aiFashionGenerating ? (
-                <div className="flex min-h-[420px] flex-col items-center justify-center rounded-md border border-line bg-subtle p-4 text-center">
-                  <span className="h-12 w-12 animate-spin rounded-full border-2 border-line border-t-action" />
-
-                  <p className="mt-5 text-base font-bold text-ink">
-                    Generating realistic fashion preview…
-                  </p>
-
-                  <p className="mt-2 max-w-lg text-xs leading-5 text-muted">
-                    {selectedClothingTemplate
-                      ? "The clean front + back garment board is being sent through the DesignByYou backend as the strict AI reference."
-                      : "Your clean canvas capture is being sent through the DesignByYou backend as the AI reference."}{" "}
-                    This may take a little while.
-                  </p>
-                </div>
-              ) : aiFashionResult?.imageUrl ? (
-                <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_230px]">
-                  <div className="overflow-hidden rounded-md border border-line bg-surface">
-                    <img
-                      src={aiFashionResult.imageUrl}
-                      alt="AI-generated realistic fashion preview"
-                      className="block max-h-[64dvh] w-full object-contain"
-                    />
-                  </div>
-
-                  <div className="flex flex-col gap-3">
-                    <div className="rounded-md border border-line bg-surface p-4">
-                      <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted">
-                        Generated from
-                      </p>
-
-                      <p className="mt-2 text-sm font-semibold text-ink">
-                        {aiFashionResult.garmentType ||
-                          selectedClothingTemplate?.label ||
-                          "Fashion design"}
-                      </p>
-
-                      <dl className="mt-3 space-y-2 text-xs">
-                        <div className="flex items-center justify-between gap-3">
-                          <dt className="text-muted">View</dt>
-                          <dd className="text-right font-semibold text-muted">
-                            {aiFashionResult.view === "front-back"
-                              ? "Front + Back"
-                              : aiFashionResult.view === "back"
-                                ? "Back"
-                                : "Front"}
-                          </dd>
-                        </div>
-
-                        <div className="flex items-center justify-between gap-3">
-                          <dt className="text-muted">Reference</dt>
-                          <dd className="text-right font-semibold text-muted">
-                            {aiFashionResult.inputMode === "clean-garment"
-                              ? "Clean garment board"
-                              : "Canvas capture"}
-                          </dd>
-                        </div>
-
-                        {aiFashionResult.width && aiFashionResult.height ? (
-                          <div className="flex items-center justify-between gap-3">
-                            <dt className="text-muted">Output</dt>
-                            <dd className="text-right font-semibold text-muted">
-                              {aiFashionResult.width} × {aiFashionResult.height}
-                            </dd>
-                          </div>
-                        ) : null}
-                      </dl>
-                    </div>
-
-                    {signedInUser?.role === "creator" && <ToolBookingAction tool="Fashion Editor" src={aiFashionResult.imageUrl} />}
-                    {signedInUser?.role === "creator" && aiFashionResult.imageUrl && <TryOnButton imageUrl={aiFashionResult.imageUrl}
-                      className="min-h-9 rounded-md border border-line bg-surface px-4 text-sm font-semibold text-ink hover:bg-subtle" />}
-                    <button
-                      type="button"
-                      onClick={handleOpenAiFashionImage}
-                      className="flex min-h-9 items-center justify-center rounded-md bg-action px-4 text-sm font-bold text-on-action hover:bg-action hover:text-on-action"
-                    >
-                      Open Full Image
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={aiFashionSaving}
-                      onClick={() => {
-                        void handleSaveAiFashionImage();
-                      }}
-                      className="flex min-h-9 items-center justify-center rounded-md border border-line bg-subtle px-4 text-sm font-bold text-action transition hover:border-line hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {aiFashionSaving ? "Saving Image…" : "Save Image"}
-                    </button>
-
-                  </div>
-                </div>
-              ) : null}
-
-              {!aiFashionGenerating && aiFashionError && (
-                <p className="mt-4 rounded-md border border-line bg-subtle px-4 py-3 text-xs text-action">
-                  {aiFashionError}
-                </p>
-              )}
-            </div>
-          </section>
-        </div>
+      {!designer && aiFashionPreviewOpen && (
+        <React.Suspense fallback={toolFallback}>
+          <EditorPreviewDialog {...{
+            setAiFashionPreviewOpen,
+            selectedClothingTemplate,
+            aiReference,
+            aiFashionGenerating,
+            setAiReference,
+            aiPreviewInstructions,
+            setAiPreviewInstructions,
+            designer,
+            signedInUser,
+            objectCount,
+            handleGenerateAiFashionPreview,
+            aiFashionResult,
+            handleOpenAiFashionImage,
+            aiFashionSaving,
+            handleSaveAiFashionImage,
+            aiFashionError
+          }} />
+        </React.Suspense>
       )}
 
       {/* Tablet/mobile panel drawer */}
@@ -14072,9 +12980,9 @@ function FashionEditor({ guest = false }) {
       )}
 
       <React.Suspense fallback={toolFallback}>
-      {studioFront && <DesignWorkspace {...studioFront} launched={!studioFront.closed}
+      {!designer && studioFront && <DesignWorkspace {...studioFront} launched={!studioFront.closed}
         onDismiss={()=>setStudioFront(old=>({...old,closed:true}))}/>}
-      {mockup && <MockupStudio {...mockup} onClose={()=>setMockup(null)} onApply={async (file,state,panels)=>{
+      {mockup && <MockupStudio {...mockup} manualOnly={designer} onClose={()=>setMockup(null)} onApply={async (file,state,panels)=>{
         if(mockup.layout?.linked){
           const saved=await handleMultiRegionArtworkApply(mockup.layout.regions.map(r=>r.id),"studio",
             {objectId:mockup.objectId,state,panels});
@@ -14097,10 +13005,15 @@ function FashionEditor({ guest = false }) {
           {mode:"place",placement:{fabricMask,placementWidth:selectedImageObject.width,placementHeight:selectedImageObject.height}}:
           {mode:"replace",objectId:maskImageId,fabricMask})}/>}
       {fashionDialog && <FashionBrushDialog fabrics={documentData.fabricBrushes} initial={fashionDialog.initial} editing={Boolean(fashionDialog.target)}
-        onTrims={()=>{setFashionDialog(null);setTrimsOpen(true);}}
+        onTrims={settings=>{setFashionDialog(null);setTrimsOpen(settings);}}
         onApply={applyFashionBrush} onClose={()=>setFashionDialog(null)}/>}
       {trimsOpen && <TrimsDialog
-        onBrushes={()=>openFashionBrushes()}
+        initial={trimsOpen===true ? null : trimsOpen}
+        onBrushes={settings=>{
+          if (!settings) return openFashionBrushes();
+          setTrimsOpen(false);
+          setFashionDialog({initial:settings});
+        }}
         regions={selectedClothingArtworkEditable && !selectedImageLocked ? selectedClothingArtworkRegions : []}
         onClose={()=>setTrimsOpen(false)}
         onInsert={async (file,region)=>{

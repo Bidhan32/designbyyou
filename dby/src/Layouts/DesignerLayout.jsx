@@ -21,6 +21,7 @@ import {
   User,
   Wallet,
   X,
+  PenTool,
 } from "lucide-react";
 
 import { useAuth } from "../context/AuthContext.helpers.js";
@@ -98,7 +99,6 @@ import API from "../api/axios";
    - Studio Panel
    - Secondary navigation
    - Legacy Studio Sketch
-   - Designer Fashion Editor navigation
    ========================================================= */
 
 /* =========================================================
@@ -114,6 +114,7 @@ const PRIMARY_NAVIGATION = [
   },
 
   { path: "/designer/designs", label: "Design Gallery", laptopLabel: "Gallery", icon: FolderOpen },
+  { path: "/designer/fashion-editor", label: "Fashion Editor", laptopLabel: "Editor", icon: PenTool },
   {
     path: "/designer/inventory",
     label: "Portfolio",
@@ -1364,6 +1365,7 @@ function DesignerNavbar({ user, logout }) {
                     label="Public Profile"
                   />
                   <DropdownLink to="/designer/designs" icon={FolderOpen} label="Design Gallery" />
+                  <DropdownLink to="/designer/fashion-editor" icon={PenTool} label="Fashion Editor" />
                   <DropdownLink to="/designer/projects" icon={FolderOpen} label="My Projects" />
 
                   {/* Upload */}

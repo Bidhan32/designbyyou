@@ -274,12 +274,12 @@ function validateProjectPayload(rawProjectData) {
 Showcase Validation
 =========================================================*/
 
-function collectShowcaseInput(body, defaults = {}) {
+function collectShowcaseInput(body, defaults = {}, descriptionLimit = 2000) {
   const title = cleanText(body?.title ?? defaults.title, 120);
 
   const description = cleanText(
     body?.description ?? defaults.description,
-    2000,
+    descriptionLimit,
   );
 
   const itemType = cleanText(body?.item_type ?? defaults.itemType, 60);
@@ -330,13 +330,16 @@ function collectShowcaseInput(body, defaults = {}) {
   };
 }
 
-function validateShowcaseInput(input, useDiscovery = false) {
-  if (input.title.length < 3) {
-    return "The design title must contain at least 3 characters.";
+function validateShowcaseInput(input, useDiscovery = false, editor = false) {
+  const minTitle = editor ? 2 : 3;
+  const minDescription = editor ? 10 : 20;
+  const maxTags = editor ? 12 : 10;
+  if (input.title.length < minTitle) {
+    return `The design title must contain at least ${minTitle} characters.`;
   }
 
-  if (input.description.length < 20) {
-    return "The design description must contain at least 20 characters.";
+  if (input.description.length < minDescription) {
+    return `The design description must contain at least ${minDescription} characters.`;
   }
 
   const choiceChecks = [
@@ -369,8 +372,8 @@ function validateShowcaseInput(input, useDiscovery = false) {
     return `${invalidMaterial} is not a valid material.`;
   }
 
-  if (input.tags.length > 10) {
-    return "Add no more than 10 custom search tags.";
+  if (input.tags.length > maxTags) {
+    return `Add no more than ${maxTags} custom search tags.`;
   }
 
   return "";
@@ -738,6 +741,7 @@ exports.getMyEditorProjects = async (req, res) => {
               ep.title,
               ep.schema_version,
               ep.preview_url,
+              COALESCE(NULLIF(ep.project_data->>'thumbnail', ''), ep.preview_url) AS thumbnail,
               ep.source_project_id,
               ep.version,
               ep.created_at,
@@ -828,8 +832,24 @@ exports.createEditorProject = async (req, res) => {
     return sendError(res, 400, "A project title is required.");
   }
 
+  const saveKey = req.body?.client_save_id;
+  if (saveKey !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(saveKey)) {
+    return sendError(res, 400, "Invalid save request ID.");
+  }
+  let client;
   try {
-    const result = await db.query(
+    if (saveKey) {
+      client = await db.connect();
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [ownerId + ":" + saveKey]);
+      const existing = await client.query("SELECT * FROM editor_projects WHERE owner_id=$1 AND project_data->>'cloudSaveKey'=$2 LIMIT 1", [ownerId, saveKey]);
+      if (existing.rows.length) {
+        await client.query("COMMIT");
+        return res.status(200).json({ status: "success", reused: true, data: existing.rows[0] });
+      }
+      projectValidation.serializedProject = JSON.stringify({ ...projectValidation.projectData, cloudSaveKey: saveKey });
+    }
+    const result = await (client || db).query(
       `
             INSERT INTO editor_projects (
               owner_id,
@@ -873,6 +893,7 @@ exports.createEditorProject = async (req, res) => {
       ],
     );
 
+    if (client) await client.query("COMMIT");
     return res.status(201).json({
       status: "success",
 
@@ -881,6 +902,7 @@ exports.createEditorProject = async (req, res) => {
       data: result.rows[0],
     });
   } catch (error) {
+    if (client) await rollbackQuietly(client);
     console.error("Editor project creation failed:", error);
 
     return sendDatabaseError(
@@ -888,6 +910,8 @@ exports.createEditorProject = async (req, res) => {
       error,
       "The editor project could not be created.",
     );
+  } finally {
+    client?.release();
   }
 };
 
@@ -1087,7 +1111,7 @@ exports.updateEditorProject = async (req, res) => {
         return sendError(res, 400, projectValidation.error);
       }
 
-      nextProjectData = projectValidation.projectData;
+      nextProjectData = { ...projectValidation.projectData, cloudSaveKey: existingProject.project_data?.cloudSaveKey };
 
       nextSchemaVersion = projectValidation.schemaVersion;
     }
@@ -1248,9 +1272,9 @@ exports.shareEditorProject = async (req, res) => {
       season: "All Season",
 
       tags: [],
-    });
+    }, 3000);
 
-    const validationError = validateShowcaseInput(showcaseInput, req.body?.showcase_term_ids !== undefined);
+    const validationError = validateShowcaseInput(showcaseInput, req.body?.showcase_term_ids !== undefined, true);
 
     if (validationError) {
       await rollbackQuietly(client);
@@ -1781,6 +1805,18 @@ exports.getMyInventory = async (req, res) => {
     return sendError(res, 401, "Authentication is required.");
   }
 
+  // Portfolio uses the full inventory. Project folders request one page.
+  const { collection, page = "1", limit = "12" } = req.query || {};
+  const paged = collection !== undefined;
+  if (paged && (!["uploads", "published"].includes(collection) ||
+      !/^[1-9][0-9]{0,5}$/.test(page) || !/^[1-9][0-9]?$/.test(limit) || Number(limit) > 48)) {
+    return sendError(res, 400, "Invalid project collection or page.");
+  }
+  const pageSize = Number(limit);
+  const filter = collection === "published"
+    ? "AND is_public AND is_published"
+    : "AND COALESCE(source_type, 'upload') = 'upload' AND editor_project_id IS NULL";
+
   try {
     const designs = await db.query(
       `
@@ -1817,19 +1853,19 @@ exports.getMyInventory = async (req, res) => {
             FROM designs
 
             WHERE owner_id = $1
-
-            ORDER BY
-              created_at DESC
+              ${paged ? filter : ""}
+            ORDER BY created_at DESC, id DESC
+            ${paged ? "LIMIT $2 OFFSET $3" : ""}
           `,
-      [userId],
+      paged ? [userId, pageSize + 1, (Number(page) - 1) * pageSize] : [userId],
     );
 
+    const rows = paged ? designs.rows.slice(0, pageSize) : designs.rows;
     return res.status(200).json({
       status: "success",
-
-      results: designs.rows.length,
-
-      data: designs.rows,
+      results: rows.length,
+      data: rows,
+      ...(paged && { pagination: { page: Number(page), has_more: designs.rows.length > pageSize } }),
     });
   } catch (error) {
     console.error("Inventory fetch database error:", error);

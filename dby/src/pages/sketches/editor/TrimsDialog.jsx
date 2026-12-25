@@ -1,8 +1,34 @@
+import { fashionBrushes, paintFashion } from "../brushes/StampBrush";
+import { trimFamily } from "../brushes/TrimStyles";
 import {useEffect,useRef,useState} from "react";
 import useModalFocus from "../../../components/useModalFocus";
 import {imageFile} from "./imageFabric";
 
-const kinds=["Button","Stud","Zipper","Chain","Lacing"];
+const kinds=["Button","Stud","Zipper","Chain","Lacing","Stitch"];
+const defaultCounts={Button:1,Stud:6,Zipper:12,Chain:14,Lacing:6,Stitch:8};
+const styles = {
+  Button: fashionBrushes.filter(item=>item.group==="Trims" && trimFamily(item.id)==="Buttons" && item.id!=="button"),
+  Zipper: fashionBrushes.filter(item=>item.id.startsWith("zip-")),
+  Stitch: fashionBrushes.filter(item=>item.group==="Trims" && trimFamily(item.id)==="Stitches"),
+};
+
+// Use the same geometry as the path brush for fixed rows and garment artwork.
+function paintStyle(canvas,settings) {
+  const {kind,style,colour,count,spacing,hardware,slider,weight,density}=settings;
+  const buttons=kind==="Button";
+  const length=buttons ? (count-1)*spacing : count*40;
+  canvas.width=208;
+  canvas.height=2*(length+112);
+  const c=canvas.getContext("2d");
+  c.scale(2,2);
+  const options={id:style.id,color:colour,size:buttons?68:kind==="Stitch"?28:50,spacing:density,hardware,slider,weight};
+  if(buttons) {
+    for(let i=0;i<count;i++) paintFashion(c,[52,56+i*spacing],options);
+  } else {
+    paintFashion(c,[52,56,52,56+length],options);
+  }
+}
+
 const control="min-h-11 rounded-md border border-line px-3 text-sm aria-pressed:bg-action aria-pressed:text-on-action";
 
 function metal(ctx,colour){
@@ -79,10 +105,23 @@ function paintTrim(canvas,{kind,colour,count,spacing,bend,holes}){
   }
 }
 
-export default function TrimsDialog({regions,onClose,onInsert,onBrushes}){
-  const [kind,setKind]=useState("Button");
-  const [colour,setColour]=useState("#b38a51");
-  const [count,setCount]=useState(1);
+export default function TrimsDialog({regions,onClose,onInsert,onBrushes,initial}){
+  const initialKind=Object.keys(styles).find(key=>styles[key].some(item=>item.id===initial?.id));
+  const [kind,setKind]=useState(initialKind || "Button");
+  const [style,setStyle]=useState(()=>initialKind ? styles[initialKind].find(item=>item.id===initial.id) : null);
+  const [hardware,setHardware]=useState(initial?.hardware || "#c1c5cc");
+  const [slider,setSlider]=useState(initial?.slider ?? (initial?.id==="zip-half" ? .5 : 0));
+  const [weight,setWeight]=useState(initial?.weight ?? 1);
+  const [density,setDensity]=useState(initialKind ? initial.spacing : 1);
+  function selectStyle(next) {
+    setStyle(next);
+    setColour(next?.color || "#b38a51");
+    setSlider(next?.id==="zip-half" ? .5 : 0);
+    setWeight(1);
+    setDensity(1);
+  }
+  const [colour,setColour]=useState(initialKind || initial?.id==="button" ? initial.color : "#b38a51");
+  const [count,setCount]=useState(defaultCounts[kind]);
   const [spacing,setSpacing]=useState(96);
   const [bend,setBend]=useState(0);
   const [holes,setHoles]=useState(4);
@@ -91,7 +130,10 @@ export default function TrimsDialog({regions,onClose,onInsert,onBrushes}){
   const [error,setError]=useState("");
   const canvas=useRef(null);
   const dialog=useModalFocus(true,onClose,!busy);
-  useEffect(()=>{paintTrim(canvas.current,{kind,colour,count,spacing,bend,holes});},[kind,colour,count,spacing,bend,holes]);
+  useEffect(()=>{
+    if (style) paintStyle(canvas.current,{kind,style,colour,count,spacing,hardware,slider,weight,density});
+    else paintTrim(canvas.current,{kind,colour,count,spacing,bend,holes});
+  },[kind,style,colour,count,spacing,bend,holes,hardware,slider,weight,density]);
   async function insert(){
     setBusy(true);setError("");
     try{
@@ -104,17 +146,38 @@ export default function TrimsDialog({regions,onClose,onInsert,onBrushes}){
     <section role="dialog" aria-modal="true" aria-label="Accessories and trims" ref={dialog} tabIndex={-1} className="flex max-h-[96dvh] w-full max-w-xl flex-col rounded-xl bg-surface text-ink">
       <header className="flex items-center justify-between border-b border-line p-2"><h2 className="font-semibold">Accessories &amp; trims</h2><button type="button" disabled={busy} className={control} onClick={onClose}>Cancel</button></header>
       <div className="min-h-0 overflow-y-auto p-3">
-        {onBrushes && <button type="button" disabled={busy} onClick={onBrushes}
+        {onBrushes && <button type="button" disabled={busy} onClick={()=>onBrushes(style ? {
+            ...style, color:colour, hardware, slider, weight, spacing:density,
+          } : null)}
           className="mb-3 min-h-11 w-full rounded-lg bg-subtle text-sm font-semibold text-action">Draw along a path · Fashion brushes</button>}
-        <div className="flex flex-wrap gap-1">{kinds.map((label,i)=><button type="button" className={control} key={label} aria-pressed={label===kind} onClick={()=>{setKind(label);setCount([1,6,12,14,6][i]);}}>{label}</button>)}</div>
+        <div className="flex flex-wrap gap-1">{kinds.map(label=><button type="button" className={control} key={label} aria-pressed={label===kind} onClick={()=>{if(kind===label)return;setKind(label);selectStyle(label==="Stitch"?styles.Stitch[0]:null);setCount(defaultCounts[label]);}}>{label}</button>)}</div>
         <div className="mt-3 grid grid-cols-[32%_minmax(0,1fr)] gap-3">
-          <div className="grid min-h-44 place-items-center rounded-md bg-subtle p-2"><canvas ref={canvas} className="max-h-[40dvh] max-w-full" aria-label="Trim preview"/></div>
+          <div className="sticky top-0 grid min-h-36 self-start place-items-center rounded-md bg-subtle p-2"><canvas ref={canvas} className="max-h-[40dvh] max-w-full" aria-label="Trim preview"/></div>
           <fieldset disabled={busy} className="min-w-0 space-y-3 text-sm">
+            {styles[kind] && <label className="block">Style
+              <select className={control+" mt-1 w-full bg-surface"} value={style?.id || ""}
+                onChange={e=>selectStyle(styles[kind].find(item=>item.id===e.target.value) || null)}>
+                {kind!=="Stitch" && <option value="">Classic {kind.toLowerCase()}</option>}
+                {styles[kind].map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+            </label>}
             <label className="flex items-center justify-between">Colour<input type="color" value={colour} className="h-10" onChange={e=>setColour(e.target.value)}/></label>
-            {kind==="Button" && <label className="flex justify-between">Holes<select className={control+" bg-surface"} value={holes} onChange={e=>setHoles(+e.target.value)}><option>2</option><option>4</option></select></label>}
-            <label className="block">{kind==="Zipper"?"Length":"Count"} · {count}<input className="block h-9 w-full" type="range" min={["Lacing","Chain","Zipper"].includes(kind)?2:1} max={kind==="Chain"?32:14} value={count} onChange={e=>setCount(+e.target.value)}/></label>
+            {style && kind==="Zipper" && <>
+              <label className="flex items-center justify-between">Hardware colour<input type="color" className="h-10" value={hardware} onChange={e=>setHardware(e.target.value)}/></label>
+              {style.id!=="zip-two" && <label className="block">{style.id==="zip-half"?"Opening":"Slider position"}
+                <input type="range" className="block h-9 w-full" min="0" max="1" step=".01" value={slider} onChange={e=>setSlider(+e.target.value)}/>
+              </label>}
+            </>}
+            {kind==="Stitch" && <label className="block">Thread weight
+              <input type="range" className="block h-9 w-full" min=".5" max="2" step=".05" value={weight} onChange={e=>setWeight(+e.target.value)}/>
+            </label>}
+            {style && kind!=="Button" && !["zip-hidden","zip-sealed"].includes(style.id) && <label className="block">Spacing
+              <input type="range" className="block h-9 w-full" min=".55" max="3" step=".05" value={density} onChange={e=>setDensity(+e.target.value)}/>
+            </label>}
+            {kind==="Button" && !style && <label className="flex justify-between">Holes<select className={control+" bg-surface"} value={holes} onChange={e=>setHoles(+e.target.value)}><option>2</option><option>4</option></select></label>}
+            <label className="block">{["Zipper","Stitch"].includes(kind)?"Length":"Count"} · {count}<input className="block h-9 w-full" type="range" min={["Lacing","Chain","Zipper"].includes(kind)?2:1} max={kind==="Chain"?32:14} value={count} onChange={e=>setCount(+e.target.value)}/></label>
             {kind==="Chain" ? <label className="block">Curve<input className="block h-9 w-full" type="range" min={-count*7} max={count*7} value={Math.max(-count*7,Math.min(count*7,bend))} onChange={e=>setBend(+e.target.value)}/></label> :
-              count>1 && kind!=="Zipper" && <label className="block">Spacing<input className="block h-9 w-full" type="range" min="72" max="144" value={spacing} onChange={e=>setSpacing(+e.target.value)}/></label>}
+              count>1 && !["Zipper","Stitch"].includes(kind) && <label className="block">Spacing<input className="block h-9 w-full" type="range" min="72" max="144" value={spacing} onChange={e=>setSpacing(+e.target.value)}/></label>}
           </fieldset>
         </div>
         {!!regions.length && <label className="mt-3 block text-sm">Place on<select value={region} onChange={e=>setRegion(e.target.value)} className={control+" mt-1 w-full bg-surface"}>

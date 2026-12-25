@@ -86,5 +86,34 @@ async function load(relative) {
   await act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "missing"); input.dispatchEvent(new Event("input", { bubbles: true })); });
   assert.match(host.textContent, /No matching projects/);
   console.log("PASS Saved-project list, reopen link and search empty state");
+  await act(async () => root.render(h(MemoryRouter, {}, h(Projects, {role:"designer", key:"designer"}))));
+  for (const path of ["projects", "fashion-editor", "fashion-editor/123"]) {
+    assert.ok(host.querySelector('a[href="/designer/'+path+'"]'),path);
+  }
+  assert.equal(host.querySelector('a[href^="/creator/"]'),null);
+  const {default: Folders} = await load("../src/pages/Creator/ProjectFolders.jsx");
+  const renderPage = (Component, props) => act(async () => root.render(h(MemoryRouter, {}, h(Component, props))));
+  await renderPage(Folders, {role:"designer"});
+  const links = () => Array.from(host.querySelectorAll("a"), link => link.getAttribute("href"));
+  assert.deepEqual(links(), ["editor", "uploads", "published"].map(path => "/" + path));
+  await renderPage(Folders, {role:"creator"});
+  assert.deepEqual(links(), ["/editor","/uploads","/images","/technical-packs"]);
+  const calls = [];
+  globalThis.__projectsAPI = {get: async (path, {params}) => {
+    calls.push({path,params});
+    if (path === "/creator-showcase/discovery") return {data:{data:{categories:[]}}};
+    return {data:{data:[{id:"d1",title:"Jacket",source_type:"fashion_editor",editor_project_id:"123",
+      is_public:true,is_published:true,slug:"my-jacket"}],pagination:{has_more:params.page === 1}}};
+  }};
+  const {default: Designs} = await load("../src/pages/Creator/UploadedDesigns.jsx");
+  await renderPage(Designs, {role:"designer", published:true});
+  assert.deepEqual(calls, [{path:"/designer/my-inventory",params:{collection:"published",page:1,limit:12}}]);
+  assert.deepEqual(links(), ["/designer/projects","/designer/showcase/my-jacket","/designer/fashion-editor/123"]);
+  await act(async()=>Array.from(host.querySelectorAll("button")).find(button=>button.textContent==="Next").click());
+  assert.equal(calls.at(-1).params.page,2);
+  await renderPage(Designs, {role:"designer",key:"uploads"});
+  assert.equal(calls.at(-1).params.collection,"uploads");
+  assert.ok(links().includes("/designer/upload"));
+  console.log("PASS Designer project folders, published designs, pagination and role-specific navigation");
   await act(() => root.unmount()); dom.window.close();
 })().catch(error => { console.error(error); process.exitCode = 1; dom.window.close(); });

@@ -26,7 +26,7 @@ test("large fashion previews bypass the JSON cap and still go through admission"
   const inputs = [];
   process.env.FAL_KEY = "local-test";
   require.cache[require.resolve("../middlewares/authMiddleware")] = { exports: {
-    protect(req, res, next) { req.user = { id: 12 }; next(); }
+    protect(req, res, next) { req.user = { id: 12, role: req.headers["x-test-role"] || "creator" }; next(); }
   }};
   require.cache[require.resolve("../services/ai/fashionPreviewQuota")] = { exports: {
     async renderOnce(id, input) {
@@ -43,6 +43,9 @@ test("large fashion previews bypass the JSON cap and still go through admission"
   const post = (body, headers) => fetch("http://127.0.0.1:" + server.address().port + "/render", {
     method: "POST", body, headers,
   });
+  const denied = await post("invalid", { "x-test-role": "designer" });
+  assert.equal(denied.status, 403);
+  assert.deepEqual(inputs, []);
   const raw = { width: 1536, height: 1024, channels: 3 };
   const png = await sharp(randomBytes(raw.width * raw.height * 3), { raw }).png().toBuffer();
   assert.ok(png.length > 2 * 1024 * 1024);

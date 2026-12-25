@@ -523,6 +523,17 @@ test("fashion drawing tools commit editable objects and preserve garment artwork
   await draw("Brush",null,[["handlePointerDown",80,80],["handlePointerUp",80,80]]);
   assert.equal(Object.keys(store.getState().objects).length,count+1);
   assert.deepEqual(newest().fashion,fashion);
+  for (const detail of [
+    {id:"zip-half",name:"Half-open zipper",slider:.37,hardware:"#b88741"},
+    {id:"seam-chain",name:"Chain stitch",weight:1.4},
+    {id:"btn-wood",name:"Wood button"},
+  ]) {
+    const settings = {...detail,spacing:1.2,straight:false};
+    store.getState().setBrushSettings({fashion:settings,size:24,opacity:1});
+    await draw("Brush");
+    store.getState().loadProject(JSON.parse(JSON.stringify(store.getState().getProjectData({compact:true}))));
+    assert.deepEqual(newest().fashion,settings);
+  }
   const denim = {id:"denim",name:"Denim",spacing:1,straight:false};
   store.getState().setBrushSettings({fashion:denim,size:300,maximumSize:300,opacity:1});
   for (const d of [0, .25, 1, 3, 8, 30]) {
@@ -568,6 +579,21 @@ test("fashion drawing tools commit editable objects and preserve garment artwork
   store.getState().loadProject(JSON.parse(packed));
   assert.deepEqual(store.getState().document.fabricBrushes,[fabric]);
   assert.deepEqual(newest().fashion,print);
+});
+
+test("3D hardware edits survive undo, redo and compact project reload",()=>{
+  const state=useFashionEditorStore.getState;
+  const path=[{region:"front",mesh:0,vertices:[1,2,3],weights:[.2,.4,.4],flip:false}];
+  const hardware3D=[{kind:"snap",size:1,open:1,colour:"#ffcc77",path}];
+  state().loadProject({layers:[{id:"layer",objectIds:["shirt"]}],objects:[
+    {id:"shirt",type:"image",layerId:"layer",src:"data:image/png;base64,AA",metadata:{}}
+  ]});
+  state().updateObject("shirt",{metadata:{hardware3D}});
+  state().undo();
+  assert.equal(state().objects.shirt.metadata?.hardware3D,undefined);
+  state().redo();
+  state().loadProject(JSON.parse(JSON.stringify(state().getProjectData({compact:true}))));
+  assert.deepEqual(state().objects.shirt.metadata.hardware3D,hardware3D);
 });
 
 test("undo shares unchanged image versions and isolates changed ones",()=>{

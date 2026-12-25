@@ -1,3 +1,4 @@
+import { trimFamily } from "../brushes/TrimStyles";
 import { memo, useLayoutEffect, useEffect, useRef, useState } from "react";
 import useModalFocus from "../../../components/useModalFocus";
 import { useCachedImage } from "../objects/ImageObject";
@@ -51,7 +52,11 @@ export default function FashionBrushDialog({ initial, fabrics = [], editing, onA
   const [value,setValue] = useState(() => ({
     ...fashionBrushes[0], spacing:1, opacity:1, straight:false, ...initial,
   }));
-  const change = patch => setValue(old => ({...old,...patch}));
+  const change = patch => setValue(old => ({
+    ...old,
+    ...(patch.id && patch.id!==old.id && {slider:undefined}),
+    ...patch,
+  }));
   const group = fashionPreset(value.id).group;
   const list = useRef(null);
   const remembered = useRef({});
@@ -61,7 +66,13 @@ export default function FashionBrushDialog({ initial, fabrics = [], editing, onA
   const [error,setError] = useState("");
   const library = pending ? [pending,...fabrics] : fabrics;
   const selected = library.find(item=>item.id===value.id);
-  const items = fashionBrushes.filter(item=>item.group===group);
+  const family = group === "Trims" ? trimFamily(value.id) : null;
+  const items = fashionBrushes.filter(item=>item.group===group && (!family || trimFamily(item.id)===family));
+  function selectFamily(label) {
+    if (family === label) return;
+    remembered.current[family]=value;
+    change(remembered.current[label] || fashionBrushes.find(item=>item.group==="Trims" && trimFamily(item.id)===label));
+  }
   if (group==="Fabrics") items.unshift(...library.map(({id,name})=>({...fashionPreset(id),name})));
   async function addBrush(event) {
     const file = event.target.files?.[0];
@@ -108,10 +119,10 @@ export default function FashionBrushDialog({ initial, fabrics = [], editing, onA
     observer.observe(panel);
     return ()=>observer.disconnect();
   },[value.id]);
-  const range = (key,label,min,max,step,unit) => (
+  const range = (key,label,min,max,step,unit,defaultValue=1) => (
     <label className="block text-xs font-medium">
-      <span className="flex justify-between">{label}<span>{unit==="%" ? Math.round(value[key]*100) : value[key]}{unit}</span></span>
-      <input type="range" aria-label={label} min={min} max={max} step={step} value={value[key]}
+      <span className="flex justify-between">{label}<span>{unit==="%" ? Math.round((value[key] ?? defaultValue)*100) : value[key]}{unit}</span></span>
+      <input type="range" aria-label={label} min={min} max={max} step={step} value={value[key] ?? defaultValue}
         onChange={event=>change({[key]:Number(event.target.value)})} className="block h-10 w-full touch-pan-y accent-action" />
     </label>
   );
@@ -128,17 +139,22 @@ export default function FashionBrushDialog({ initial, fabrics = [], editing, onA
       </header>
       {error && <p role="alert" className="px-4 py-2 text-xs text-ink">{error}</p>}
       <div className="grid min-h-0 grid-cols-1 grid-rows-[auto_minmax(0,1fr)] overflow-hidden min-[520px]:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] min-[520px]:grid-rows-1">
-        <div className="flex min-h-0 min-w-0 flex-col bg-subtle">
+        <div className="flex min-h-0 min-w-0 flex-col bg-subtle max-[519px]:max-h-[42dvh] max-[519px]:overflow-y-auto">
           <div className="flex gap-1 p-2" role="group" aria-label="Brush category">
             {["Trims","Fabrics","Shading"].map(label=><button key={label} type="button" aria-pressed={group===label}
               onClick={()=>chooseCategory(label)}
               className="min-h-11 flex-1 rounded-lg text-xs font-semibold aria-pressed:bg-action aria-pressed:text-on-action">{label}</button>)}
           </div>
-          <div ref={list} role="group" aria-label={group+" brushes"} className="relative flex min-h-0 snap-x gap-2 overflow-x-auto overscroll-contain p-2 pt-1 min-[520px]:grid min-[520px]:max-h-[55dvh] min-[520px]:grid-cols-2 sm:grid-cols-3 min-[520px]:content-start min-[520px]:overflow-y-auto">
+          {family && <div role="group" aria-label="Trim type" className="grid grid-cols-4 gap-1 px-2 pb-1">
+            {["Zippers","Stitches","Buttons","Details"].map(label=>
+              <button key={label} type="button" aria-pressed={family===label} onClick={()=>selectFamily(label)}
+                className="min-h-10 rounded-md text-xs font-medium aria-pressed:bg-surface aria-pressed:text-action aria-pressed:shadow">{label}</button>)}
+          </div>}
+          <div ref={list} role="group" aria-label={group+" brushes"} className="relative flex min-h-0 max-[519px]:shrink-0 snap-x gap-2 overflow-x-auto overscroll-contain p-2 pt-1 min-[520px]:grid min-[520px]:max-h-[55dvh] min-[520px]:grid-cols-2 sm:grid-cols-3 min-[520px]:content-start min-[520px]:overflow-y-auto">
           {items.map(item => <button type="button" key={item.id} aria-pressed={value.id===item.id}
             onClick={()=>change(item)}
-            className="w-24 min-w-0 shrink-0 snap-center rounded-xl border border-line bg-surface p-1.5 min-[520px]:w-full text-xs font-medium aria-pressed:border-action aria-pressed:ring-1 aria-pressed:ring-action">
-            <Sample settings={item} src={library.find(f=>f.id===item.id)?.src}/><span className="mt-1 block truncate">{item.name}</span>
+            className="w-28 min-w-0 shrink-0 snap-center rounded-xl border border-line bg-surface p-1.5 min-[520px]:w-full text-xs font-medium aria-pressed:border-action aria-pressed:ring-1 aria-pressed:ring-action">
+            <Sample settings={item} src={library.find(f=>f.id===item.id)?.src}/><span className="mt-1 block break-words">{item.name}</span>
           </button>)}
           </div>
         </div>
@@ -158,8 +174,16 @@ export default function FashionBrushDialog({ initial, fabrics = [], editing, onA
               className="min-h-11 flex-1 rounded-md text-xs font-semibold aria-pressed:bg-surface aria-pressed:shadow"
               onClick={()=>change({straight:Boolean(i)})}>{mode}</button>)}
           </div>
+          {value.id.startsWith("zip-") && <>
+            <label className="flex items-center justify-between text-xs font-medium">Hardware colour
+              <input type="color" value={value.hardware || "#c1c5cc"} className="h-10 w-12 rounded"
+                onChange={event=>change({hardware:event.target.value})}/>
+            </label>
+            {value.id!=="zip-two" && range("slider",value.id==="zip-half"?"Opening":"Slider position",0,1,.01,"%",value.id==="zip-half" ? .5 : 0)}
+          </>}
+          {family==="Stitches" && range("weight","Thread weight",.5,2,.05,"%")}
           {range("size","Size",3,group==="Trims"?100:300,1," px")}
-          {range("spacing",group==="Fabrics"?"Repeat size":group==="Shading"?"Softness":"Spacing",group==="Trims" ? .55 : .25,3,.05,"%")}
+          {!["zip-hidden","zip-sealed"].includes(value.id) && range("spacing",family==="Zippers" && value.id.startsWith("zip-") ? "Tooth spacing" : group==="Fabrics"?"Repeat size":group==="Shading"?"Softness":"Spacing",group==="Trims" ? .55 : .25,3,.05,"%")}
           {range("opacity","Opacity",.01,1,.01,"%")}
           <p className="text-xs text-muted">{selected ? "Uses the original fabric colours. Adjust repeat size to scale the print. Applying saves this brush in this project." : group==="Fabrics" ? "Brush directly on the canvas. For exact edges, choose this fabric in Pattern Mask." :
             group==="Shading" ? "Layer strokes for depth. Reverse your drawing direction to flip the light on folds and creases." :
@@ -167,8 +191,8 @@ export default function FashionBrushDialog({ initial, fabrics = [], editing, onA
         </div>
       </div>
       <footer className="flex shrink-0 gap-2 border-t border-line p-2 pb-[max(.5rem,env(safe-area-inset-bottom))]">
-        {!editing && onTrims && <button type="button" onClick={onTrims} className="min-h-11 rounded-lg border border-line px-3 text-xs font-semibold">Accessories</button>}
-        <button type="button" className="min-h-11 flex-1 rounded-lg bg-action text-sm font-semibold text-on-action"
+        {!editing && onTrims && <button type="button" onClick={()=>onTrims(value)} className="min-h-11 rounded-lg border border-line px-3 text-xs font-semibold">Accessories</button>}
+        <button type="button" className="min-h-11 min-w-0 flex-1 break-words rounded-lg bg-action px-2 text-sm font-semibold text-on-action"
           disabled={busy || (isCustomFabric(value.id) && !selected)}
           onClick={()=>onApply(value,selected)}>{editing ? "Apply changes" : "Use brush"}{!selected && " · "+value.name}</button>
       </footer>

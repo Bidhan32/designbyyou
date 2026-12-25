@@ -1484,7 +1484,7 @@ async function getPublicGarment3DPreview(designId) {
         region.value #> '{metadata,clothingColours}' AS colours,
 
         region.value #> '{metadata,clothingArtwork}' AS artwork,
-        m->'meshPulls' AS shape,
+        m->'meshPulls' AS shape, m->'hardware3D' AS hardware,
         CASE WHEN m #>> '{paintStudio,projectionVersion}'='2'
           THEN m #> '{paintStudio,continuous}' END AS prints,
         ARRAY(SELECT a.key FROM jsonb_each(CASE WHEN jsonb_typeof(m->'clothingArtwork')='object'
@@ -1640,7 +1640,24 @@ async function getPublicGarment3DPreview(designId) {
 
   }
 
-  return { model, version: 1, colours, artwork, shape, prints };
+  // Expose only bounded geometric data, never raw project metadata.
+  const hardware = [];
+  let hardwareBudget=2048;
+  for (const item of Array.isArray(garment.hardware) ? garment.hardware : []) {
+    if (!["zip","snap","button","seam"].includes(item?.kind) || !Array.isArray(item.path) ||
+        !item.path.length || item.path.length > 49 || !item.path.every(p =>
+          typeof p?.region==="string" && p.region.length<=100 && Number.isInteger(p.mesh) &&
+          Array.isArray(p.vertices) && p.vertices.length===3 && p.vertices.every(Number.isInteger) &&
+          Array.isArray(p.weights) && p.weights.length===3 && p.weights.every(Number.isFinite))) continue;
+    hardwareBudget-=({button:1,snap:1,zip:24,seam:6})[item.kind];
+    if(hardwareBudget<0)break;
+    hardware.push({
+      kind:item.kind, size:Number.isFinite(item.size)?item.size:1, open:Number.isFinite(item.open)?item.open:0,
+      colour:typeof item.colour==="string" && SHOWCASE_3D_HEX.test(item.colour)?item.colour:"#baa16a",
+      path:item.path.map(({region,mesh,vertices,weights,flip})=>({region,mesh,vertices,weights,flip:flip===true})),
+    });
+  }
+  return { model, version: 1, colours, artwork, shape, prints, ...(hardware.length && {hardware}) };
 
 }
 

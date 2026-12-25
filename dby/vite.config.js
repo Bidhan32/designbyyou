@@ -6,6 +6,16 @@ import tailwindcss from '@tailwindcss/vite'
 export default defineConfig({
   build: {
     manifest: true,
+    rollupOptions: {
+      output: {
+        onlyExplicitManualChunks: true,
+        manualChunks(id) {
+          if (/node_modules\/(konva|react-konva|react-reconciler)\//.test(id)) return 'drawing-runtime'
+          if (/pages\/sketches\/(tools|utils|brushes|objects|layers)\//.test(id) ||
+              id.endsWith('/sketches/editor/fabricStorage.js') || id.endsWith('/sketches/useFashionEditorStore.js')) return 'drawing-tools'
+        },
+      },
+    },
   },
   plugins: [
     {

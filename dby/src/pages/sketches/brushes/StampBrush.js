@@ -1,3 +1,4 @@
+import { extraTrims, buttonStamp, stitchStamp, zipperStroke } from "./TrimStyles.js";
 import { isCustomFabric } from "./CustomFabric.js";
 import { textiles, shading, paintTextile, paintShade } from "./TextileBrush.js";
 
@@ -16,6 +17,7 @@ export const fashionBrushes = [
   ["chain", "Chain links", 21, .94, "#bf9243"],
   ["button", "Four-hole buttons", 32, 2, "#394a52"],
   ["snap", "Metal snaps", 22, 1.65, "#a6aab1"],
+  ...extraTrims,
 ].map(([id,name,size,pitch,color]) => ({id,name,size,pitch,color,group:"Trims",opacity:1,spacing:1}))
   .concat(textiles,shading);
 
@@ -56,7 +58,8 @@ export function repeatAlong(points, pitch, visit) {
   }
 }
 
-export function paintFashion(ctx, points, {id, size, spacing, color, tile}) {
+export function paintFashion(ctx, points, settings) {
+  const {id, size, spacing, color, tile} = settings;
   const preset = fashionPreset(id);
   if (!preset || !points.length || (isCustomFabric(id) && !tile)) return;
   const width = clamp(Number(size) || preset.size, 2, 300);
@@ -71,9 +74,16 @@ export function paintFashion(ctx, points, {id, size, spacing, color, tile}) {
     } finally { ctx.restore(); }
     return;
   }
+  if (id.startsWith("zip-")) {
+    try { zipperStroke(ctx,points,settings,width,pitch,repeatAlong); }
+    finally { ctx.restore(); }
+    return;
+  }
+  const threadWeight = clamp(Number(settings.weight)||1,.5,2);
+  const lineFactor = ["single","double","zigzag","cross","overlock"].includes(id) ? threadWeight : 1;
   function line(x,y,u,v,ink,weight) {
     ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(u,v);
-    ctx.strokeStyle = ink; ctx.lineWidth = weight; ctx.stroke();
+    ctx.strokeStyle = ink; ctx.lineWidth = weight*lineFactor; ctx.stroke();
   }
   function oval(x,y,rx,ry,fill,stroke,weight) {
     ctx.beginPath(); ctx.ellipse(x,y,rx,ry,0,0,Math.PI*2);
@@ -112,11 +122,15 @@ export function paintFashion(ctx, points, {id, size, spacing, color, tile}) {
   repeatAlong(points,pitch,(x,y,angle,index,step) => {
     ctx.save();
     ctx.translate(x,y);
-    const round = ["pearl","button","snap"].includes(id);
+    const round = id.startsWith("btn-") || ["pearl","button","snap"].includes(id);
     if (!round) ctx.rotate(angle);
     ctx.scale(width,width);
     const span = Math.min(3,step/width);
-    if (id === "zip" || id === "open") {
+    if (id.startsWith("btn-")) {
+      buttonStamp(ctx,id,color,line,oval);
+    } else if (id.startsWith("seam-")) {
+      stitchStamp(ctx,id,color,span,index,threadWeight,line,oval);
+    } else if (id === "zip" || id === "open") {
       const gap = id === "open" ? .16 : -.025;
       for (const sign of [-1,1]) {
         const dx = sign*span*.22;

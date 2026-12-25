@@ -45,7 +45,7 @@ function PrepareFront({ item, finish }) {
   return <div className="pointer-events-none absolute h-px w-px overflow-hidden opacity-0" aria-hidden="true">
     <div style={{ width: 768, height: 960 }}><Suspense fallback={null}>
       <Snapshot modelUrl={getGarment3DConfig(data.model).url} templateId={data.model}
-        shape={data.shape} colours={data.colours} artwork={data.artwork} ready={ready} failed={failed} />
+        hardware={data.hardware} shape={data.shape} colours={data.colours} artwork={data.artwork} ready={ready} failed={failed} />
     </Suspense></div>
   </div>;
 }

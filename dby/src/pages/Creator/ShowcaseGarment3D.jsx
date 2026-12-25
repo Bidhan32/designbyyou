@@ -1,3 +1,4 @@
+import {buildHardware,openFabric} from "../sketches/editor/hardware3D";
 "use strict";
 
 /*
@@ -289,9 +290,21 @@ function PublishedGarment({ preview, configuration, onSnapshot }) {
 
     const pulls=validPulls(preview.shape);
     if(pulls.length)bindMesh(instance,2.65/scale).restore(pulls);
+    if(preview.hardware?.length) {
+      const hardware=buildHardware(instance,regions,preview.hardware,2.65/scale);
+      for(const part of hardware.children) {
+        materialsOwned.push(part.material);
+        geometriesOwned.push(part.geometry);
+      }
+      instance.add(hardware);
+      openFabric(regions,preview.hardware,2.65/scale);
+      for(const meshes of regions.values())for(const mesh of meshes) {
+        if(!geometriesOwned.includes(mesh.geometry))geometriesOwned.push(mesh.geometry);
+      }
+    }
     return { instance, scale, materials, materialsOwned, geometriesOwned, textures };
 
-  }, [scene, configuration, preview.shape]);
+  }, [scene, configuration, preview.shape, preview.hardware]);
 
   useEffect(() => {
 

@@ -170,7 +170,9 @@ router.delete("/hidden-images",mutations,async(req,res)=>{
 // mask projections must invalidate the same key at every lookup.
 const renderedGarments=`(
   SELECT g.project_id,g.owner_id,g.object_key,g.model,g.colours,g.artwork,m,
-    CASE WHEN m->'meshPulls' IS NULL AND m #> '{paintStudio,continuous}' IS NULL
+    CASE WHEN m->'hardware3D' IS NOT NULL THEN md5(jsonb_build_array(g.appearance,m->'meshPulls',
+        m #> '{paintStudio,continuous}',m #> '{paintStudio,projectionVersion}',m->'hardware3D')::text)
+      WHEN m->'meshPulls' IS NULL AND m #> '{paintStudio,continuous}' IS NULL
       THEN g.appearance ELSE md5(jsonb_build_array(g.appearance,m->'meshPulls',
         m #> '{paintStudio,continuous}',m #> '{paintStudio,projectionVersion}')::text) END AS appearance
   FROM runway_project_garments g JOIN editor_projects ep ON ep.id=g.project_id AND ep.owner_id=g.owner_id
@@ -202,7 +204,7 @@ router.get("/project-front-data",async(req,res)=>{
   const params=frontParams(req.user.id,req.query);
   if(!params)return res.sendStatus(400);
   const {rows}=await db.query(`SELECT model,colours,artwork,
-        m->'meshPulls' AS shape,
+        m->'meshPulls' AS shape, m->'hardware3D' AS hardware,
         CASE WHEN m #>> '{paintStudio,projectionVersion}'='2'
           THEN m #> '{paintStudio,continuous}' END AS prints,
         ARRAY(SELECT a.key FROM jsonb_each(CASE WHEN jsonb_typeof(m->'clothingArtwork')='object'

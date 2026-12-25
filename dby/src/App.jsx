@@ -10,8 +10,6 @@ Version 2.2
 
 Version 2.2:
 
-- Fashion Editor is a Creator-only product feature.
-- Designer Fashion Editor routes remain removed.
 - Creator Fashion Editor cloud project backend is active.
 - Creator Fashion Editor routes are now enabled.
 - Legacy Creator sketch URLs redirect to Fashion Editor.
@@ -180,7 +178,6 @@ const CreatorSettings = lazy(() => import("./pages/Creator/CreatorSettings"));
 /*=========================================================
 Creator Fashion Editor
 
-Fashion Editor belongs to Creator accounts only.
 
 Creator cloud project endpoints are now available at:
 
@@ -272,6 +269,7 @@ function GuestEntry({ editor = false }) {
   if (user?.role === "creator") {
     return <Navigate replace to={editor ? "/creator/fashion-editor" : creatorDestination()} />;
   }
+  if (editor && user?.role === "designer") return <Navigate replace to="/designer/fashion-editor" />;
   if (user) return <HomeRedirect />;
   return editor ? <FashionEditor guest /> : <Navigate replace to={trialAuthPath("/login")} />;
 }
@@ -505,11 +503,6 @@ Normal admins, creators and designers cannot enter.
               Sensitive backend actions continue to enforce
               approval / email verification separately.
 
-              IMPORTANT:
-
-              Fashion Editor is NOT a Designer feature.
-              Designers therefore have no Fashion Editor
-              route in this application.
               =========================================*/}
 
               <Route element={<ProtectedRoute requiredRole="designer" />}>
@@ -536,6 +529,9 @@ Normal admins, creators and designers cannot enter.
                 Designer Dashboard Layout
                 =======================================*/}
 
+                <Route path="/designer/fashion-editor" element={<FashionEditor designer />} />
+                <Route path="/designer/fashion-editor/:projectId" element={<FashionEditor designer />} />
+
                 <Route path="/designer" element={<DesignerLayout />}>
                   <Route
                     index
@@ -552,7 +548,9 @@ Normal admins, creators and designers cannot enter.
 
                   <Route path="inventory" element={<InventoryGrid />} />
                   <Route path="projects" element={<ProjectFolders role="designer" />} />
+                  <Route path="projects/editor" element={<CreatorProjects role="designer" />} />
                   <Route path="projects/uploads" element={<UploadedDesigns role="designer" />} />
+                  <Route path="projects/published" element={<UploadedDesigns key="published" role="designer" published />} />
 
                   <Route path="bookings" element={<DesignerBookings />} />
 
@@ -609,8 +607,6 @@ Normal admins, creators and designers cannot enter.
               Sensitive financial actions requiring verified
               email remain enforced by the backend.
 
-              Fashion Editor belongs here,
-              NOT inside the Designer area.
               =========================================*/}
 
               <Route element={<ProtectedRoute requiredRole="creator" />}>

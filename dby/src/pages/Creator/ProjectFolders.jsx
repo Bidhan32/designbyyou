@@ -8,8 +8,14 @@ const folders = [
   { path: "technical-packs", title: "Technical packs", description: "Edit garment specifications, print a PDF or attach a pack to a booking." },
 ];
 
+const designerFolders = [
+  { path: "editor", title: "Saved projects", description: "Reopen your cloud-saved Fashion Editor projects." },
+  folders.find(folder => folder.path === "uploads"),
+  { path: "published", title: "Published designs", description: "View uploads and Fashion Editor designs live on Showcase." },
+];
+
 export default function ProjectFolders({ role = "creator" }) {
-  const visibleFolders = role === "designer" ? folders.filter(folder => folder.path === "uploads") : folders;
+  const visibleFolders = role === "designer" ? designerFolders : folders;
   return (
     <main className="mx-auto max-w-6xl p-4 text-ink">
       <h1 className="mb-6 text-2xl font-semibold">My Projects</h1>

@@ -23,19 +23,11 @@ const router = express.Router();
 Authentication
 =========================================================*/
 
-/*
-AI generation consumes paid provider credits.
-
-For now every AI fashion route requires an authenticated
-DesignByYou user.
-
-We intentionally do not restrict this route to only
-creator or designer here yet. That lets the existing
-Fashion Editor decide which authenticated roles can use
-the feature without duplicating role rules in this file.
-*/
-
-router.use(protect);
+// Reject non-creators before processing uploads or reserving provider credits.
+router.use(protect, (req, res, next) => {
+  if (req.user?.role !== "creator") return res.sendStatus(403);
+  next();
+});
 
 /*=========================================================
 Generate Realistic Fashion Preview
@@ -96,7 +88,6 @@ const parseCampaign = generationUpload(
   "fields", [{ name: "image", maxCount: 1 }, { name: "person", maxCount: 1 }],
 );
 router.post("/campaign", (req, res, next) => {
-  if (req.user?.role !== "creator") return res.sendStatus(403);
   if (!req.is("multipart/form-data")) return res.sendStatus(400);
   parseCampaign(req, res, error => {
     const garment = req.files?.image?.[0];

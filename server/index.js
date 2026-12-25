@@ -307,7 +307,7 @@ Fashion Editor Project Upload Limit
 =========================================================*/
 
 app.use(
-  "/api/v1/creators/editor-projects",
+  ["/api/v1/creators/editor-projects", "/api/v1/designer/editor-projects"],
   express.json({
     limit: "28mb",
   }),

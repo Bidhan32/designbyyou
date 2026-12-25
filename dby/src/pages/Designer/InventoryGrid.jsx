@@ -716,6 +716,10 @@ const InventoryGrid = () => {
               flex flex-col gap-2 sm:flex-row
             "
           >
+            <button type="button" onClick={() => navigate("/designer/projects")}
+              className="inline-flex min-h-10 items-center justify-center rounded-md border border-line px-4 text-sm font-semibold hover:bg-subtle">
+              My Projects
+            </button>
             <button
               type="button"
               onClick={() => navigate("/designer/upload")}
