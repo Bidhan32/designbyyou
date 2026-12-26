@@ -1,3 +1,4 @@
+import { useGallerySwipe } from "../../components/galleryHelpers";
 import {DesignBook,GalleryZoom} from "../../components/DesignGalleryImages";
 "use strict";
 
@@ -55,7 +56,6 @@ import React, {
 
   useMemo,
 
-  useRef,
 
   useState,
 
@@ -545,7 +545,6 @@ export default function CreatorShowcaseDetail({ audience = "creator" }) {
 
   const [selectedImageIds, setSelectedImageIds] = useState([]);
 
-  const touchStartXRef = useRef(null);
 
   /* =====================================================
 
@@ -844,6 +843,8 @@ export default function CreatorShowcaseDetail({ audience = "creator" }) {
 
   };
 
+  const swipe = useGallerySwipe(changeImage);
+
   const onImageKeyDown = (event) => {
 
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
@@ -855,36 +856,6 @@ export default function CreatorShowcaseDetail({ audience = "creator" }) {
     event.preventDefault();
 
     changeImage(event.key === "ArrowLeft" ? -1 : 1);
-
-  };
-
-  const onImageTouchStart = (event) => {
-
-    touchStartXRef.current = event.changedTouches?.[0]?.clientX ?? null;
-
-  };
-
-  const onImageTouchEnd = (event) => {
-
-    const startX = touchStartXRef.current;
-
-    touchStartXRef.current = null;
-
-    const endX = event.changedTouches?.[0]?.clientX;
-
-    if (startX === null || !hasGallery || !Number.isFinite(endX)) {
-
-      return;
-
-    }
-
-    const delta = endX - startX;
-
-    if (Math.abs(delta) >= 45) {
-
-      changeImage(delta < 0 ? 1 : -1);
-
-    }
 
   };
 
@@ -1212,7 +1183,7 @@ export default function CreatorShowcaseDetail({ audience = "creator" }) {
 
             {bookingUrl && <div className="mt-2 flex flex-wrap items-center gap-3 lg:hidden">
               <span className="min-w-0 break-words text-sm text-muted">By {ownerName}</span>
-              <DesignBook url={bookingUrl} src={!is3D && hasGallery ? currentImage?.url : null} className="inline-flex items-center gap-2 rounded-md bg-action px-3 text-sm font-semibold text-on-action"/>
+              <DesignBook key={currentImage?.url} url={bookingUrl} src={hasGallery ? currentImage?.url : null} position={`${activeImageIndex+1} of ${showcaseImages.length}`} className="inline-flex items-center gap-2 rounded-md bg-action px-3 text-sm font-semibold text-on-action"/>
             </div>}
 
             <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted">
@@ -1446,9 +1417,7 @@ export default function CreatorShowcaseDetail({ audience = "creator" }) {
 
                     onKeyDown={hasGallery ? onImageKeyDown : undefined}
 
-                    onTouchStart={hasGallery ? onImageTouchStart : undefined}
-
-                    onTouchEnd={hasGallery ? onImageTouchEnd : undefined}
+                    {...(hasGallery ? swipe : {})}
 
                   >
 
@@ -1599,7 +1568,7 @@ export default function CreatorShowcaseDetail({ audience = "creator" }) {
               </div>}
               {(bookingUrl || canOpenInEditor || (isCreator && currentImage)) && <div className="mt-5 space-y-3 border-t border-line pt-5">
                 {bookingUrl && <div className="hidden space-y-2 lg:block">
-                  <DesignBook url={bookingUrl} src={!is3D && hasGallery ? currentImage?.url : null} className={GOLD_BUTTON}/>
+                  <DesignBook key={currentImage?.url} url={bookingUrl} src={hasGallery ? currentImage?.url : null} position={`${activeImageIndex+1} of ${showcaseImages.length}`} className={GOLD_BUTTON}/>
                   <p className="text-xs leading-5 text-muted">This design will be included with your booking request.</p>
                 </div>}
                 {canOpenInEditor && <>

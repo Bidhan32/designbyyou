@@ -640,6 +640,7 @@ function startServer() {
       startCleanup();
       startBookingEmails();
       startP2PBookingExpiryJob();
+      require("./services/creditChecks").start(db);
       creatorReferrals.start();
     } catch (error) {
       /*
@@ -666,7 +667,7 @@ Stop Background Jobs
 
 async function stopBackgroundJobs() {
   try {
-    await Promise.all([stopRunwayWorker(), stopCleanup(), stopBookingEmails(), stopModelWorker(), stopP2PBookingExpiryJob(), creatorReferrals.stop()]);
+    await Promise.all([stopRunwayWorker(), stopCleanup(), stopBookingEmails(), stopModelWorker(), stopP2PBookingExpiryJob(), require("./services/creditChecks").stop(), creatorReferrals.stop()]);
 
     console.log("P2P unpaid-booking expiry job stopped.");
   } catch (error) {

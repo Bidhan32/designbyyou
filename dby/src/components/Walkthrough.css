@@ -21,6 +21,8 @@
 .dby-help-topic small { font-size:12px; margin-top:3px; }
 @media(prefers-reduced-motion:no-preference) {
   .dby-help-arrow { animation:dby-point 1s ease-in-out infinite alternate; }
+  .dby-help-arrow.horizontal { animation-name:dby-point-side; }
+  @keyframes dby-point-side { from {transform:translateX(-3px)} to {transform:translateX(3px)} }
   @keyframes dby-point { from {transform:translateY(-3px)} to {transform:translateY(3px)} }
 }
 @media(max-height:480px) {
@@ -28,6 +30,8 @@
   .dby-help-panel.is-step p { margin:0; }
 }
 
+.dby-help-row { flex-wrap:wrap; }
 .dby-chat { overflow-wrap:anywhere; }
+.dby-chat:has(textarea:focus) [role="log"] { max-height:min(32dvh,220px); }
 .dby-chat [role="log"] { scrollbar-gutter:stable; }
 .dby-chat textarea { max-height:24dvh; }

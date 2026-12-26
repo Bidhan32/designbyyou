@@ -9,7 +9,9 @@ test("phone canvas separates drawing, pinching, cancellation and panning",async(
   for(const name of ["document","navigator","HTMLElement","HTMLCanvasElement","Image","requestAnimationFrame","cancelAnimationFrame"])
     Object.defineProperty(global,name,{value:window[name],configurable:true});
   global.IS_REACT_ACT_ENVIRONMENT=true;
-  window.HTMLElement.prototype.getBoundingClientRect=()=>({left:0,top:0,width:360,height:480});
+  const bounds={left:0,top:0,width:360,height:480};
+  window.HTMLElement.prototype.getBoundingClientRect=()=>({...bounds});
+  window.matchMedia=query=>({matches:query==="(pointer: coarse)"});
   const React=require("react");
   const {act}=React;
   const {createRoot}=require("react-dom/client");
@@ -73,6 +75,27 @@ test("phone canvas separates drawing, pinching, cancellation and panning",async(
       fire("pointermove",1,120,140);
       fire("pointerup",1,150,150);
     });
+    assert.equal(count(),1);
+
+    const waitFit=()=>act(async()=>{await new Promise(resolve=>window.setTimeout(resolve,100));});
+    async function resize(width,height) {
+      Object.assign(bounds,{width,height});
+      await act(async()=>{
+        window.dispatchEvent(new window.Event("resize"));
+        await new Promise(resolve=>window.requestAnimationFrame(resolve));
+      });
+      await waitFit();
+    }
+    await act(async()=>root.render(React.createElement(EditorCanvas,{autoFit:true,minimumHeight:0})));
+    await waitFit();
+    await act(async()=>state().setViewport({x:-52,y:-66,zoom:2.3}));
+    const editedView={...state().viewport};
+    await resize(360,290);
+    assert.deepEqual(state().viewport,editedView,"opening a phone keyboard preserves zoom");
+    await resize(360,480);
+    assert.deepEqual(state().viewport,editedView,"closing a phone keyboard preserves zoom");
+    await resize(680,320);
+    assert.notEqual(state().viewport.zoom,editedView.zoom,"rotating the phone still refits the document");
     assert.equal(count(),1);
   } finally {
     await act(async()=>root.unmount());

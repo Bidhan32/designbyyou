@@ -62,15 +62,46 @@ test("designer editor saves, reopens and publishes only the owner's work", async
   const choices=require("../services/designClassification");
   const firstChoice=key=>[...choices["SHOWCASE_"+key]][0];
   const files=Array.from({length:4},(_,i)=>({filename:"test"+i,path:"https://example.invalid/test"+i+".png",mimetype:"image/png",size:1500}));
-  const uploaded=await controller.uploadShowcaseDesign({user:{id:owner,role:"designer"},files,body:{
-    ...body,title:"Jacket comparison",description:"Front and back sketch with matching finished design",
+  const submit = (files, visibility = "public") => controller.uploadShowcaseDesign({user:{id:owner,role:"designer"},files,body:{
+    ...body,visibility,title:"Jacket comparison",description:"Front and back sketch with matching finished design",
     image_labels:"Sketch|Final design|Front|Back",cover_index:"1",item_type:firstChoice("ITEM_TYPES"),
     fit_type:firstChoice("FIT_TYPES"),size_category:firstChoice("SIZE_CATEGORIES"),audience:firstChoice("AUDIENCES"),
     wear_category:firstChoice("WEAR_CATEGORIES"),season:firstChoice("SEASONS"),materials:[firstChoice("MATERIALS")]
   }},{status(n){this.code=n;return this;},json(value){return {code:this.code,...value};}});
+  const uploaded=await submit(files);
   assert.equal(uploaded.code,201,uploaded.message);
   const gallery=(await call("getMyInventory",owner,{},null,{collection:"uploads"})).data.find(x=>x.id===uploaded.data.id);
   assert.equal(gallery.watermarked_preview_url,files[1].path);
   assert.deepEqual(gallery.images.map(x=>x.image_label),["Sketch","Final design","Front","Back"]);
   assert.deepEqual(gallery.images.map(x=>x.image_url),files.map(x=>x.path));
+  const cloud = require("cloudinary").v2;
+  const deleted = [];
+  t.mock.method(cloud.uploader,"destroy",async (id,options)=>{
+    deleted.push([id,options.type]);
+    return {result:"ok"};
+  });
+  const privateFiles = files.map(file=>{
+    const id = randomUUID();
+    return {...file, designerUpload:true, privateGallery:true,
+      filename:"designbyyou_private_gallery/"+owner+"/"+id,
+      path:"/api/v1/designer/gallery-images/"+id};
+  });
+  const saved = await submit(privateFiles,"private");
+  assert.equal(saved.code,201,saved.message);
+  assert.equal(saved.data.is_public,false);
+  assert.deepEqual(deleted,[]);
+  assert.deepEqual((await call("getMyInventory",other,{},null,{collection:"uploads"})).data,[]);
+  const assetId = privateFiles[0].path.split("/").pop();
+  const read = id => controller.getPrivateGalleryImage({params:{assetId},user:{id}},
+    {set(){},sendStatus(code){return code;}});
+  let requested = false;
+  t.mock.method(cloud.utils,"private_download_url",()=> "https://example.invalid/image");
+  t.mock.method(globalThis,"fetch",async ()=>{requested=true;return {ok:false};});
+  assert.equal(await read(other),404);
+  assert.equal(requested,false);
+  assert.equal(await read(owner),502);
+  assert.equal(requested,true);
+  const rejected = privateFiles.map(file=>({...file,filename:file.filename+"-rejected"}));
+  assert.equal((await submit(rejected,"public")).code,400);
+  assert.deepEqual(deleted,rejected.map(file=>[file.filename,"authenticated"]));
 });

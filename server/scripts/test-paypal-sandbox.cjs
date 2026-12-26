@@ -121,7 +121,11 @@ test("webhook rejects invalid signatures and reconciles only verified completed 
     if (sql.startsWith("SELECT * FROM booking_paypal")) return { rows: [payment] };
     return { rows: [] };
   }, release() {} };
-  const db = { async query() { return { rows: [{ booking_id: "booking-1" }] }; }, async connect() { return client; } };
+  const db = { async query(sql) {
+    if(sql.includes("FROM ai_credit_purchases"))return {rows:[]};
+    assert.match(sql,/FROM public.booking_paypal_payments/);
+    return {rows:[{booking_id:"booking-1"}]};
+  }, async connect() { return client; } };
   let valid = false;
   const paypal = { async verifyWebhook() { return valid; }, async getOrder() { return order; } };
   const handler = createWebhookHandler({ db, makeClient: () => paypal,

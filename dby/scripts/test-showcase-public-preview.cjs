@@ -14,7 +14,7 @@ const functionText = source.slice(bodyStart, bodyEnd);
 const calls = [];
 let resultRow = null;
 const context = {
-  Object, Buffer, console,
+  Object, Buffer, console, validHardware: require("../../server/services/hardwareRules").validHardware,
   db: { query: async (...args) => {calls.push(args); return { rows: resultRow ? [resultRow] : [] };} },
   makePublic3DOverlay: async (source) => (typeof source === 'string' && source.startsWith('data:image/png;base64,') ? source : null),
   SHOWCASE_3D_HEX: /^#[0-9a-f]{6}$/i,

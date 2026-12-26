@@ -99,6 +99,7 @@ router.get("/projects/:id/photos/:event",adminMfa.requireFresh,projects.adminPho
 router.post("/projects/:id/follow-up",projects.intervene);
 router.get("/finance/disputes", adminMfa.requireFresh, superCtrl.listBookingDisputes);
 router.post("/finance/paypal-expiry/:id/resolve", superCtrl.resolvePayPalExpiry);
+router.post("/finance/credit-packs/:id/check",require("express-rate-limit").rateLimit({windowMs:60000,limit:15,keyGenerator:req=>String(req.user.id)}),require("./creditPacks").recheck);
 router.get("/finance/credit-packs", adminMfa.requireFresh, require("./creditPacks").history);
 router.get("/finance/paypal-expiry", adminMfa.requireFresh, superCtrl.listPayPalExpiryChecks);
 router.get("/finance/follow-ups", adminMfa.requireFresh, superCtrl.listBookingFollowUps);

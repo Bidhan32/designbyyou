@@ -12,10 +12,17 @@ export function guidePlacement(box,view,mini,topic){
   const centre=(box.left+box.right)/2;
   const left=clamp(centre-width/2,x+8,x+w-width-8);
   if(space<195 && (box.left-x>=width+20 || x+w-box.right>=width+20)){
-    panel.left=box.left-x>=width+20?box.left-width-12:box.right+12;
-    return {panel};
+    const onLeft=box.left-x>=x+w-box.right;
+    const available=onLeft?box.left-x:x+w-box.right;
+    const pointer=!mini && h>=44 && available>=width+40;
+    const gap=pointer?32:12;
+    panel.left=onLeft?box.left-width-gap:box.right+gap;
+    return {panel,side:onLeft?"left":"right",arrow:pointer?{
+      left:onLeft?box.left-29:box.right+3,
+      top:clamp((box.top+box.bottom)/2-13,y+4,y+h-30),
+    }:null};
   }
-  const arrow=!mini && space>=190;
+  const arrow=!mini && w>=40 && space>=148;
   const gap=arrow?32:6;
   const room=space-gap-8;
   panel.left=left;

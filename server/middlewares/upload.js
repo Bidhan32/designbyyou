@@ -55,6 +55,7 @@ class UploadStorage extends CloudinaryStorage {
   _removeFile(req, file, callback) {
     this.cloudinary.uploader.destroy(file.filename, {
       invalidate: true, disable_promises: true,
+      ...(file.privateGallery ? {type:"authenticated"} : {}),
     }, callback);
   }
 }
@@ -455,6 +456,46 @@ const uploadRegistration = multer({
  * =========================================================
  */
 
+const { randomUUID } = require("node:crypto");
+const privateGalleryStorage = new UploadStorage({
+  cloudinary,
+  params: {
+    type: "authenticated",
+    resource_type: "image",
+    public_id: req => "designbyyou_private_gallery/" + req.user.id + "/" + randomUUID(),
+    format: "webp",
+    allowed_formats: ["jpg", "jpeg", "png", "webp", "avif"],
+    overwrite: false,
+    transformation: imageTransformations.filter(step => !step.fetch_format),
+  },
+});
+
+const uploadDesignerGallery = multer({
+  storage: {
+    _handleFile(req, file, callback) {
+      // Visibility must precede the files so a private image never lands in public storage.
+      const visibility = req.body.visibility;
+      if (!["private", "public"].includes(visibility)) {
+        return callback(new multer.MulterError("LIMIT_UNEXPECTED_FILE", file.fieldname));
+      }
+      const privateGallery = visibility === "private";
+      const storage = privateGallery ? privateGalleryStorage : previewStorage;
+      storage._handleFile(req, file, (err, info) => {
+        if (err) return callback(err);
+        if (privateGallery) {
+          info.path = "/api/v1/designer/gallery-images/" + info.filename.split("/").pop();
+        }
+        callback(null, { ...info, privateGallery, designerUpload: true });
+      });
+    },
+    _removeFile(req, file, callback) {
+      previewStorage._removeFile(req, file, callback);
+    },
+  },
+  limits: creatorGalleryUploadLimits,
+  fileFilter: (req, file, callback) => imageFileFilter(req, file, callback, true),
+});
+
 const uploadCreatorGallery = multer({
   storage: previewStorage,
 
@@ -501,5 +542,6 @@ module.exports = {
   uploadPreview,
   uploadRegistration,
   uploadCreatorGallery,
+  uploadDesignerGallery,
   uploadDesign,
 };

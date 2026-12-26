@@ -1,5 +1,10 @@
 // Manual answers are available even when the model is offline. IDs map to real guides.
 const entries=[
+  ["wallet/credits",/top[\s-]?up|(?:buy|purchase|add|more) (?:ai )?credits?|credit packs?/i,
+    "Open Wallet and choose Buy AI credits. Select a one-time pack and review the total. For a pending purchase, check Purchase history before paying again.",
+    "Wallet \u092e\u093e Buy AI credits \u0916\u094b\u0932\u094d\u0928\u0941\u0938\u094d\u0964 Pack \u091b\u093e\u0928\u0947\u0930 \u092e\u0942\u0932\u094d\u092f \u0939\u0947\u0930\u094d\u0928\u0941\u0938\u094d\u0964 \u092b\u0947\u0930\u093f \u0924\u093f\u0930\u094d\u0928\u0941\u0905\u0918\u093f Purchase history \u091c\u093e\u0901\u091a\u094d\u0928\u0941\u0938\u094d\u0964",
+    "Wallet ma Buy AI credits kholnus. Pack ra price hernus. Feri tirnu aghi Purchase history check garnus."],
+  ["preview",/ai preview|preview with ai/i,"Open File and choose AI Preview. Review the displayed cost before generating.","File \u092e\u093e AI Preview \u0916\u094b\u0932\u0947\u0930 \u0932\u093e\u0917\u0924 \u0939\u0947\u0930\u094d\u0928\u0941\u0938\u094d\u0964","File ma AI Preview kholera cost hernus."],
   ["custom",/own fabric|custom brush|fabric.*brush|brush.*fabric|आफ्नो कपडा|आफ्नै कपडा|फेब्रिक ब्रस|add brush|aaf.*kapada.*brush/i,
     "Open Brushes, choose Add brush and select your fabric photo. Adjust repeat size, tap Use brush and draw on an unlocked layer.",
     "Brushes मा Add brush थिचेर आफ्नो कपडाको फोटो छान्नुहोस्। Repeat size मिलाएर Use brush थिच्नुहोस् र खुला लेयरमा कोर्नुहोस्।",
@@ -49,6 +54,14 @@ export function detectLanguage(text,preference,previous){
 export function localReply(question,topics,language,context,scope){
   // Prefer specific tasks over words such as "fabric" and "save".
   const preferred=[
+    ["wallet/credits",/top[\s-]?up|(?:buy|purchase|add|more) (?:ai )?credits?|credit packs?|credits?.*(?:kinne|thapne|kharid)/i],
+    ["wallet/credits",/credit.*(?:payment|paid|missing|purchase)|(?:payment|paid|missing|purchase).*credits?/i],
+    ["tracking",/track|manufactur|project progress/i],
+    ["bookings/new",/project only|pay later|booking fee|appointment/i],
+    ["bookings",/project only|track.*(?:project|order|booking)|manufactur|booking status|my bookings/i],
+    ["wallet",/payment|refund|balance|payout/i],
+    ["upload",/upload.*(?:sketch|design|gallery|cover)|(?:reorder|cover image|gallery order)/i],
+    ["trim",/(?:flat|2d|canvas).*(?:zip|button|stitch)|(?:zip|button|stitch).*(?:flat|2d|canvas)/i],
     ["custom",/fabric.*brush|brush.*fabric|own fabric|add brush/i],
     ["tools/sketch-to-image",/sketch/i],
     ["tools/text-to-image",/text.to.image/i],
@@ -69,6 +82,10 @@ export function localReply(question,topics,language,context,scope){
     ne:"File मा Add image छान्नुहोस्। फोटो छानेपछि क्यानभासमा एक पटक थिच्नुहोस्।",
     mixed:"File bata Add image chhannus. Photo select garera canvas ma tap garnus."
   }[language]};
+  if(id==="upload" && scope==="workspace" && language==="en" && topics.some(t=>t.id==="inventory")){
+    return {guide:id,answer:"Choose up to six images. Place sketches beside finished designs, label the views and select a cover. Check visibility before submitting."};
+  }
   const entry=entries.find(row=>row[0]===id);
-  return {guide:id,answer:entry?.[languageIndex[language]] || guide.steps[0].text};
+  const answer=entry?.[languageIndex[language]] || guide.steps?.[0]?.text;
+  return answer?{guide:id,answer}:null;
 }

@@ -21,7 +21,7 @@ async function run() {
         build.onResolve({filter:/components\/|api\/axios|DesignWorkspace$|MyImages$/}, args=>/generationImage$|useTrialPrompt$/.test(args.path) ? undefined : ({path:args.path,namespace:"mock"}));
         build.onLoad({filter:/.*/,namespace:"mock"}, args=>({contents:args.path.includes("axios")
           ? "export default {get:(...args)=>global.mockApi.get(...args),post:(...args)=>global.mockApi.post(...args)}"
-          : "export default function Stub(){return null}; export function ImagePicker(){return null}; export function useToolHandoff(){};export function useConfirmation(){};"}));
+          : "export default function Stub(){return null}; export function WorkspaceTip(){return null}; export function ImagePicker(){return null}; export function useToolHandoff(){};export function useConfirmation(){};"}));
       }}]
     });
     const mod = {};

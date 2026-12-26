@@ -17,7 +17,7 @@ const pitchCtrl = require("../controllers/designerPitchController");
 
 const { protect, authorize } = require("../middlewares/authMiddleware");
 
-const { uploadCreatorGallery, uploadDesign, uploadPreview } = require("../middlewares/upload");
+const { uploadDesignerGallery, uploadDesign, uploadPreview } = require("../middlewares/upload");
 
 const router = express.Router();
 
@@ -58,6 +58,7 @@ Everything below is intentionally designer-only.
 router.use(requireHandler("protect", protect));
 
 router.use(requireHandler("authorize('designer')", authorize("designer")));
+router.get("/gallery-images/:assetId", designerCtrl.getPrivateGalleryImage);
 
 router.get("/studio/categories", require("../controllers/creators/creatorController").getCreatorStudioCategories);
 router.patch("/my-inventory/:designId/cover", require("../controllers/uploadCover"));
@@ -116,7 +117,7 @@ allow_remix       = false
 router.post(
   "/upload",
 
-  uploadCreatorGallery.array("preview", 6),
+  uploadDesignerGallery.array("preview", 6),
 
   requireHandler(
     "designerCtrl.uploadShowcaseDesign",
@@ -131,7 +132,7 @@ Temporary compatibility route for older frontend code.
 router.post(
   "/marketplace/upload",
 
-  uploadCreatorGallery.array("preview", 6),
+  uploadDesignerGallery.array("preview", 6),
 
   requireHandler(
     "designerCtrl.uploadShowcaseDesign",

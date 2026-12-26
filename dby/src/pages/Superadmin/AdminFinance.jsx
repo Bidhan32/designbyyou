@@ -1,3 +1,4 @@
+import {creditStatus} from "../../components/creditStatus";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import API from "../../api/axios";
@@ -196,6 +197,17 @@ function PayPalCheck({ row, onSaved }) {
 }
 
 function Queue({ tab }) {
+  const [checking,setChecking]=useState(null);
+  async function checkPayment(id){
+    if(checking)return;
+    setChecking(id);
+    try{
+      const {data}=await API.post(base+"/credit-packs/"+id+"/check",{},{timeout:65000});
+      setMessage(data.state==="changed"?"Already checked or in progress. Refresh for the latest status.":"Payment check finished. See the updated status.");
+      refresh();
+    }catch{setMessage("Payment check unavailable. Refresh before retrying.");}
+    finally{setChecking(null);}
+  }
   const [status, setStatus] = useState("pending");
   const [offset, setOffset] = useState(0);
   const [revision, setRevision] = useState(0);
@@ -208,7 +220,7 @@ function Queue({ tab }) {
   }
   useEffect(() => {
     const controller = new AbortController();
-    API.get(`${base}/${endpoints[tab]}`, { params: { limit: 25, offset, ...(tab === "payouts" ? { status } : {}) }, signal: controller.signal })
+    API.get(`${base}/${endpoints[tab]}`, { params: { limit: 25, offset, ...(tab === "payouts" ? { status } : tab==="credits"?{review:status==="review"}:{}) }, signal: controller.signal })
       .then(({ data }) => {
         if (!Array.isArray(data.data)) throw new Error("Unexpected queue response");
         if (!controller.signal.aborted) setRows(data.data);
@@ -219,6 +231,7 @@ function Queue({ tab }) {
   }, [tab, status, offset, revision]);
   return <section className="space-y-3 text-sm">
     <div className="flex flex-wrap items-center justify-between gap-2">
+      {tab==="credits" && <label><input type="checkbox" checked={status==="review"} onChange={e=>{setStatus(e.target.checked?"review":"all");setOffset(0);refresh();}}/> Unresolved only</label>}
       {tab === "payouts" ? <label>Status <select className={button} value={status} onChange={e => { setStatus(e.target.value); setOffset(0); refresh(); }}>
         {["pending","processing","completed","failed","cancelled"].map(s => <option key={s}>{s}</option>)}</select></label> :
         <h2 className="font-semibold">{tab === "banks" ? "Awaiting verification" : tabs[tab]}</h2>}
@@ -229,8 +242,12 @@ function Queue({ tab }) {
       <ul className="divide-y divide-line rounded-md border border-line bg-surface">{rows.map(row =>
         <li className="p-3" key={row.id}>{tab === "credits" ? <div className="space-y-1 break-words text-sm">
           <strong>{row.credits} credits &middot; USD {(row.amount_cents/100).toFixed(2)} &middot; {row.provider}</strong>
-          <p>{row.disputed?"Under review":row.refunded_cents===row.amount_cents?"Refunded":row.refunded_cents?"Partially refunded":"Paid"} &middot; {new Date(row.paid_at).toLocaleString()}</p>
-          <p>Creator {row.creator_id}</p><p>Payment {row.capture_id}</p>
+          <p>{creditStatus(row)} &middot; {new Date(row.paid_at||row.created_at).toLocaleString()}</p>
+          <p>Creator {row.creator_id}</p><p>Order {row.provider_order}</p>
+          {row.capture_id && <p>Payment {row.capture_id}</p>}
+          {row.last_checked_at && <p>Last checked {new Date(row.last_checked_at).toLocaleString()}</p>}
+          {row.next_check_at && <p>Next check {new Date(row.next_check_at).toLocaleString()}</p>}
+          {!row.paid_at && <button type="button" disabled={!!checking} className={button} onClick={()=>checkPayment(row.id)}>{checking===row.id?"Checking...":"Check with provider"}</button>}
           {!!row.refunded_cents && <p>Refunded USD {(row.refunded_cents/100).toFixed(2)}</p>}
         </div> : tab === "paypal" ? <PayPalCheck row={row} onSaved={msg => { setMessage(msg); refresh(); }} /> : tab === "followups" ? <div className="space-y-1 break-words">
           <strong>{row.status==="funded" ? "Designer response overdue" : row.status.startsWith("review") ? "Creator review overdue" : "Delivery overdue"}</strong>

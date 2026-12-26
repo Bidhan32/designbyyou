@@ -13,6 +13,9 @@ export function workspaceTopics(role,pathname){
   }
   const folder=(key,text)=>step('main a[href="'+base+'projects/'+key+'"]',text);
   if(creator){
+    add("wallet/credits","Buy AI credits","One-time packs and payment history",
+      step('main fieldset:has(input[name="credits"])',"Select a credit pack. Check its price and the number of credits before continuing.","Wait for the credit packs to load."),
+      step("main h2","Review Purchase history. If a payment is pending, use Check payment before paying again.","Refresh once your payment details are available."));
     add("showcase","My Runway","Manage garments and try on a look",
       byId("photo","Add your fitting photo or change the current one. Return to the runway after choosing a photo.","Return from photo management to view the runway."),
       step(".rw-closet .rw-link","Manage lets you change the rack. Choose Done when you finish."),
@@ -69,7 +72,7 @@ export function workspaceTopics(role,pathname){
       folder("technical-packs","Open a technical pack to edit production details, print a PDF or prepare a booking attachment.")]:
       [folder("published","Review designs currently published to Showcase.")]));
   add("upload","Upload a design","Images, descriptions and visibility",
-    byId("upload-image",creator?"Choose up to six images. The first is the default cover. Use the cover control on another image to feature it.":"Choose a clear image for your design."),
+    byId("upload-image",creator?"Choose up to six images. The first is the default cover. Use the cover control on another image to feature it.":"Choose up to six images. Place each sketch beside its finished look, label the views and select a cover."),
     step(creator?'[data-help="upload-title"]':"#design-title","Add a descriptive title, explain the garment and pick the most relevant category."),
     step(creator?'[data-help="visibility"]':"#designer-upload-visibility","Review who can see the design. Choose private for work in progress. Only submit when you are ready."));
   add("bookings","Bookings and progress",creator?"Find a booking and follow production":"Find requests and update progress",

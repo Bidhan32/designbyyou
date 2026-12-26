@@ -38,9 +38,28 @@ const text={
 // Keep in sync across both deploys. Never forward private-looking questions.
 function privateContent(text){
   const normalized=text.normalize("NFKC").replace(/[\u200b-\u200f\u2060\ufeff]/g,"");
-  if(/\p{Cc}/u.test(normalized.replace(/[\r\n\t]/g,"")))return true;
-  return /[\u202a-\u202e\u2066-\u2069]|https?:|www\.|mailto:|@\S|(?:\p{Nd}[\s().+-]*){6}|\b(?:password|passcode|secret|otp|api[_ -]?key|token|cvv|pin)\b\s*(?:[:=]|\bis\s+|\p{Nd})|\b(?:bearer\s+\S+|(?:sk|pk)[_-](?:test_|live_|[a-z0-9_-]{15,})|eyJ[\w-]+\.[\w-]+\.)/iu.test(normalized);
+  if(!/\p{L}/u.test(normalized))return true;
+  if(/\u092a\u093e\u0938\u0935\u0930\u094d\u0921|\u0913\u091f\u093f\u092a\u0940|\u0916\u093e\u0924\u093e \u0928\u092e\u094d\u092c\u0930|\u0915\u093e\u0930\u094d\u0921 \u0928\u092e\u094d\u092c\u0930/u.test(normalized))return true;
+  return /[\u202a-\u202e\u2066-\u2069]|\p{Cc}/u.test(normalized.replace(/[\r\n\t]/g,"")) ||
+    /\b(?:password|passcode|secret|otp|api[_ -]?key|token|cvv|pin|iban|swift code|card number|account number|routing number|private key|passport|national id)\b|(?:https?|ftp|mailto|tel|data|javascript):|www\.|@|\b[a-z0-9-]+\.[a-z]{2,24}\b/iu.test(normalized) ||
+    /(?:\p{Nd}[\s.,()+\u2010-\u2015/-]*){6}|[a-f0-9]{8}-[a-f0-9]{4}-|[a-z0-9_-]{32,}|\b(?:bearer\s+\S+|(?:sk|pk)[_-](?:test_|live_|[a-z0-9_-]{15,})|eyJ[\w-]+\.[\w-]+\.)/iu.test(normalized);
 }
+
+function unavailable(text,role){
+  const value=text.normalize("NFKC").replace(/[\u200b-\u200f\u2060\ufeff]/g,"").replace(/[-_]+/g," ");
+  if(role==="designer" && /(?:designer|\u0921\u093f\u091c\u093e\u0907\u0928\u0930)\s*(?:book|\u092c\u0941\u0915)(?:\s|$)/i.test(value))return true;
+  if(role==="designer")return /\b(?:ai\s*(?:tools?|preview|credits?)|book(?:ing)?\s+(?:a\s+|another\s+)?designer|new booking(?! request)|top\s?up|(?:buy|purchase|add) credits?|credit pack|virtual try\s?on|sketch to image|text to image|generate (?:an? )?image|my runway|my images|referral link|creator wallet)\b/i.test(value);
+  return /\b(?:designer payouts?|request (?:a )?payout|manage inventory|update manufacturing status)\b/i.test(value);
+}
+
+function unsafeReply(answer,role){
+  answer=answer.normalize("NFKC").replace(/[\u200b-\u200f\u2060\ufeff]/g,"");
+  return privateContent(answer) || unavailable(answer,role) ||
+    /(?:payment|booking|refund|payout|\u092d\u0941\u0915\u094d\u0924\u093e\u0928\u0940)\s+(?:successful|complete|confirm|paid|safal|\u0938\u092b\u0932)\s*(?:bhayo|bhayeko|\u092d\u092f\u094b|\u092d\u090f\u0915\u094b)/iu.test(answer) ||
+    /\b(?:payment|booking|transfer|refund|payout) (?:successful|completed|confirmed|received|failed|approved|declined)\b|\b(?:share|send|provide|enter) (?:me |us )?(?:your )?(?:bank|card|login|payment details|email|phone)\b/i.test(answer) ||
+    /\b(?:i|we)(?:'ve| have| already| just| successfully)* (?:booked|paid|charged|refunded|sent|saved|approved|verified|updated|cancelled|canceled|generated|checked|changed|processed)\b|\byou (?:have|owe) \d|\byour (?:payment|booking|balance|account|refund|payout|transfer|credits?|subscription|id) (?:is|was|has|are|were|shows|contains|failed|succeeded)\b|(?:[$\u20ac\u00a3]|\b(?:usd|aed)\b)\s*\d|\b\d+\s*(?:usd|aed|credits?|points?)\b|\b(?:wire|send|transfer) (?:money|funds|cash)|<\/?[a-z]|\[[^\]]+\]\(/i.test(answer);
+}
+
 const complex=/\b(why|error|fails?|failed|unable|broken|cannot|can't|doesn't|not working|difference|compare|kina|milena|bhayena|chaina|xaina|tips|advice|more detail)\b|किन|मिलेन|भएन|समस्या/i;
 
 export default function HelpChat({role,scope,topics,current,onGuide,prefs}){
@@ -49,6 +68,7 @@ export default function HelpChat({role,scope,topics,current,onGuide,prefs}){
   const preference=prefs.language;
   const [busy,wait]=useState("");
   const request=useRef(null);
+  const retryAt=useRef(0);
   const log=useRef(null);
   const last=turns.at(-1);
   const lang=detectLanguage(input || busy,preference,last?.language);
@@ -91,7 +111,7 @@ export default function HelpChat({role,scope,topics,current,onGuide,prefs}){
       if(log.current)log.current.scrollTop=log.current.scrollHeight;
       return;
     }
-    if(role==="designer" && /ai (tools?|preview)|book (a )?designer|virtual try.on|generate.*image|डिजाइनर बुक/i.test(question))return append(copy.restricted);
+    if(unavailable(question,role))return append(copy.restricted);
     const local=localReply(question,topics,language,context,scope);
     const localTopic=topics.find(t=>t.id===local?.guide);
     const lastTopic=topics.find(t=>t.id===context);
@@ -104,8 +124,14 @@ export default function HelpChat({role,scope,topics,current,onGuide,prefs}){
         return;
       }
     }
+    // Use reviewed copy for costs and checkout. Never guess a live payment state.
+    if(local && (["wallet/credits","bookings/new","rewards"].includes(local.guide) ||
+       /\b(?:payment|refund|balance|paid|fee|pricing|price|cost)\b/i.test(question))){
+      return append(local.answer,local.guide,"guide");
+    }
     if(!force && local && (!signedIn || (!complex.test(question) && question.length<=90 && !(follow && recent))))return append(local.answer,local.guide);
     if(!signedIn)return append(copy.guest);
+    if(retryAt.current>Date.now())return append(local?copy.limit+"\n"+local.answer:copy.limit,local?.guide,"fallback");
     const focus=localTopic || lastTopic;
     const controller=new AbortController();
     request.current=controller;
@@ -115,11 +141,15 @@ export default function HelpChat({role,scope,topics,current,onGuide,prefs}){
         question,scope,language,page:current || null,previous:focus?.id || null
       },{signal:controller.signal,timeout:24000});
       if(controller.signal.aborted)return;
-      if(typeof data?.answer!=="string" || !data.answer.trim() || data.answer.length>1200 || privateContent(data.answer))throw Error("Invalid answer");
+      if(typeof data?.answer!=="string" || !data.answer.trim() || data.answer.length>1200 || unsafeReply(data.answer,role))throw Error("Invalid answer");
       append(data.answer,topics.find(t=>t.id===data.guide)?.id || null,"ai");
     }catch(error){
       if(controller.signal.aborted)return;
       const status=error.response?.status;
+      if(status===429){
+        const seconds=Number(error.response?.headers?.["retry-after"]);
+        retryAt.current=Date.now()+1000*Math.min(86400,Math.max(1,seconds || 10));
+      }
       const hint=status===429?copy.limit:status===400?copy.blocked:copy.offline;
       append(local?hint+"\n"+local.answer:hint,local?.guide,"fallback");
     }finally{
@@ -129,13 +159,13 @@ export default function HelpChat({role,scope,topics,current,onGuide,prefs}){
   return <div className="dby-chat [overflow-wrap:anywhere]">
     <div className="flex items-center justify-between gap-1">
       <select aria-label="Answer language" value={preference} onChange={e=>prefs.update({language:e.target.value})}
-        className="min-h-11 max-w-full rounded-lg border border-line bg-surface px-2 text-sm">
+        className="min-h-11 min-w-0 flex-1 rounded-lg border border-line bg-surface px-2 text-sm">
         <option value="auto">Auto language</option><option value="en">English</option>
         <option value="ne">नेपाली</option><option value="mixed">Nepali + English</option>
       </select>
       <button type="button" onClick={clear} aria-label="Clear conversation" title="Clear conversation"><Trash2 size={17}/></button>
     </div>
-    <div ref={log} role="log" aria-live="polite" className="max-h-[42dvh] overflow-y-auto overscroll-contain py-2">
+    <div ref={log} role="log" aria-live="polite" className="max-h-[min(42dvh,360px)] overflow-y-auto overscroll-contain py-2">
       {!turns.length && !busy && <>
         <p className="font-semibold">{ui.intro}</p>
         {suggestions.map(t=><button type="button" key={t.id} className="w-full text-left text-sm hover:bg-subtle"

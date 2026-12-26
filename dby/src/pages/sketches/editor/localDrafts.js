@@ -61,19 +61,30 @@ export function createDraftWriter({ owner, instance, storage = draftStorage, onE
       const row = { key: JSON.stringify([owner,instance,id]), owner, revision: state.revision, updatedAt: Date.now(),
         project: { schemaVersion: 2, document: state.document, layers: state.layers, objects: state.objects,
           activeLayerId: state.activeLayerId, symmetry: state.symmetry } };
-      latest.set(id,row);
-      // Drop superseded revisions before traversing large artwork metadata.
+      // Replace the pending snapshot in place. A slow IndexedDB write must not
+      // keep a promise and an entire artwork tree for every intermediate edit.
+      const pending = latest.get(id);
+      if (pending?.row) {
+        pending.row = row;
+        pending.revision = row.revision;
+        return queue;
+      }
+      const slot = { key:row.key, revision:row.revision, row };
+      latest.set(id,slot);
       return enqueue(() => {
-        if (latest.get(id) !== row) return;
-        const project = { ...row.project, objects: compactImageObjects(row.project.objects) };
-        return storage.put({ ...row, project });
+        if (latest.get(id) !== slot) return;
+        const snapshot = slot.row;
+        slot.row = null;
+        const project = { ...snapshot.project, objects: compactImageObjects(snapshot.project.objects) };
+        return storage.put({ ...snapshot, project });
       });
     },
     saved(id, revision) {
-      const row = latest.get(id);
-      if (!row || row.revision !== revision) return queue;
+      const slot = latest.get(id);
+      if (!slot || slot.revision !== revision) return queue;
+      slot.row = null;
       latest.delete(id);
-      return enqueue(() => storage.remove(row.key));
+      return enqueue(() => storage.remove(slot.key));
     },
     settled: () => queue,
   };

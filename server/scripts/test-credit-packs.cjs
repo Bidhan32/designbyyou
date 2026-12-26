@@ -5,6 +5,40 @@ const {sandboxDatabase}=require("./support/sandbox-database.cjs");
 const {isolatedServer}=require("./support/isolated-app.cjs");
 const {packs,paypalPaid,paypalAdjustment,stripeEvent}=require("../services/creditPacks");
 
+test("deployment upgrades existing credit purchases without changing balances and can restart",async t=>{
+  require("dotenv").config({quiet:true});
+  const engine=require("../database/migration-engine.cjs");
+  const beforeChecks=isolatedServer({overrides:{
+    "database/migration-engine.cjs":{
+      ...engine,
+      loadMigrations:dir=>engine.loadMigrations(dir).filter(m=>m.name.slice(0,4)<="0068"),
+    },
+  }}).load("scripts/support/sandbox-database.cjs");
+  const sandbox=await beforeChecks.sandboxDatabase();
+  t.after(()=>sandbox.dispose());
+  const client=await sandbox.pool.connect();
+  try{
+    const owner=randomUUID();
+    await client.query("INSERT INTO users(id,role,full_name,email,password_hash) VALUES($1,'creator','Test',$2,'test')",[owner,owner+"@example.invalid"]);
+    await client.query(`INSERT INTO ai_credit_purchases
+      (id,creator_id,provider,amount_cents,credits,provider_order,capture_id,paid_at,refunded_cents)
+      VALUES (gen_random_uuid(),$1,'stripe',500,100,'session','charge',now(),100),
+             (gen_random_uuid(),$1,'paypal',500,100,'order',NULL,NULL,0)`,[owner]);
+    const balance=async()=> (await client.query("SELECT pack_balance($1) AS n",[owner])).rows[0].n;
+    assert.equal(await balance(),80);
+    const {ensureTracking}=require("./ensure-booking-tracking.cjs");
+    await ensureTracking(client);
+    await ensureTracking(client);
+    assert.equal(await balance(),80);
+    const {rows}=await client.query(`SELECT provider,check_state,next_check_at IS NOT NULL AS scheduled
+      FROM ai_credit_purchases WHERE creator_id=$1 ORDER BY provider`,[owner]);
+    assert.deepEqual(rows,[
+      {provider:"paypal",check_state:"pending",scheduled:true},
+      {provider:"stripe",check_state:"verified",scheduled:false},
+    ]);
+  }finally{client.release();}
+});
+
 test("approved USD packs, verified grants, mixed usage, concurrent retries and refunds",async t=>{
   require("dotenv").config({quiet:true});
   assert.deepEqual(packs,{100:500,250:1000,600:2000,1500:4500});
@@ -120,4 +154,59 @@ test("checkout prices are server-owned and only the buyer can confirm",async t=>
   for(let n=0;n<2;n++)assert.equal((await post("/"+id+"/confirm",{orderId:"pp_mock"})).status,200);
   assert.equal(ppCalls,1);
   assert.equal((await db.query("SELECT pack_balance($1) AS n",[owner])).rows[0].n,600);
+});
+
+test("background checks recover captures once, reconcile earlier refunds, and never pay an approved order",async t=>{
+  require("dotenv").config({quiet:true});
+  const {sweep,checkById}=require("../services/creditChecks");
+  const sandbox=await sandboxDatabase();
+  t.after(()=>sandbox.dispose());
+  const db=sandbox.pool,owner=randomUUID();
+  await db.query("INSERT INTO users(id,role,full_name,email,password_hash) VALUES($1,'creator','Test',$2,'test')",[owner,owner+"@example.invalid"]);
+  const add=async(provider="paypal")=>{
+    const id=randomUUID();
+    await db.query(`INSERT INTO ai_credit_purchases(id,creator_id,provider,amount_cents,credits,provider_order,next_check_at)
+      VALUES($1,$2,$3,500,100,$1::uuid::text,now()-interval '1 minute')`,[id,owner,provider]);
+    return id;
+  };
+  const paidId=await add(),approved=await add(),offline=await add(),expired=await add("stripe");
+  const read=async id=>(await db.query("SELECT * FROM ai_credit_purchases WHERE id=$1",[id])).rows[0];
+  const balance=async()=> (await db.query("SELECT pack_balance($1) AS n",[owner])).rows[0].n;
+  let captures=0,verified=0;
+  const amount={currency_code:"USD",value:"5.00"};
+  const clients={paypal:{
+    captureOrder:()=>{captures++;},
+    getOrder:async id=>{
+      if(id===approved)return {id,status:"APPROVED"};
+      if(id===offline)throw Error("provider timeout");
+      verified++;
+      return {id,status:"COMPLETED",purchase_units:[{custom_id:"pack-"+id,reference_id:"pack-"+id,
+        payments:{captures:[{id:"cap",amount,status:"PARTIALLY_REFUNDED"}],
+          refunds:[{id:"early",status:"COMPLETED",amount:{...amount,value:"2.00"}}]}}]};
+    }
+  },stripe:{checkout:{sessions:{retrieve:async id=>({id,metadata:{credit_pack:id},status:"expired"})}}}};
+  await Promise.all([sweep(db,clients),sweep(db,clients)]);
+  assert.equal(captures,0);
+  assert.equal(verified,1);
+  const handler=require("../services/paypalSandboxWebhook").createWebhookHandler({db,
+    makeClient:()=>({...clients.paypal,verifyWebhook:async()=>true}),
+    env:{PAYPAL_SANDBOX_ENABLED:"true",PAYPAL_SANDBOX_CLIENT_ID:"fixture",PAYPAL_SANDBOX_CLIENT_SECRET:"fixture",
+      PAYPAL_SANDBOX_WEBHOOK_ID:"fixture",DB_HOST:"localhost",STRIPE_SECRET_KEY:"sk_test_fixture"}});
+  const replay={event_type:"PAYMENT.CAPTURE.COMPLETED",resource:{id:"cap",supplementary_data:{related_ids:{order_id:paidId}}}};
+  assert.equal(await handler({headers:{},body:Buffer.from(JSON.stringify(replay))},{sendStatus:code=>code}),204);
+  assert.equal(verified,1);
+  assert.equal(await balance(),60);
+  assert.equal((await read(paidId)).next_check_at,null);
+  assert.equal((await read(approved)).check_state,"pending");
+  assert.equal((await read(offline)).check_state,"review");
+  assert.ok((await read(offline)).next_check_at>new Date());
+  assert.equal((await read(expired)).check_state,"expired");
+  assert.equal(await checkById(db,paidId,clients),"changed");
+  await paypalAdjustment(db,"cap",{id:"early",status:"COMPLETED",amount:{...amount,value:"2.00"}});
+  assert.equal(await balance(),60);
+  await paypalAdjustment(db,"cap",{id:"later",status:"COMPLETED",amount:{...amount,value:"1.00"}});
+  assert.equal(await balance(),40);
+  await db.query("UPDATE ai_credit_purchases SET check_state='closed' WHERE id=$1",[approved]);
+  assert.equal(await checkById(db,approved,clients),"closed");
+  assert.equal(captures,0);
 });

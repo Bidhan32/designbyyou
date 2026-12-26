@@ -102,7 +102,8 @@ function createClient({ clientId, clientSecret, http = axios }, BASE, merchantId
 
 // Values supplied by the browser are never evidence of payment. Call this
 // only with an order obtained directly from PayPal and a quote from our DB.
-function verifyCapturedOrder(order, { bookingId, orderId, amountCents }) {
+function verifyCapturedOrder(order, { bookingId, orderId, amountCents }, expectedStatus="COMPLETED") {
+  if(!["COMPLETED","REFUNDED","PARTIALLY_REFUNDED"].includes(expectedStatus))return null;
   if (!Number.isSafeInteger(amountCents) || amountCents <= 0) return null;
   if (!orderId || order?.id !== orderId || order.status !== "COMPLETED") return null;
   if (!Array.isArray(order.purchase_units) || order.purchase_units.length !== 1) return null;
@@ -111,7 +112,7 @@ function verifyCapturedOrder(order, { bookingId, orderId, amountCents }) {
   const captures = unit.payments?.captures;
   if (!Array.isArray(captures) || captures.length !== 1) return null;
   const capture = captures[0];
-  if (!capture.id || capture.status !== "COMPLETED" || capture.amount?.currency_code !== "USD" ||
+  if (!capture.id || capture.status !== expectedStatus || capture.amount?.currency_code !== "USD" ||
       capture.amount?.value !== (amountCents / 100).toFixed(2)) return null;
   return { orderId: order.id, captureId: capture.id, amountCents };
 }

@@ -35,7 +35,7 @@ test("shared categories, filters, private uploads and owner corrections", async 
   const a = data.categories.find(c => c.slug === "test-a").id;
   const b = data.categories.find(c => c.slug === "test-b").id;
   const ids = [data.styles, data.garments, data.occasions].map(group => group.find(t => t.slug.startsWith("test-")).id);
-  const file = { path: "https://res.cloudinary.com/demo/image/upload/test.jpg", mimetype: "image/jpeg", size: 1234 };
+  const file = { filename: "test", path: "https://res.cloudinary.com/demo/image/upload/test.jpg", mimetype: "image/jpeg", size: 1234 };
   const common = { category_id: a, title: "Test design", description: "Example of a shared design", visibility: "public", showcase_term_ids: JSON.stringify(ids) };
   const body = { ...common, item_type: "Blouse", fit_type: "Regular Fit", size_category: "Standard Size", audience: "Women", wear_category: "Casual Wear", season: "All Season" };
   const upload = designer.uploadShowcaseDesign;

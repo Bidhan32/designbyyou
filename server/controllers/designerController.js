@@ -554,7 +554,20 @@ allow_remix       = false
 original_design_id = NULL
 =========================================================*/
 
+const gallery = require("../services/designerGallery");
+exports.getPrivateGalleryImage = (req, res) => gallery.serve(db, req, res);
+
 exports.uploadShowcaseDesign = async (req, res) => {
+  const transaction = { commitStarted: false };
+  try {
+    return await persistGallery(req, res, transaction);
+  } finally {
+    // A lost COMMIT response can still mean success. Never delete assets in that case.
+    if (!transaction.commitStarted) await gallery.discard(req.files || []);
+  }
+};
+
+async function persistGallery(req, res, transaction) {
   const ownerId = getAuthenticatedUserId(req);
   const visibility = req.body?.visibility ?? "public";
   if (!["public", "private"].includes(visibility)) {
@@ -567,6 +580,9 @@ exports.uploadShowcaseDesign = async (req, res) => {
   }
 
   const files = req.files || (req.file ? [req.file] : []);
+  if (files.some(file => file.designerUpload && file.privateGallery !== !publish)) {
+    return sendError(res, 400, "Gallery visibility changed during upload.");
+  }
   const fileError = files.length ? files.map(file=>validateUploadedPreview({file},{required:true})).find(Boolean) : "Select at least one image.";
   const cover=Number(req.body?.cover_index ?? 0);
   const labels=String(req.body?.image_labels || "").split("|");
@@ -693,6 +709,7 @@ exports.uploadShowcaseDesign = async (req, res) => {
         VALUES ($1,$2,$3,$4,$5)`,[result.rows[0].id,file.path,file.filename,index+1,labels[index]||null]);
     }
     await classification.save(client, result.rows[0], selection);
+    transaction.commitStarted = true;
     await client.query("COMMIT");
     return res.status(201).json({
       status: "success",
@@ -1814,6 +1831,7 @@ Fetch Designer Inventory
 =========================================================*/
 
 exports.getMyInventory = async (req, res) => {
+  res.set?.("Cache-Control", "private, no-store");
   const userId = getAuthenticatedUserId(req);
 
   if (!userId) {

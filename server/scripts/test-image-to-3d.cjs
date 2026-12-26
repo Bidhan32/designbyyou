@@ -91,7 +91,7 @@ test("3D handoff reserves once, stores privately, isolates owners and refunds fa
     } }).load("routes/creatorModelRoutes.js"));
     server = app.listen(0, "127.0.0.1"); await once(server, "listening");
     const url = "http://127.0.0.1:" + server.address().port + "/jobs";
-    const bytes = await sharp({ create: { width: 32, height: 32, channels: 3, background: "red" } }).avif().toBuffer();
+    const bytes = await sharp({ create: { width: 160, height: 160, channels: 3, background: "red" } }).avif().toBuffer();
     const create = (key, content = bytes) => {
       const body = new FormData(); body.append("credit_cost", "30"); body.append("request_key", key); body.append("image", new Blob([content], {type:"image/avif"}), "dress.avif");
       return fetch(url, {method:"POST", body});

@@ -3,7 +3,7 @@ const {verifyCapturedOrder}=require("./paypalSandbox");
 const packs=Object.freeze({100:500,250:1000,600:2000,1500:4500});
 const uuid=v=>typeof v==="string" && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(v);
 const validId=v=>typeof v==="string" && /^[\w-]{1,127}$/.test(v);
-const fields="id, creator_id, provider, provider_order, capture_id, amount_cents, credits, paid_at, refunded_cents, disputed, created_at";
+const fields="id, creator_id, provider, provider_order, capture_id, amount_cents, credits, paid_at, refunded_cents, disputed, created_at, check_state, last_checked_at, next_check_at, check_attempts";
 
 async function locked(db,id,run){
   const client=await db.connect();
@@ -18,19 +18,47 @@ async function locked(db,id,run){
   }catch(err){await client.query("ROLLBACK");throw err;}
   finally{client.release();}
 }
-async function paid(db,id,provider,orderId,captureId,cents,refunded=0,disputed=false){
+async function paid(db,id,provider,orderId,captureId,cents,refunded=0,disputed=false,intentId=null,refunds=[]){
   if(!uuid(id)||!validId(orderId)||!validId(captureId))throw Error("Missing payment identifiers");
   await locked(db,id,async(client,row)=>{
     if(row.provider!==provider || row.amount_cents!==cents || row.provider_order!==orderId ||
       (row.capture_id && row.capture_id!==captureId))throw Error("Credit purchase mismatch");
+    for(const [ref,cents] of refunds){
+      const inserted=await client.query(`INSERT INTO ai_credit_refunds(provider_refund,purchase_id,amount_cents)
+        VALUES ($1,$2,$3) ON CONFLICT(provider_refund) DO UPDATE SET amount_cents=EXCLUDED.amount_cents
+        WHERE ai_credit_refunds.purchase_id=$2 AND ai_credit_refunds.amount_cents=$3`,[ref,id,cents]);
+      if(!inserted.rowCount)throw Error("Refund mismatch");
+    }
     await client.query(`UPDATE ai_credit_purchases SET paid_at=coalesce(paid_at,now()),capture_id=$2,
-      refunded_cents=greatest(refunded_cents,$3),disputed=disputed OR $4 WHERE id=$1`,[id,captureId,refunded,disputed]);
+      refunded_cents=greatest(refunded_cents,$3),disputed=disputed OR $4,
+      stripe_intent=coalesce(stripe_intent,$5),check_state='verified',last_checked_at=now(),next_check_at=NULL,check_token=NULL
+      WHERE id=$1`,[id,captureId,refunded,disputed,intentId]);
   });
 }
 async function paypalPaid(db,row,order){
-  const result=verifyCapturedOrder(order,{bookingId:"pack-"+row.id,orderId:row.provider_order,amountCents:row.amount_cents});
+  const unit=order.purchase_units?.[0];
+  const capture=unit?.payments?.captures?.[0];
+  // A refund can arrive before the original capture notification. Reconstruct
+  // only from an authenticated order with a matching capture and refund total.
+  const adjusted=["REFUNDED","PARTIALLY_REFUNDED"].includes(capture?.status);
+  const result=verifyCapturedOrder(order,{bookingId:"pack-"+row.id,orderId:row.provider_order,amountCents:row.amount_cents},adjusted?capture.status:"COMPLETED");
   if(!result)throw Error("Capture not confirmed");
-  await paid(db,row.id,"paypal",result.orderId,result.captureId,result.amountCents);
+  let refunded=0;
+  const refunds=[];
+  if(capture.status==="REFUNDED")refunded=row.amount_cents;
+  else if(adjusted){
+    const seen=new Set();
+    for(const refund of unit.payments.refunds || []){
+      if(refund.status!=="COMPLETED" || !validId(refund.id) || seen.has(refund.id) ||
+        refund.amount?.currency_code!=="USD" || !/^\d+\.\d{2}$/.test(refund.amount.value))throw Error("Incomplete refund history");
+      seen.add(refund.id);
+      const cents=Math.round(Number(refund.amount.value)*100);
+      refunds.push([refund.id,cents]);
+      refunded+=cents;
+    }
+    if(!refunded || refunded>=row.amount_cents)throw Error("Incomplete refund total");
+  }
+  await paid(db,row.id,"paypal",result.orderId,result.captureId,result.amountCents,refunded,false,null,refunds);
 }
 async function paypalAdjustment(db,capture,refund){
   if(!validId(capture))return false;
@@ -46,7 +74,8 @@ async function paypalAdjustment(db,capture,refund){
     const cents=Math.round(Number(refund.amount.value)*100);
     const inserted=await client.query(`INSERT INTO ai_credit_refunds(provider_refund,purchase_id,amount_cents)
       VALUES($1,$2,$3) ON CONFLICT DO NOTHING`,[refund.id,row.id,cents]);
-    if(inserted.rowCount)await client.query("UPDATE ai_credit_purchases SET refunded_cents=refunded_cents+$2 WHERE id=$1",[row.id,cents]);
+    if(inserted.rowCount)await client.query(`UPDATE ai_credit_purchases SET refunded_cents=greatest(refunded_cents,
+      (SELECT sum(amount_cents) FROM ai_credit_refunds WHERE purchase_id=$1)) WHERE id=$1`,[row.id]);
   });
   return true;
 }
@@ -61,8 +90,12 @@ async function syncStripe(db,stripe,id,intentId){
     pi.amount_received!==pi.amount || !charge?.paid || !charge.captured || charge.payment_intent!==pi.id ||
     charge.currency!=="usd" || charge.amount_captured!==pi.amount || !Number.isInteger(charge.amount_refunded))
     throw Error("Invalid Stripe payment");
-  await db.query("UPDATE ai_credit_purchases SET stripe_intent=$2 WHERE id=$1",[id,pi.id]);
-  await paid(db,id,"stripe",session.id,charge.id,pi.amount,charge.amount_refunded,charge.disputed===true);
+  let hold=charge.disputed===true;
+  if(hold){
+    const disputes=await stripe.disputes.list({charge:charge.id,limit:100});
+    hold=disputes.has_more || !disputes.data.length || disputes.data.some(d=>d.status!=="won");
+  }
+  await paid(db,id,"stripe",session.id,charge.id,pi.amount,charge.amount_refunded,hold,pi.id);
 }
 async function stripeEvent(db,stripe,event){
   const object=event.data?.object;

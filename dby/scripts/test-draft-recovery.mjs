@@ -76,3 +76,23 @@ test("browser listing limits reads to the owner and keeps heavy project data out
   assert.ok(list.every(row=>row.owner==="alice" && !row.project));
   assert.equal((await draftStorage.get(list[0].key)).project.objects.photo.src,payload);
 });
+
+test("a slow database queues just the latest draft per document during a burst",async()=>{
+  let resume;
+  const writes=[];
+  const writer=createDraftWriter({owner:"a",instance:"tab",storage:{
+    async put(row){
+      writes.push(row.revision);
+      if(row.revision===1)await new Promise(resolve=>{resume=resolve;});
+    }
+  }});
+  writer.capture(state(1));
+  await Promise.resolve();
+  const pending=new Set();
+  for(let i=2;i<=300;i++)pending.add(writer.capture(state(i)));
+  assert.equal(pending.size,1);
+  writer.capture(state(301,"another"));
+  resume();
+  await writer.settled();
+  assert.deepEqual(writes,[1,300,301]);
+});

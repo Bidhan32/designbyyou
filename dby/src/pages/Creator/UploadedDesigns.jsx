@@ -1,3 +1,4 @@
+import GalleryImage from "../../components/GalleryImage";
 import {EditUpload} from "../../components/DesignGalleryImages";
 import DesignCategoryEditor from "./DesignCategoryEditor";
 import useDesignDiscovery from "./useDesignDiscovery";
@@ -35,7 +36,7 @@ function UploadCard({ design, role, published, onDeleted, onCover, discovery, on
   }
   return (
     <article className="overflow-hidden rounded-md border border-line bg-surface">
-      {cover && <img src={imageUrl(cover)} alt={design.title || "Uploaded design"} loading="lazy" className="aspect-video w-full bg-subtle object-contain" />}
+      {cover && <GalleryImage src={imageUrl(cover)} alt={design.title || "Uploaded design"} loading="lazy" className="aspect-video w-full bg-subtle object-contain" />}
       <div className="p-4">
         <p className="text-xs text-muted">{published ? (design.source_type === "fashion_editor" ? "Fashion Editor" : "Uploaded design") : design.is_public ? "Public" : "Private"}</p>
         <h2 className="mt-1 break-words font-semibold">{design.title || "Untitled design"}</h2>
@@ -57,7 +58,7 @@ function UploadCard({ design, role, published, onDeleted, onCover, discovery, on
                 aria-label={selected ? `Image ${index + 1} is the Showcase cover` : `Set image ${index + 1} as Showcase cover`}
                 disabled={!!saving || selected} onClick={() => changeCover(image)}
                 className={`overflow-hidden rounded-lg border text-xs font-medium ${selected ? "border-action text-action" : "border-line hover:border-action"}`}>
-                <img src={imageUrl(image.image_url)} alt="" loading="lazy" className="aspect-square w-full bg-subtle object-contain" />
+                <GalleryImage src={imageUrl(image.image_url)} alt="" loading="lazy" className="aspect-square w-full bg-subtle object-contain" />
                 <span className="flex min-h-11 items-center justify-center gap-1 px-1">
                   <Star size={15} className="shrink-0" fill={selected ? "currentColor" : "none"} />
                   {selected ? "Current cover" : saving === image.id ? "Saving…" : "Set as cover"}

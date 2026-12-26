@@ -84,14 +84,14 @@ function createWebhookHandler({ db, env = process.env, makeClient = paymentClien
       }
       if (event.event_type !== "PAYMENT.CAPTURE.COMPLETED") return res.sendStatus(204);
       const orderId = event.resource?.supplementary_data?.related_ids?.order_id;
-      if(orderId && (!event.resource?.custom_id || String(event.resource.custom_id).startsWith("pack-"))){
+      if (typeof orderId !== "string" || !/^[A-Za-z0-9_-]{1,127}$/.test(orderId)) return res.sendStatus(400);
+      if(!event.resource?.custom_id || String(event.resource.custom_id).startsWith("pack-")){
         const {rows:[pack]}=await db.query("SELECT * FROM ai_credit_purchases WHERE provider='paypal' AND provider_order=$1",[orderId]);
         if(pack){
           if(!pack.paid_at)await packs.paypalPaid(db,pack,await paypal.getOrder(orderId));
           return res.sendStatus(204);
         }
       }
-      if (typeof orderId !== "string" || !/^[A-Za-z0-9_-]{1,127}$/.test(orderId)) return res.sendStatus(400);
       const found = await db.query("SELECT booking_id, capture_id, status FROM public.booking_paypal_payments WHERE order_id = $1", [orderId]);
       if (!found.rows.length) return res.sendStatus(204);
       // A signed capture can arrive after the refund. Never reopen a settled payment.

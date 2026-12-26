@@ -1,4 +1,4 @@
-import { createViewportQueue, touchViewport } from "./touchViewport";
+import { createViewportQueue, touchViewport, wheelViewport } from "./touchViewport";
 import { numberOr, isFinitePoint, screenPointToDocumentPoint } from "./EditorCanvas.helpers.js";
 /*
 =========================================================
@@ -735,11 +735,11 @@ function EditorCanvas(
 
   const setViewport = useFashionEditorStore((state) => state.setViewport);
   const touchQueue = useMemo(() => createViewportQueue(setViewport), [setViewport]);
-  useEffect(() => touchQueue.cancel, [touchQueue]);
+  useEffect(() => touchQueue.cancel, [touchQueue, documentData.id]);
 
   const setZoom = useFashionEditorStore((state) => state.setZoom);
 
-  const panBy = useFashionEditorStore((state) => state.panBy);
+
 
   const fitDocumentToViewport = useFashionEditorStore(
     (state) => state.fitDocumentToViewport,
@@ -1222,8 +1222,11 @@ function EditorCanvas(
       documentData.height,
     ].join(":");
 
+    // A phone keyboard or browser toolbar changes height without changing the
+    // drawing surface width. Preserve the current zoom and position in that case.
+    const coarse = window.matchMedia?.("(pointer: coarse)")?.matches;
     const signature = autoFitOnResize
-      ? [documentSignature, containerSize.width, containerSize.height].join(":")
+      ? [documentSignature, containerSize.width, coarse ? "touch" : containerSize.height].join(":")
       : documentSignature;
 
     if (autoFitSignatureRef.current === signature) {
@@ -1241,6 +1244,8 @@ function EditorCanvas(
       if (!bounds || Math.round(bounds.width) !== containerSize.width ||
           Math.round(bounds.height) !== containerSize.height) return;
       autoFitSignatureRef.current = signature;
+      if (activeTouchPointersRef.current.size || panSessionRef.current ||
+          managerRef.current?.isInteracting() || touchQueue.pending()) return;
       const padding = Number.isFinite(Number(fitPadding))
         ? Math.max(
             0,
@@ -1268,6 +1273,7 @@ function EditorCanvas(
   }, [
     autoFit,
     autoFitOnResize,
+    touchQueue,
     fitPadding,
     containerSize.width,
     containerSize.height,
@@ -1784,8 +1790,7 @@ function EditorCanvas(
 
       const native = getNativeEvent(event);
       if (getPointerId(native) !== panSession.pointerId) return true;
-      const publish = isTouchEvent(native) ? touchQueue.schedule : setViewport;
-      publish({
+      touchQueue.schedule({
         x: panSession.startViewportX + (localPoint.x - panSession.startX),
 
         y: panSession.startViewportY + (localPoint.y - panSession.startY),
@@ -1793,7 +1798,7 @@ function EditorCanvas(
 
       return true;
     },
-    [setViewport, touchQueue],
+    [touchQueue],
   );
 
   const endPan = useCallback((event) => {
@@ -1828,8 +1833,8 @@ function EditorCanvas(
 
   const handlePointerDown = useCallback(
     (event) => {
+      touchQueue.flush();
       focusCanvas();
-
       publishPointerPosition();
 
       if (beginTouchGesture(event)) {
@@ -1842,7 +1847,7 @@ function EditorCanvas(
 
       managerRef.current?.handlePointerDown(event);
     },
-    [focusCanvas, publishPointerPosition, beginTouchGesture, startPan],
+    [touchQueue, focusCanvas, publishPointerPosition, beginTouchGesture, startPan],
   );
 
   // The brush manager still receives every sample. Only the cursor and
@@ -1984,31 +1989,11 @@ function EditorCanvas(
 
       const anchor = stage?.getPointerPosition?.();
 
-      const state = useFashionEditorStore.getState();
-
-      if (nativeEvent?.shiftKey) {
-        panBy(-numberOr(nativeEvent?.deltaY, 0), 0);
-
-        return;
-      }
-
-      if (!wheelZoom) {
-        panBy(
-          -numberOr(nativeEvent?.deltaX, 0),
-
-          -numberOr(nativeEvent?.deltaY, 0),
-        );
-
-        return;
-      }
-
-      const deltaY = clamp(numberOr(nativeEvent?.deltaY, 0), -240, 240);
-
-      const zoomFactor = Math.exp(-deltaY * 0.0018);
-
-      setZoom(state.viewport.zoom * zoomFactor, anchor);
+      if (panSessionRef.current || activeTouchPointersRef.current.size || managerRef.current?.isInteracting()) return;
+      const view = touchQueue.pending() || useFashionEditorStore.getState().viewport;
+      touchQueue.schedule(wheelViewport(view, anchor, nativeEvent, wheelZoom, MIN_ZOOM, MAX_ZOOM));
     },
-    [wheelZoom, panBy, setZoom],
+    [wheelZoom, touchQueue],
   );
 
   /*=====================================================
@@ -2030,6 +2015,7 @@ function EditorCanvas(
     =====================================================*/
 
   const fitCurrentView = useCallback(() => {
+    touchQueue.cancel();
     const padding = Number.isFinite(Number(fitPadding))
       ? Math.max(
           0,
@@ -2044,6 +2030,7 @@ function EditorCanvas(
 
     fitDocumentToViewport(containerSize.width, containerSize.height, padding);
   }, [
+    touchQueue,
     fitPadding,
     containerSize.width,
     containerSize.height,

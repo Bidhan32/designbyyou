@@ -2,10 +2,10 @@ import {guidePlacement} from "./guidePlacement";
 import HelpChat from "./HelpChat";
 import {useCallback,useEffect,useLayoutEffect,useRef,useState} from "react";
 import {createPortal} from "react-dom";
-import {ArrowDown,ArrowUp,Check,ChevronRight,ChevronLeft,Minus,X} from "lucide-react";
+import {ArrowDown,ArrowUp,ArrowLeft,ArrowRight,Check,ChevronRight,ChevronLeft,Minus,X} from "lucide-react";
 import "./Walkthrough.css";
 
-const visible=element=>element.getClientRects().length && getComputedStyle(element).visibility!=="hidden";
+const visible=element=>element.getClientRects().length && !element.closest('[hidden],[inert],[aria-hidden="true"]') && getComputedStyle(element).visibility!=="hidden";
 const find=selector=>Array.from(document.querySelectorAll(selector)).find(visible);
 function viewport(){
   const v=window.visualViewport;
@@ -34,6 +34,7 @@ function useTarget(step,advance) {
   useLayoutEffect(()=>{
     if(!step)return;
     let frame,target,previous;
+    const visual=window.visualViewport;
     const observer=new ResizeObserver(schedule);
     function measure(){
       frame=0;
@@ -47,18 +48,19 @@ function useTarget(step,advance) {
         }
       }
       const r=target?.getBoundingClientRect();
-      let left=r && Math.max(0,r.left),top=r && Math.max(0,r.top);
-      let right=r && Math.min(innerWidth,r.right),bottom=r && Math.min(innerHeight,r.bottom);
+      const {x,y,w,h}=viewport();
+      let left=r && Math.max(x,r.left),top=r && Math.max(y,r.top);
+      let right=r && Math.min(x+w,r.right),bottom=r && Math.min(y+h,r.bottom);
       // A drawer or scrollable catalogue may clip part of a large canvas.
       for(let node=target?.parentElement;node && node!==document.body;node=node.parentElement){
         const style=getComputedStyle(node);
-        if(style.display==="contents" || style.position==="fixed")break;
+        if(style.display==="contents")continue;
         const bounds=node.getBoundingClientRect();
-        if(style.overflowX!=="visible"){
+        if(style.overflowX && style.overflowX!=="visible"){
           left=Math.max(left,bounds.left);
           right=Math.min(right,bounds.right);
         }
-        if(style.overflowY!=="visible"){
+        if(style.overflowY && style.overflowY!=="visible"){
           top=Math.max(top,bounds.top);
           bottom=Math.min(bottom,bounds.bottom);
         }
@@ -72,7 +74,7 @@ function useTarget(step,advance) {
       if(!frame)frame=requestAnimationFrame(measure);
     }
     function click(event){
-      if(event.target.closest?.(".dby-help") || !step.click || !target || !event.target.closest?.(step.target) || target.matches(":disabled"))return;
+      if(event.target.closest?.(".dby-help") || !step.click || !target || event.target.closest?.(step.target)!==target || target.matches(':disabled,[aria-disabled="true"]'))return;
       // Let the editor run its own handlers. No synthetic clicks or document mutations.
       advance();
     }
@@ -83,6 +85,8 @@ function useTarget(step,advance) {
     const scroll=e=>{if(!e.target.closest?.(".dby-help"))schedule();};
     window.addEventListener("scroll",scroll,true);
     window.addEventListener("resize",schedule);
+    visual?.addEventListener("resize",schedule);
+    visual?.addEventListener("scroll",schedule);
     document.addEventListener("transitionend",schedule,true);
     document.addEventListener("click",click,true);
     measure();
@@ -92,6 +96,8 @@ function useTarget(step,advance) {
       cancelAnimationFrame(frame);
       window.removeEventListener("scroll",scroll,true);
       window.removeEventListener("resize",schedule);
+      visual?.removeEventListener("resize",schedule);
+      visual?.removeEventListener("scroll",schedule);
       document.removeEventListener("transitionend",schedule,true);
       document.removeEventListener("click",click,true);
     };
@@ -134,7 +140,10 @@ export default function Walkthrough({title,topics,prefs,onClose,pathname,onVisit
     setTopic(t);
     search("");
   }
-  const advance=useCallback(()=>{setIndex(i=>i+1);minimize(false);},[]);
+  const advance=useCallback(()=>{
+    setIndex(i=>Math.min(i+1,(topic?.steps?.length || 1)-1));
+    minimize(false);
+  },[topic]);
   const box=useTarget(step,advance);
   const close=useCallback(()=>{
     onClose();
@@ -152,8 +161,9 @@ export default function Walkthrough({title,topics,prefs,onClose,pathname,onVisit
     return ()=>window.removeEventListener("keydown",escape,true);
   },[close]);
   useLayoutEffect(()=>{
+    if(panel.current)panel.current.scrollTop=0;
     if(!topic)panel.current?.focus({preventScroll:true});
-  },[topic]);
+  },[topic,index,destination]);
   function menu(){
     setChat(false);
     setTopic(null);
@@ -167,12 +177,12 @@ export default function Walkthrough({title,topics,prefs,onClose,pathname,onVisit
   }
   const matches=topics.filter(t=>[t.title,t.description,t.group].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
   const view=useViewport();
-  const {panel:position,arrow,below}=guidePlacement(box,view,mini,topic);
-  const Arrow=below?ArrowUp:ArrowDown;
+  const {panel:position,arrow,below,side}=guidePlacement(box,view,mini,topic);
+  const Arrow=side==="left"?ArrowRight:side==="right"?ArrowLeft:below?ArrowUp:ArrowDown;
   return createPortal(<div className="dby-help">
     {box && !mini && <>
       <div aria-hidden="true" className="dby-help-focus" style={{left:box.left,top:box.top,width:box.right-box.left,height:box.bottom-box.top}}/>
-      {arrow && <Arrow aria-hidden="true" className="dby-help-arrow" size={26} strokeWidth={3}
+      {arrow && <Arrow aria-hidden="true" className={side?"dby-help-arrow horizontal":"dby-help-arrow"} size={26} strokeWidth={3}
         style={arrow}/>}
     </>}
     <section ref={panel} role="dialog" aria-label={title} tabIndex={-1} style={topic || window.visualViewport?position:undefined}

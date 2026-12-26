@@ -1,3 +1,4 @@
+import GalleryImage from "../../components/GalleryImage";
 import {WorkspaceTip} from "../../components/GuideTip";
 import DesignCategoryEditor from "../Creator/DesignCategoryEditor";
 import useDesignDiscovery from "../Creator/useDesignDiscovery";
@@ -363,7 +364,7 @@ function InventoryImage({ src, alt, className = "" }) {
   }
 
   return (
-    <img
+    <GalleryImage
       src={src}
       alt={alt}
       loading="lazy"

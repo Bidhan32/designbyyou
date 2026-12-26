@@ -1,3 +1,5 @@
+import { watchPreviewContext } from "./previewContext";
+import { createTexturePool, textureConfig, sameTexture } from "./regionTextures";
 import {validHardware,detailAtRay,buildHardware,releaseHardware,pinHit,traceSurface,openFabric} from "./hardware3D";
 import {useHardware} from "./useHardware";
 import { useConfirmation } from "../../../components/ConfirmationProvider";
@@ -155,6 +157,7 @@ function Model({ shape, hardware, onHardwarePick, onHardwareSelect, brush, fitte
     const ownedGeometries = [];
     const ownedMaterials = [];
     const activeTextures = new Map();
+    const texturePool = createTexturePool();
     const appliedConfig = new Map();
     const initialEmissive = new Map();
     const originalShading = new Map();
@@ -213,7 +216,7 @@ function Model({ shape, hardware, onHardwarePick, onHardwareSelect, brush, fitte
     projectPrint(meshesByRegion,bounds,size);
     instance.position.sub(center);
     return { instance, size, scale, meshesByRegion, materialsByRegion, ownedGeometries,
-      ownedMaterials, initialEmissive, originalShading, activeTextures, appliedConfig };
+      ownedMaterials, initialEmissive, originalShading, texturePool, activeTextures, appliedConfig };
   }, [scene, templateId]);
 
   const binding = useMemo(() => {
@@ -294,27 +297,36 @@ function Model({ shape, hardware, onHardwarePick, onHardwareSelect, brush, fitte
   useEffect(() => {
     let cancelled = false;
     let textureFailed = false;
+    const pending = new Set();
     const tasks = regions.map(async ({ id }) => {
       const materials = prepared.materialsByRegion.get(id) || [];
       if (!materials.length) return;
       const colour = safeColour(colours?.[id]);
       const raw=artwork?.[id];
       const entry=raw?.continuous?{...raw,source:raw.continuous}:raw;
-      const config = {
-        continuous:!!entry?.continuous, colour, source: entry?.source || "", type: entry?.type || "",
-        scale: entry?.scale, rotation: entry?.rotation,
-        offsetX: entry?.offsetX, offsetY: entry?.offsetY,
-        opacity: entry?.opacity, fit: entry?.fit,
-        panelBox: entry?.panelBox,
-      };
-      const previous = prepared.appliedConfig.get(id);
-      if (previous && Object.keys(config).every((key) => Object.is(previous[key], config[key]))) return;
+      const config = textureConfig(colour, entry);
+      if (sameTexture(prepared.appliedConfig.get(id), config)) return;
       let nextMap = null;
+      let lease;
       if (entry?.source) {
-        try { nextMap = await createRegionTexture(templateId, id, colour, entry); if(nextMap && entry.continuous)nextMap.channel=1; }
-        catch (error) { textureFailed = true; onErrorRef.current?.(error); }
+        lease = prepared.texturePool.acquire(config, () => createRegionTexture(templateId, id, colour, entry));
+        pending.add(lease);
+        try {
+          nextMap = await lease.ready;
+          if (cancelled) return;
+          if (!nextMap) throw new Error("Unable to prepare garment texture.");
+          if (entry.continuous) nextMap.channel = 1;
+        } catch (error) {
+          lease.release();
+          if (!cancelled && !textureFailed) {
+            textureFailed = true;
+            onErrorRef.current?.(error);
+          }
+          return;
+        } finally {
+          pending.delete(lease);
+        }
       }
-      if (cancelled) { nextMap?.dispose(); return; }
       const previousMap = prepared.activeTextures.get(id);
       for (const material of materials) {
         material.map = nextMap;
@@ -326,11 +338,10 @@ function Model({ shape, hardware, onHardwarePick, onHardwareSelect, brush, fitte
         material.color?.set(nextMap ? "#ffffff" : colour);
         material.needsUpdate = true;
       }
-      if (nextMap) prepared.activeTextures.set(id, nextMap);
+      if (lease) prepared.activeTextures.set(id, lease);
       else prepared.activeTextures.delete(id);
-      if (entry?.source && !nextMap) prepared.appliedConfig.delete(id);
-      else prepared.appliedConfig.set(id, config);
-      if (previousMap && previousMap !== nextMap) previousMap.dispose();
+      prepared.appliedConfig.set(id, config);
+      previousMap?.release();
       invalidate();
     });
     if (onSnapshot) void Promise.all(tasks).then(async () => {
@@ -352,9 +363,12 @@ function Model({ shape, hardware, onHardwarePick, onHardwareSelect, brush, fitte
           modelBlob = new Blob([data], { type: "model/gltf-binary" });
         }
         if (!cancelled) onSnapshot(image, modelBlob);
-      } catch { onSnapshot(null); }
+      } catch { if (!cancelled) onSnapshot(null); }
     });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      pending.forEach(lease => lease.release());
+    };
   }, [prepared, colours, artwork, invalidate, regions, templateId, onSnapshot, exportModel, gl, renderScene, camera]);
 
   // Read Three.js transforms on its frame lifecycle, after model refs are attached.
@@ -413,7 +427,9 @@ function Model({ shape, hardware, onHardwarePick, onHardwareSelect, brush, fitte
   }, [prepared, wireframe, invalidate]);
 
   useEffect(() => () => {
-    prepared.activeTextures.forEach((texture) => texture.dispose());
+    prepared.activeTextures.forEach(lease => lease.release());
+    prepared.activeTextures.clear();
+    prepared.appliedConfig.clear();
     prepared.ownedGeometries.forEach((geometry) => geometry.dispose());
     prepared.ownedMaterials.forEach((material) => material.dispose());
   }, [prepared]);
@@ -549,6 +565,38 @@ function CameraControls({ view, revision, cameraMemory, garmentKey, placementMod
     minPolarAngle={0.08} maxPolarAngle={Math.PI - 0.08}/>;
 }
 
+function PreviewContext({ onPause }) {
+  const { gl, invalidate } = useThree();
+  useEffect(() => watchPreviewContext(gl.domElement, invalidate, onPause), [gl, invalidate, onPause]);
+  return null;
+}
+
+function InteractivePreview({ modelUrl, onError, children }) {
+  const [paused, setPaused] = useState(false);
+  const [attempt, retry] = useState(0);
+  function restart() {
+    setPaused(false);
+    retry(n => n + 1);
+  }
+  return <>
+    <ViewerErrorBoundary key={attempt} onError={onError} retry={() => {
+      useGLTF.clear(modelUrl);
+      restart();
+    }}>
+      <Canvas dpr={[1, 1.5]} frameloop="demand" camera={{ position: CAMERAS.perspective, fov: 35, near: 0.1, far: 80 }}
+        gl={{ alpha: true, antialias: true, powerPreference: "high-performance" }} style={{ height: "100%", width: "100%" }}>
+        <PreviewContext onPause={setPaused}/>
+        {children}
+      </Canvas>
+    </ViewerErrorBoundary>
+    {paused && <div role="status" className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-surface p-4 text-center text-ink">
+      <strong>3D preview paused</strong>
+      <p className="text-sm">Wait for the preview to return or restart it here.</p>
+      <button type="button" className={BTN} onClick={restart}>Restart 3D preview</button>
+    </div>}
+  </>;
+}
+
 class ViewerErrorBoundary extends Component {
   constructor(props) { super(props); this.state = { error: null }; }
   static getDerivedStateFromError(error) { return { error }; }
@@ -557,8 +605,10 @@ class ViewerErrorBoundary extends Component {
     if (!this.state.error) return this.props.children;
     return <div role="alert" className="flex h-full flex-col items-center justify-center gap-3 p-4 text-center text-action">
       <strong>3D model could not be loaded.</strong>
-      <span className="text-xs">Check the garment GLB under public/models/garments.</span>
-      <span className="break-all text-xs">{String(this.state.error?.message || "Unknown error")}</span>
+      {this.props.retry && <>
+        <span className="text-xs">Check your connection or switch back to 2D to keep editing.</span>
+        <button type="button" className={BTN} onClick={this.props.retry}>Retry 3D preview</button>
+      </>}
     </div>;
   }
 }
@@ -1620,9 +1670,7 @@ export default function Garment3DViewer({
           onPointerCancelCapture={() => regionClickGuardRef.current.cancel()}
           data-guide="model" onPointerLeave={() => regionClickGuardRef.current.leave()}
         >
-          <ViewerErrorBoundary key={resolvedModelUrl} onError={onError}>
-            <Canvas dpr={[1, 1.5]} frameloop="demand" camera={{ position: CAMERAS.perspective, fov: 35, near: 0.1, far: 80 }}
-              gl={{ alpha: true, antialias: true, powerPreference: "high-performance" }} style={{ height: "100%", width: "100%" }}>
+          <InteractivePreview key={resolvedModelUrl} modelUrl={resolvedModelUrl} onError={onError}>
               <ambientLight intensity={1.4}/><hemisphereLight args={["#ffffff", "#475569", 1.4]}/>
               <directionalLight position={[4, 6, 6]} intensity={2.5}/>
               <directionalLight position={[-5, 2, -4]} intensity={1.5}/>
@@ -1640,8 +1688,7 @@ export default function Garment3DViewer({
               </Suspense>
               <CameraControls cameraMemory={cameraMemory} garmentKey={garmentKey} view={view} revision={revision} placementMode={sculpt || (placementMode && canPlaceArtwork)}
                 transformMode={transformMode && canPlaceArtwork} onCameraChange={handleCameraChange}/>
-            </Canvas>
-          </ViewerErrorBoundary>
+          </InteractivePreview>
           <div hidden={details.active} className="pointer-events-none absolute left-3 top-3 rounded-md border border-line bg-subtle px-3 py-2 text-[10px] text-ink">
             <div className="font-semibold">{selectedRegions.length === 1
               ? `Selected: ${regions.find((r) => r.id === selectedRegions[0])?.label || "1 region"}`

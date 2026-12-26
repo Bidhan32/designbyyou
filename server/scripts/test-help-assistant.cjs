@@ -131,3 +131,69 @@ test("closing a response aborts the provider without writing an error",async t=>
   assert.equal(res.payload,undefined);
   assert.equal(res.listenerCount("close"),0);
 });
+
+test("reject private identifiers, unsupported tools and fabricated account results",async t=>{
+  enabled(t);
+  const blocked=["\u092a\u093e\u0938\u0935\u0930\u094d\u0921 1234","designer book kasari garne","Open my invoice at example.xyz","Can I send my IBAN?",
+    "Booking 09c7fcc1-abcd-47fb-ae16-e33827717492","OTP 4321","card 12-34-56",
+    "Open AI tools","Buy credits","Sketch-to-Image","Can I book a designer?"];
+  for(const question of blocked)assert.equal(prepare({...body,question},"designer"),null,question);
+  assert.ok(prepare({...body,question:"How do I accept a new booking request?"},"designer"));
+  assert.ok(prepare({...body,scope:"workspace",page:"wallet/credits"},"creator"));
+  assert.equal(prepare({...body,scope:"workspace",page:"wallet/credits"},"designer"),null);
+  for(const answer of ["Open AI Preview","You have 500 credits","I refunded the booking",
+    "Payment safal bhayo","Your payment is complete","Payment confirmed","Send your bank details","Pay $99",
+    "Open AI\u200b Tools","Use example.xyz"]){
+    const res=response();
+    await createAssistant(async()=>({answer}))(req("designer"),res);
+    assert.equal(res.statusCode,502,answer);
+  }
+});
+
+test("replay is account and context specific, expires and never bypasses the kill switch",async t=>{
+  enabled(t);
+  let now=100000, calls=0;
+  t.mock.method(Date,"now",()=>now);
+  const handler=createAssistant(async()=>{calls++;return {answer:"Choose Layers.",guide:"layers"};});
+  const ask=async (owner,role="creator",fields={})=>{
+    const res=response();
+    await handler({user:{id:owner,role},body:{...body,...fields}},res);
+    return res.statusCode;
+  };
+  assert.equal(await ask("a"),200);
+  assert.equal(await ask("a"),200);
+  assert.equal(calls,1);
+  await ask("b");
+  await ask("a","designer");
+  await ask("a","creator",{language:"mixed"});
+  await ask("a","creator",{previous:"draw"});
+  assert.equal(calls,5);
+  now+=60001;
+  await ask("a");
+  assert.equal(calls,6);
+  process.env.DBY_ASSISTANT_ENABLED="false";
+  assert.equal(await ask("a"),503);
+});
+
+test("global hourly cap counts outbound attempts, allows cached replies and recovers",async t=>{
+  enabled(t);
+  const previous=process.env.DBY_ASSISTANT_HOURLY_LIMIT;
+  process.env.DBY_ASSISTANT_HOURLY_LIMIT="1";
+  t.after(()=>{if(previous===undefined)delete process.env.DBY_ASSISTANT_HOURLY_LIMIT;
+    else process.env.DBY_ASSISTANT_HOURLY_LIMIT=previous;});
+  let now=0, calls=0;
+  t.mock.method(Date,"now",()=>now);
+  const handler=createAssistant(async()=>{calls++;return {answer:"Choose Layers."};});
+  await handler(req(),response());
+  const replay=response();
+  await handler(req(),replay);
+  assert.equal(replay.payload.answer,"Choose Layers.");
+  const limited=response();
+  await handler(req("designer"),limited);
+  assert.equal(limited.statusCode,429);
+  assert.equal(limited["Retry-After"],"3600");
+  assert.equal(calls,1);
+  now+=3600000;
+  await handler(req("designer"),response());
+  assert.equal(calls,2);
+});

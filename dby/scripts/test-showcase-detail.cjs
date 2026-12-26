@@ -83,6 +83,48 @@ function Probe() { location = useLocation(); return null; }
   assert.ok(button("Compare images"));
   await click(button("Compare images"));
   assert.match(document.querySelector('[aria-label="Compare design images"] [aria-pressed="true"]').textContent,/Front/);
+  globalThis.sessionStorage = window.sessionStorage;
+  let decoded;
+  globalThis.Image = class {
+    naturalWidth = 400;
+    naturalHeight = 500;
+    async decode(){ decoded = this.src; }
+  };
+  window.HTMLCanvasElement.prototype.getContext = () => ({ drawImage(){} });
+  window.HTMLCanvasElement.prototype.toDataURL = () => "data:image/png;base64,AAAA";
+  await mount("creator",{images,watermarked_preview_url:images[1].image_url});
+  await click(button("Images"));
+  await click(document.querySelectorAll('[aria-label="Compare design images"] button')[2]);
+  const surface = document.querySelector('img[src="https://example.test/image2.png"]').parentElement;
+  async function touch(type, x, y) {
+    const point = {clientX:x,clientY:y,identifier:1};
+    await act(async()=>surface.dispatchEvent(Object.assign(new Event(type,{bubbles:true}), {
+      touches:type==="touchstart"?[point]:[],changedTouches:[point]
+    })));
+  }
+  await touch("touchstart",100,100);
+  await touch("touchend",40,300);
+  assert.ok(document.body.textContent.includes("Booking image 3 of 4"));
+  await touch("touchstart",100,100);
+  await touch("touchend",15,110);
+  assert.ok(document.body.textContent.includes("Booking image 4 of 4"));
+  const zoom = document.querySelector('dialog[aria-label="Full-size design gallery"]');
+  assert.equal(zoom.querySelector("img"),null);
+  zoom.showModal = () => {zoom.open=true;};
+  zoom.close = () => {zoom.open=false;zoom.dispatchEvent(new Event("close"));};
+  await click(button("Enlarge"));
+  assert.equal(zoom.querySelector("img").src, images[3].image_url);
+  await click(button("Zoom 2x"));
+  assert.ok(button("Fit image"));
+  await click([...zoom.querySelectorAll("button")].find(el=>el.textContent==="Close"));
+  assert.equal(zoom.querySelector("img"),null);
+  await click(button("3D"));
+  assert.match(document.body.textContent,/Interactive garment preview/);
+  await click(button("Book this designer"));
+  const draft = JSON.parse(sessionStorage.getItem("booking-tool:viewer"));
+  assert.equal(decoded,images[3].image_url);
+  assert.equal(new URLSearchParams(location.search).get("tool_draft"),draft.id);
+  assert.equal(new URLSearchParams(location.search).get("designer_id"),fixture.designer_id);
   await mount('designer');
   assert.match(document.body.textContent, /Interactive garment preview/);
   assert.ok(!button('Open in Fashion Editor'));
