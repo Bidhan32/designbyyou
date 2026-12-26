@@ -1,3 +1,5 @@
+import {UploadOrder} from "../../components/DesignGalleryImages";
+import {WorkspaceTip} from "../../components/GuideTip";
 import { optimizeImage } from "../../components/optimizeImage.js";
 import React, {
   useEffect,
@@ -653,58 +655,26 @@ export default function DesignerUploadDesign() {
   Image Selection
   =======================================================*/
 
-  const applySelectedImage = (
-    file,
-  ) => {
-    validateImageFile(
-      file,
-    );
-
-    setDisplayImage(
-      file,
-    );
-
-    setUploadProgress(
-      0,
-    );
-
-    setSuccess(
-      false,
-    );
-
+  const [gallery,setGallery]=useState([]);
+  function changeGallery(items,cover){
+    setGallery(items);
+    setDisplayImage(cover);
+    setUploadProgress(0);
+    setSuccess(false);
     setErrorMsg("");
-  };
-
-  const handleFileChange =
-    event => {
-      const file =
-        event.target
-          .files?.[0];
-
-      if (
-        !file
-      ) {
-        return;
-      }
-
-      try {
-        applySelectedImage(
-          file,
-        );
-      } catch (error) {
-        setErrorMsg(
-          error?.message ||
-            "The selected image could not be processed.",
-        );
-
-        if (
-          imageInputRef.current
-        ) {
-          imageInputRef.current.value =
-            "";
-        }
-      }
-    };
+  }
+  function addFiles(files){
+    if(!files.length || loading || success)return;
+    if(files.length+gallery.length>6)return setErrorMsg("Choose up to six images per design.");
+    try{
+      const extra=files.map(file=>{
+        validateImageFile(file);
+        return {file,id:crypto.randomUUID(),label:"Other"};
+      });
+      changeGallery([...gallery,...extra],displayImage||files[0]);
+    }catch(error){setErrorMsg(error.message);}
+  }
+  const handleFileChange=event=>addFiles(Array.from(event.target.files||[]));
 
   const openImagePicker =
     () => {
@@ -731,6 +701,12 @@ export default function DesignerUploadDesign() {
         return;
       }
 
+      if(gallery.length>1){
+        const remaining=gallery.filter(x=>x.file!==displayImage);
+        changeGallery(remaining,remaining[0].file);
+        return;
+      }
+      setGallery([]);
       setDisplayImage(
         null,
       );
@@ -845,26 +821,7 @@ export default function DesignerUploadDesign() {
         return;
       }
 
-      if (
-        files.length > 1
-      ) {
-        setErrorMsg(
-          "Upload one showcase image at a time.",
-        );
-
-        return;
-      }
-
-      try {
-        applySelectedImage(
-          files[0],
-        );
-      } catch (error) {
-        setErrorMsg(
-          error?.message ||
-            "The dropped image could not be processed.",
-        );
-      }
+      addFiles(files);
     };
 
   /*=======================================================
@@ -1102,21 +1059,12 @@ export default function DesignerUploadDesign() {
       [form.style_term_id, form.garment_term_id, ...form.occasion_term_ids].filter(Boolean)
     ));
 
-      const prepared = await optimizeImage(displayImage, MAX_IMAGE_BYTES);
-      const fallbackExtension =
-        getExtensionFromMimeType(
-          prepared.type,
-        );
-
-      const uploadFilename =
-        prepared.name ||
-        `showcase-${Date.now()}.${fallbackExtension}`;
-
-      multipartData.append(
-        "preview",
-        prepared,
-        uploadFilename,
-      );
+      multipartData.append("cover_index",String(gallery.findIndex(item=>item.file===displayImage)));
+      multipartData.append("image_labels",gallery.map(item=>item.label).join("|"));
+      for(const {file} of gallery){
+        const prepared=await optimizeImage(file,MAX_IMAGE_BYTES);
+        multipartData.append("preview",prepared,prepared.name || "design."+getExtensionFromMimeType(prepared.type));
+      }
 
       multipartData.append(
         "title",
@@ -1444,6 +1392,7 @@ export default function DesignerUploadDesign() {
 
         {/* Error message */}
 
+        {errorMsg && <WorkspaceTip id="upload">Review the steps for uploading a design.</WorkspaceTip>}
         {errorMsg && (
           <div
             role="alert"
@@ -1495,7 +1444,7 @@ export default function DesignerUploadDesign() {
               <SectionHeader
                 icon={FileImage}
                 title="Showcase Visual"
-                description="Upload the finished image that visitors will see."
+                description="Add up to six images. The cover appears in Showcase."
               />
 
               <div
@@ -1508,7 +1457,7 @@ export default function DesignerUploadDesign() {
                 onDragLeave={
                   handleDragLeave
                 }
-                onDrop={
+                data-help="upload-image" onDrop={
                   handleDrop
                 }
                 className={`group relative mt-6 overflow-hidden rounded-md border-2 border-dashed transition ${
@@ -1590,12 +1539,12 @@ export default function DesignerUploadDesign() {
                             openImagePicker
                           }
                           disabled={
-                            loading ||
+                            gallery.length>=6 || loading ||
                             success
                           }
                           className="shrink-0 text-[11px] font-semibold uppercase tracking-[0.15em] text-action transition hover:underline disabled:opacity-50"
                         >
-                          Replace
+                          Add images
                         </button>
                       </div>
                     </div>
@@ -1624,7 +1573,7 @@ export default function DesignerUploadDesign() {
                     </p>
 
                     <p className="mt-3 max-w-xs text-xs leading-6 text-muted">
-                      Drag and drop one image here or click to
+                      Drag and drop up to six images here or click to
                       browse.
                     </p>
 
@@ -1638,7 +1587,7 @@ export default function DesignerUploadDesign() {
                   ref={
                     imageInputRef
                   }
-                  type="file"
+                  type="file" multiple
                   accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
                   onChange={
                     handleFileChange
@@ -1652,6 +1601,7 @@ export default function DesignerUploadDesign() {
                 />
               </div>
 
+              <UploadOrder items={gallery} cover={displayImage} change={changeGallery} add={openImagePicker} disabled={loading||success}/>
               {/* Source classification */}
 
               <div className="mt-5 rounded-md border border-line bg-surface p-4 dark:bg-subtle">

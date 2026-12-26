@@ -1,3 +1,4 @@
+import {WorkspaceTip} from "../../components/GuideTip";
 import {activeManufacturing,manufacturingAction,trackingLabels} from "../../components/bookingProgress";
 import MetricList from "../../components/MetricList";
 import { paymentLabel, canResumePayment } from "../../components/bookingProgress";
@@ -1304,7 +1305,7 @@ export default function CreatorBookings() {
                     <button
                       key={tab.id}
                       type="button"
-                      onClick={() => setActiveTab(tab.id)}
+                      data-help={tab.id==="active"?"active-bookings":undefined} onClick={() => setActiveTab(tab.id)}
                       className={`
                           relative flex shrink-0 items-center gap-2 rounded-md px-4 py-3 text-xs font-semibold tracking-normal transition
 
@@ -1352,7 +1353,7 @@ export default function CreatorBookings() {
                   value={searchQuery}
                   maxLength={100}
                   onChange={(event) => setSearchQuery(event.target.value)}
-                  placeholder="Search designer, booking, title or ID"
+                  data-help="booking-search" placeholder="Search designer, booking, title or ID"
                   className="h-12 w-full rounded-md border border-line bg-subtle pl-11 pr-11 text-sm text-ink outline-none transition placeholder:text-muted focus:border-line focus:bg-surface focus:ring-4 focus:ring-action dark:focus:bg-subtle"
                 />
 
@@ -1499,6 +1500,7 @@ export default function CreatorBookings() {
                   ? "No matching bookings"
                   : `No ${activeTabDefinition.label.toLowerCase()} bookings`}
               </h2>
+              {searchQuery && <WorkspaceTip id="bookings">Check the status tab and search again.</WorkspaceTip>}
 
               <p
                 className="mt-3 max-w-lg text-sm leading-7 text-muted"

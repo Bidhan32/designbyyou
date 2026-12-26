@@ -94,6 +94,9 @@ anonymous bulk account enumeration.
 
 router.get("/", protect, userController.getAllUsers);
 
+const assistant = require("../services/helpAssistant");
+router.post("/assistant", protect, ...assistant.limits, assistant.createAssistant());
+
 /*=========================================================
 2. Update Own Profile
 =========================================================

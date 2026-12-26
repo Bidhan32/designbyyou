@@ -1,3 +1,4 @@
+import {WorkspaceTip} from "../../components/GuideTip";
 import DesignCategoryEditor from "../Creator/DesignCategoryEditor";
 import useDesignDiscovery from "../Creator/useDesignDiscovery";
 import React, {
@@ -823,7 +824,7 @@ const InventoryGrid = () => {
               type="search"
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Search title, SKU, style, or tag"
+              data-help="inventory-search" placeholder="Search title, SKU, style, or tag"
               className="
                 h-11 w-full rounded-md border border-line bg-canvas pl-11 pr-10 text-sm text-ink outline-none transition placeholder:text-muted focus:border-line focus:ring-4 focus:ring-action dark:bg-subtle
               "
@@ -989,6 +990,7 @@ const InventoryGrid = () => {
               ? "Your inventory is currently empty."
               : "No assets match the selected filters."}
           </h2>
+          {designs.length>0 && <WorkspaceTip id="inventory">Check your inventory filters.</WorkspaceTip>}
 
           <p
             className="

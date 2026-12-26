@@ -32,11 +32,14 @@
 .auth-details summary { cursor:pointer; font-size:14px; font-weight:550; color:var(--ui-muted); padding:4px 0; }
 .auth-details[open] summary { margin-bottom:16px; }
 .auth-roles { margin:0; padding:0; border:0; min-width:0; }
-.auth-role-options { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:9px; }
+.auth-role-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:9px; }
 .auth-role { display:block; border:1px solid var(--ui-line); border-radius:6px; padding:12px; cursor:pointer; font-size:14px; }
 .auth-role:has(input:checked) { border-color:var(--ui-action); background:var(--ui-canvas);  }
 .auth-role input { accent-color:var(--ui-action); margin-right:7px; }
-.auth-role strong { font-size:14px; font-weight:600; }
+.auth-role .role-icon { margin:0 0 10px; color:var(--ui-action); }
+.auth-role:focus-within { outline:2px solid var(--ui-action); outline-offset:2px; }
+.auth-role { overflow-wrap:anywhere; }
+.auth-role strong { font-size:15px; font-weight:600; }
 .auth-role span { display:block; margin-top:6px; font-size:12px; line-height:1.5; color:var(--ui-muted); }
 .auth-code { font-variant-numeric:tabular-nums; letter-spacing:.35em; font-size:22px; }
 .auth-footnote { text-align:center; color:var(--ui-muted); font-size:12px; margin:20px 0 0; }

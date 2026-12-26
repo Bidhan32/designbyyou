@@ -113,8 +113,8 @@ exports.start = async (req, res) => {
         return fail(res, 402, "INSUFFICIENT_AI_CREDITS", `This image requires ${credits.COST} AI credits. You have ${funds.available} available.`);
       }
       const inserted = await client.query(`INSERT INTO public.creator_text_to_image_jobs
-        (creator_id, request_key, prompt, aspect_ratio, generation_mode, provider, model_name, paid_credit_period, free_credit_month)
-        VALUES ($1,$2,$3,$4,$5,'fal',$6,$7,$8) RETURNING ${FIELDS}`, [creatorId, requestKey, prompt, ratio, mode, fal.MODEL, funds.paidPeriod, funds.freeMonth]);
+        (creator_id, request_key, prompt, aspect_ratio, generation_mode, provider, model_name, paid_credit_period, free_credit_month, pack_used)
+        VALUES ($1,$2,$3,$4,$5,'fal',$6,$7,$8,$9) RETURNING ${FIELDS}`, [creatorId, requestKey, prompt, ratio, mode, fal.MODEL, funds.paidPeriod, funds.freeMonth, funds.packUsed]);
       job = inserted.rows[0];
     }
     await client.query("COMMIT"); txOpen = false;

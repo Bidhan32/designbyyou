@@ -74,6 +74,15 @@ function Probe() { location = useLocation(); return null; }
   await click(button('Open in Fashion Editor'));
   assert.equal(location.pathname, '/creator/fashion-editor/123');
   assert.equal(calls.find(call => call[0] === 'post')[1], `/creators/showcase/${fixture.design_id}/open-in-editor`);
+  const images=["Sketch","Final design","Front","Back"].map((image_label,i)=>({id:String(i+1),display_order:i+1,image_label,image_url:"https://example.test/image"+i+".png"}));
+  await mount("creator",{images,preview_3d:null,watermarked_preview_url:images[1].image_url});
+  const grid=document.querySelector('[aria-label="Compare design images"]');
+  assert.equal(grid.querySelectorAll("img").length,4);
+  assert.match(grid.querySelector('[aria-pressed="true"]').textContent,/Final design/);
+  await click(grid.querySelectorAll("button")[2]);
+  assert.ok(button("Compare images"));
+  await click(button("Compare images"));
+  assert.match(document.querySelector('[aria-label="Compare design images"] [aria-pressed="true"]').textContent,/Front/);
   await mount('designer');
   assert.match(document.body.textContent, /Interactive garment preview/);
   assert.ok(!button('Open in Fashion Editor'));

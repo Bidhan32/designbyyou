@@ -6,19 +6,23 @@ const {loadMigrations,migrationStatus,applyMigrations}=require("../database/migr
 async function ensureTracking(client) {
   const migrations=loadMigrations(path.join(__dirname,"../database/migrations"));
   const {pending}=await migrationStatus(client,migrations);
-  const allowed=["0061_booking_tracking.sql","0062_tracking_notifications.sql","0063_project_updates.sql","0064_paypal_expiry_checks.sql","0065_paypal_expiry_review.sql","0066_shared_tryon_allowance.sql"];
+  const allowed=["0061_booking_tracking.sql","0062_tracking_notifications.sql","0063_project_updates.sql","0064_paypal_expiry_checks.sql","0065_paypal_expiry_review.sql","0066_shared_tryon_allowance.sql",
+    "0067_design_gallery_labels.sql","0068_ai_credit_packs.sql"];
   if (pending.some(name=>allowed.includes(name))) {
     if (pending.some(name=>!allowed.includes(name))) throw new Error("Unrelated migrations pending. Review db:status before deploying.");
     await applyMigrations(client,migrations);
   }
   const {rows:[state]}=await client.query(`SELECT to_regprocedure('public.shared_tryon_usage(uuid)') IS NOT NULL AND
+    to_regclass('public.ai_credit_purchases') IS NOT NULL AND
+    to_regprocedure('public.pack_balance(uuid)') IS NOT NULL AND
+    EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='design_images' AND column_name='image_label') AND
     to_regclass('public.paypal_expiry_checks') IS NOT NULL AND
     to_regclass('public.project_tracking_summary') IS NOT NULL AND
     to_regclass('public.booking_tracking_events') IS NOT NULL AND
     (SELECT count(*) FROM pg_trigger WHERE tgenabled IN ('O','A') AND
       ((tgrelid='public.bookings'::regclass AND tgname='booking_tracking_milestone') OR
        (tgrelid=to_regclass('public.booking_tracking_events') AND tgname='booking_tracking_mail'))) = 2 AS ready`);
-  if (!state.ready) throw new Error("Booking tracking schema is incomplete.");
+  if (!state.ready) throw new Error("Tracking, gallery or credit pack schema is incomplete.");
 }
 
 async function run() {

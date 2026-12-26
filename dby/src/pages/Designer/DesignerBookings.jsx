@@ -1,3 +1,4 @@
+import {WorkspaceTip} from "../../components/GuideTip";
 import {activeManufacturing,manufacturingAction,trackingLabels} from "../../components/bookingProgress";
 import DesignerHours from "../../components/DesignerHours";
 import MetricList from "../../components/MetricList";
@@ -632,7 +633,7 @@ function DesignerBookings() {
                   <button
                     key={tab.id}
                     type="button"
-                    onClick={() => setActiveTab(tab.id)}
+                    data-help={tab.id==="active"?"active-bookings":undefined} onClick={() => setActiveTab(tab.id)}
                     className={`relative flex shrink-0 items-center gap-2 pb-4 text-[10px] font-semibold uppercase tracking-normal transition ${
                       activeTab === tab.id
                         ? "text-ink"
@@ -668,7 +669,7 @@ function DesignerBookings() {
                   type="search"
                   value={searchQuery}
                   onChange={(event) => setSearchQuery(event.target.value)}
-                  placeholder="Search bookings, Creators or IDs"
+                  data-help="booking-search" placeholder="Search bookings, Creators or IDs"
                   className="h-11 w-full rounded-md border border-line bg-canvas pl-11 pr-4 text-sm text-ink outline-none transition placeholder:text-muted focus:border-line focus:bg-surface focus:ring-4 focus:ring-action dark:bg-subtle dark:focus:bg-subtle"
                 />
               </label>
@@ -723,6 +724,7 @@ function DesignerBookings() {
                   ? "No matching bookings"
                   : `No ${TAB_DEFINITIONS.find((tab) => tab.id === activeTab)?.label.toLowerCase()} yet`}
               </h2>
+              {searchQuery && <WorkspaceTip id="bookings">Check the status tab and search again.</WorkspaceTip>}
 
               <p className="mt-3 max-w-lg text-sm leading-6 text-muted">
                 {searchQuery

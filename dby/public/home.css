@@ -155,3 +155,14 @@ footer { border-top: 1px solid var(--ui-line); font-size: 12px; flex-wrap: wrap;
   .tools-section .tool { display:flex; }
   .tools-section .tool-image { height:auto; aspect-ratio:2/1; }
 }
+
+#start-tour { margin-top:12px; border:0; background:none; padding:10px 0; text-decoration:underline; }
+#home-tour { position:fixed; z-index:500; right:12px; width:min(320px,calc(100vw - 24px)); padding:14px;
+  background:var(--ui-canvas); border:1px solid var(--ui-line); border-radius:14px; box-shadow:0 10px 32px #0003;
+  font:14px/1.4 system-ui,sans-serif; text-align:left; }
+#home-tour p { margin:6px 0; }
+#home-tour div { display:flex; justify-content:space-between; }
+#home-tour button { background:transparent; border:0; min-height:44px; padding:0 10px; }
+#home-tour button:last-child { background:var(--ui-ink); color:var(--ui-canvas); border-radius:10px; }
+.home-guide-focus { outline:3px solid var(--ui-action); outline-offset:4px; }
+#home-pointer { position:fixed; z-index:501; font-size:26px; font-weight:bold; line-height:1; pointer-events:none; color:var(--ui-action); }

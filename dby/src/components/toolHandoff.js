@@ -17,6 +17,7 @@ export const destinations = {
 
 // Keep private pixels within this tab. Only the random handoff ID enters history.
 export function toolPath(key) {
+  if(key==="designer-editor")return "/designer/fashion-editor";
   return (key === "fashion-editor" || key === "upload" ? "/creator/" : "/creator/tools/") + key;
 }
 

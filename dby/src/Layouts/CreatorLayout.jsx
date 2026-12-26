@@ -1,3 +1,4 @@
+import WorkspaceHelp from "../components/WorkspaceHelp";
 import RouteContent from "../components/RouteContent";
 import useModalFocus from "../components/useModalFocus";
 "use strict";
@@ -1523,6 +1524,7 @@ export default function CreatorLayout() {
       Routed Creator Page
       ===================================================*/}
 
+      <WorkspaceHelp role="creator" userId={user?.id}>
       <main
         id="main-content"
         tabIndex={-1}
@@ -1530,6 +1532,7 @@ export default function CreatorLayout() {
       >
         <RouteContent><Outlet context={{ rewardPoints }} /></RouteContent>
       </main>
+      </WorkspaceHelp>
     </div>
   );
 }

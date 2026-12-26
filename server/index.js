@@ -319,6 +319,12 @@ Standard Body Parsers
 All ordinary JSON routes are mounted after these parsers.
 =========================================================*/
 
+// Bound assistant traffic before the general parsers allocate a larger body.
+app.post("/api/v1/users/assistant",
+  (req,res,next)=>req.is("application/json")?next():res.sendStatus(415),
+  express.json({limit:"8kb",inflate:false}),
+);
+
 app.use(
   express.json({
     limit: "2mb",

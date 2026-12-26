@@ -2109,7 +2109,7 @@ exports.getShowcaseItem = async (req, res) => {
 
             di.image_url,
 
-            di.display_order
+            di.image_label, di.display_order
 
           FROM public.design_images di
 
@@ -2157,6 +2157,7 @@ exports.getShowcaseItem = async (req, res) => {
 
         image_url: row.image_url,
 
+        image_label: row.image_label,
         display_order: Number(row.display_order),
 
       }));

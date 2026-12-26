@@ -1,3 +1,4 @@
+import WorkspaceHelp from "../components/WorkspaceHelp";
 import RouteContent from "../components/RouteContent";
 import useModalFocus from "../components/useModalFocus";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -1931,6 +1932,7 @@ export default function DesignerLayout() {
     >
       <DesignerNavbar user={user} logout={logout} />
 
+      <WorkspaceHelp role="designer" userId={user?.id}>
       <main
         id="main-content"
         tabIndex={-1}
@@ -1938,6 +1940,7 @@ export default function DesignerLayout() {
       >
         <RouteContent><Outlet /></RouteContent>
       </main>
+      </WorkspaceHelp>
 
       <DesignerFooter />
     </div>

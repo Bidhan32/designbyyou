@@ -1,3 +1,4 @@
+import {DesignBook,GalleryZoom} from "../../components/DesignGalleryImages";
 "use strict";
 
 /**
@@ -302,6 +303,7 @@ function getShowcaseImages(item) {
 
           Number.isInteger(order) && order > 0 ? order : originalIndex + 1,
 
+        label:image?.image_label,
         originalIndex,
 
       };
@@ -538,6 +540,7 @@ export default function CreatorShowcaseDetail({ audience = "creator" }) {
 
   // 2D gallery state
 
+  const [single,setSingle]=useState(false);
   const [activeImageIndex, setActiveImageIndex] = useState(0);
 
   const [selectedImageIds, setSelectedImageIds] = useState([]);
@@ -672,6 +675,7 @@ export default function CreatorShowcaseDetail({ audience = "creator" }) {
     setPreviewError("");
     setShareFeedback("");
 
+    setSingle(false);
     setActiveImageIndex(coverIndex);
 
     setSelectedImageIds([]);
@@ -1208,7 +1212,7 @@ export default function CreatorShowcaseDetail({ audience = "creator" }) {
 
             {bookingUrl && <div className="mt-2 flex flex-wrap items-center gap-3 lg:hidden">
               <span className="min-w-0 break-words text-sm text-muted">By {ownerName}</span>
-              <Link to={bookingUrl} className="inline-flex items-center gap-2 rounded-md bg-action px-3 text-sm font-semibold text-on-action">Book this designer<ArrowRight size={16} /></Link>
+              <DesignBook url={bookingUrl} src={!is3D && hasGallery ? currentImage?.url : null} className="inline-flex items-center gap-2 rounded-md bg-action px-3 text-sm font-semibold text-on-action"/>
             </div>}
 
             <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted">
@@ -1374,7 +1378,21 @@ export default function CreatorShowcaseDetail({ audience = "creator" }) {
 
               </div>
 
-              {/* Main preview area */}
+              {designerOwned && hasGallery && !is3D && <div className="mb-3 flex items-center justify-between gap-2 text-sm">
+                <strong>{showcaseImages.length} views</strong>
+                <GalleryZoom images={showcaseImages} index={activeImageIndex} change={changeImage}/>
+                <button type="button" className="min-h-11 text-action underline" onClick={()=>setSingle(!single)}>{single?"Compare images":"View selected image"}</button>
+              </div>}
+              {designerOwned && hasGallery && !is3D && !single ?
+                <div aria-label="Compare design images" className="grid grid-cols-2 gap-2 sm:gap-4">{showcaseImages.map((image,i)=>
+                  <button key={image.id} type="button" aria-pressed={activeImageIndex===i}
+                    onClick={()=>{setActiveImageIndex(i);setSingle(true);setFailedImage(null);}}
+                    className={"min-w-0 overflow-hidden rounded-xl border-2 border-transparent bg-subtle text-left aria-pressed:border-action "+(showcaseImages.length%2 && !i?"col-span-2":"")}>
+                    <img src={image.url} alt={item.title+" view "+(i+1)} loading={i>1?"lazy":"eager"} decoding="async" className="aspect-[4/5] max-h-[54vh] w-full object-contain"/>
+                    <span className="flex flex-wrap justify-between gap-2 p-2 text-xs font-semibold sm:p-3">{image.label && image.label!=="Other"?image.label:"View "+(i+1)}
+                      {i===activeImageIndex && <span className="text-action">Selected</span>}</span>
+                  </button>)}</div> :
+
 
               <div className="showcase-detail-viewer relative min-w-0 overflow-hidden rounded-md bg-subtle dark:bg-surface">
 
@@ -1537,6 +1555,7 @@ export default function CreatorShowcaseDetail({ audience = "creator" }) {
 
               </div>
 
+              }
               {previewError && <p role="status" className="mt-3 text-sm text-muted">{previewError}</p>}
 
               {/* Preview footer */}
@@ -1580,7 +1599,7 @@ export default function CreatorShowcaseDetail({ audience = "creator" }) {
               </div>}
               {(bookingUrl || canOpenInEditor || (isCreator && currentImage)) && <div className="mt-5 space-y-3 border-t border-line pt-5">
                 {bookingUrl && <div className="hidden space-y-2 lg:block">
-                  <Link to={bookingUrl} className={GOLD_BUTTON}>Book this designer<ArrowRight size={16} /></Link>
+                  <DesignBook url={bookingUrl} src={!is3D && hasGallery ? currentImage?.url : null} className={GOLD_BUTTON}/>
                   <p className="text-xs leading-5 text-muted">This design will be included with your booking request.</p>
                 </div>}
                 {canOpenInEditor && <>
@@ -1730,6 +1749,7 @@ export default function CreatorShowcaseDetail({ audience = "creator" }) {
                           onClick={() => {
 
                             setActiveImageIndex(index);
+                            setSingle(true);
 
                             setEditorError("");
 

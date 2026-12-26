@@ -40,7 +40,7 @@ export default function CreatorProjects({ role = "creator" }) {
         </div>
         <h2 className="break-words font-semibold">{project.title || "Untitled design"}</h2>
         <p className="mt-2 text-xs text-muted">Saved {new Date(project.updated_at).toLocaleString()}</p>
-        <span className="mt-5 inline-block text-sm font-medium underline underline-offset-4">Open design</span>
+        <span className="mt-5 inline-block text-sm font-medium underline underline-offset-4">{designer?"Open in Fashion Editor":"Open design"}</span>
       </Link>
       {designer && project.showcase_is_public && project.showcase_is_published && project.showcase_slug &&
         <Link className="mt-2 inline-flex min-h-11 items-center text-sm underline" to={`/designer/showcase/${encodeURIComponent(project.showcase_slug)}`}>View in Showcase</Link>}

@@ -39,7 +39,7 @@ export default function HardwareControls({items,index,select,onSave,onClose,onSt
         <select className={button+" min-w-0 flex-1 bg-surface"} aria-label="Hardware type" value={kind} onChange={e=>setKind(e.target.value)}>
           {Object.entries(hardwareTypes).map(([id,name])=><option key={id} value={id}>{name}</option>)}
         </select>
-        <button className={button} disabled={!canAdd} onClick={()=>onStart({kind,colour:colours[kind],size:1,open:0,path:[]})}>+ Place</button>
+        <button className={button} data-guide="pin" disabled={!canAdd} onClick={()=>onStart({kind,colour:colours[kind],size:1,open:0,path:[]})}>+ Place</button>
       </>}
       {pending && <button className={button} onClick={()=>onStart(null)}>Cancel placement</button>}
       <button className={button} onClick={onClose}>Done</button>
@@ -54,7 +54,7 @@ export default function HardwareControls({items,index,select,onSave,onClose,onSt
           onChange={event=>update({colour:event.target.value})}/>
       </div>
       <div className="flex flex-wrap gap-1">
-        <button className={button} onClick={()=>onStart({...active,path:[]},index)}>Move</button>
+        <button className={button} data-guide="move" onClick={()=>onStart({...active,path:[]},index)}>Move</button>
         <button className={button} disabled={!canPlaceHardware(items,active.kind)}
           onClick={()=>onStart({...active,path:[]})}>Duplicate</button>
         <button className={button} onClick={()=>onSave(items.filter((_,i)=>index!==i),Math.max(0,index-1))}>Remove</button>

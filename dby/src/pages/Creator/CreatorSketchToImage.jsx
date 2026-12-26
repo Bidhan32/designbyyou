@@ -1,3 +1,4 @@
+import {WorkspaceTip} from "../../components/GuideTip";
 import useTrialPrompt from "../../components/useTrialPrompt";
 import { ImagePicker } from "./MyImages";
 import SaveImage from "../../components/SaveImage";
@@ -388,6 +389,7 @@ export default function CreatorSketchToImage() {
             <p className="mt-1 text-right text-xs text-muted">{instruction.length} / 500</p>
             <p className="mt-3 text-xs leading-5 text-muted">Fabric and instructions apply to every sketch. AI rendering may change fine details.</p>
             {error && <div role="alert" className="mt-4 rounded-md border border-line bg-canvas p-3 text-sm text-action dark:bg-subtle">{error}</div>}
+            {error && <WorkspaceTip id="tools/sketch-to-image">Check your sketch references and fabric settings.</WorkspaceTip>}
             {remaining.length>0 && <div className="flex flex-wrap gap-3 text-sm">
               <button type="button" className="min-h-11 font-semibold underline" disabled={busy} onClick={()=>addFiles(remaining)}>Retry from sketch {sketches.length+1}</button>
               <button type="button" className="min-h-11 underline" disabled={busy} onClick={()=>{setRemaining([]);setError("");}}>Discard remaining selection</button>

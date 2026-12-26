@@ -1,0 +1,174 @@
+import {useEffect,useRef,useState} from "react";
+import {ArrowUp,ChevronRight,Trash2} from "lucide-react";
+import API from "../api/axios";
+import {detectLanguage,localReply} from "./helpAnswers";
+
+const text={
+  en:{
+    intro:"What would you like to do?",show:"Show me how",more:"Ask AI for more detail",
+    blocked:"Please remove links, contact details, passwords, codes and payment details before asking.",
+    restricted:"That feature is not available in this workspace. I can help with the tools you see here.",
+    offline:"AI is unavailable right now. Try the guides or ask about a specific tool.",
+    limit:"The assistant has reached its request limit. Try again later or use the guides.",
+    guest:"Choose a tool in Guides for step-by-step help. Sign in for open-ended AI questions.",
+    notice:"Open questions go to fal AI with your role and guide topic. Leave out private details.",
+    local:"Guide",hint:"Ask about this page…"
+  },
+  ne:{
+    intro:"के गर्न चाहनुहुन्छ?",show:"गरेर देखाउनुहोस्",more:"AI बाट थप जानकारी",
+    blocked:"लिंक, सम्पर्क विवरण, पासवर्ड, कोड र भुक्तानी विवरण हटाउनुहोस्।",
+    restricted:"यो सुविधा यहाँ उपलब्ध छैन। म यहाँका उपकरणबारे सहयोग गर्न सक्छु।",
+    offline:"अहिले AI उपलब्ध छैन। गाइड हेर्नुहोस् वा कुनै उपकरणबारे सोध्नुहोस्।",
+    limit:"अहिले प्रश्नको सीमा पुगेको छ। केही समयपछि प्रयास गर्नुहोस् वा गाइड हेर्नुहोस्।",
+    guest:"गाइडबाट उपकरण छान्नुहोस्। थप AI सहयोगका लागि साइन इन गर्नुहोस्।",
+    notice:"खुला प्रश्न, भूमिका र गाइडको विषय fal AI मा जान्छन्। निजी विवरण नलेख्नुहोस्।",
+    local:"गाइड",hint:"यो पृष्ठबारे सोध्नुहोस्…"
+  },
+  mixed:{
+    intro:"Ke garna chahanu hunchha?",show:"Kasari garne dekhaunus",more:"AI sanga thap sodhnus",
+    blocked:"Link, contact details, password, code ra payment details hataunus.",
+    restricted:"Yo feature yaha available chhaina. Yaha bhayeka tools bare sodhnus.",
+    offline:"Ahile AI available chhaina. Guides hernus wa tool ko naam lekhnus.",
+    limit:"Question limit pugyo. Pachhi try garnus wa Guides hernus.",
+    guest:"Guides bata tool chhannus. AI ko lagi sign in garnus.",
+    notice:"Open questions, role ra guide topic fal AI ma jancha. Private details nalekhnus.",
+    local:"Guide",hint:"Yo page bare sodhnus…"
+  }
+};
+// Keep in sync across both deploys. Never forward private-looking questions.
+function privateContent(text){
+  const normalized=text.normalize("NFKC").replace(/[\u200b-\u200f\u2060\ufeff]/g,"");
+  if(/\p{Cc}/u.test(normalized.replace(/[\r\n\t]/g,"")))return true;
+  return /[\u202a-\u202e\u2066-\u2069]|https?:|www\.|mailto:|@\S|(?:\p{Nd}[\s().+-]*){6}|\b(?:password|passcode|secret|otp|api[_ -]?key|token|cvv|pin)\b\s*(?:[:=]|\bis\s+|\p{Nd})|\b(?:bearer\s+\S+|(?:sk|pk)[_-](?:test_|live_|[a-z0-9_-]{15,})|eyJ[\w-]+\.[\w-]+\.)/iu.test(normalized);
+}
+const complex=/\b(why|error|fails?|failed|unable|broken|cannot|can't|doesn't|not working|difference|compare|kina|milena|bhayena|chaina|xaina|tips|advice|more detail)\b|किन|मिलेन|भएन|समस्या/i;
+
+export default function HelpChat({role,scope,topics,current,onGuide,prefs}){
+  const [turns,setTurns]=useState([]);
+  const [input,write]=useState("");
+  const preference=prefs.language;
+  const [busy,wait]=useState("");
+  const request=useRef(null);
+  const log=useRef(null);
+  const last=turns.at(-1);
+  const lang=detectLanguage(input || busy,preference,last?.language);
+  const ui=text[lang];
+  // Resolve navigation from local allowlists only. Provider text is never used as a URL.
+  if(scope==="workspace"){
+    const links=["save","garment","draw","layers","mask","custom","paint","trim","hardware","reshape","rotate","export"];
+    topics=[...topics,...links.map(id=>({id,editorGuide:id,path:"/"+role+"/fashion-editor",title:"Fashion Editor"}))];
+  }
+  const signedIn=role==="creator" || role==="designer";
+  const recent=turns.slice().reverse().find(t=>t.guide && topics.some(g=>g.id===t.guide));
+  const context=recent?.guide || current;
+  const samples=scope==="3d"?["hardware","reshape","rotate"]:scope==="editor"?["mask","custom","hardware"]:
+    role==="designer"?["inventory","projects","bookings"]:["projects","tools/sketch-to-image","rewards"];
+  const suggestions=[...new Set([current,...samples].filter(Boolean))].map(id=>topics.find(t=>t.id===id)).filter(Boolean).slice(0,3);
+  useEffect(()=>()=>request.current?.abort(),[]);
+  useEffect(()=>{
+    if(log.current)log.current.scrollTop=log.current.scrollHeight;
+  },[turns,busy]);
+  function clear(){
+    request.current?.abort();
+    request.current=null;
+    wait("");
+    setTurns([]);
+    write("");
+  }
+  async function ask(raw,force=false,sourceLang){
+    const question=raw.trim();
+    if(!question || request.current || question.length>500)return;
+    const language=sourceLang || detectLanguage(question,preference,last?.language);
+    const copy=text[language];
+    const privateText=privateContent(question);
+    const append=(answer,guide=null,source="local")=>{
+      setTurns(prev=>[...prev.slice(-9),{question:privateText?"…":question,language,answer,guide,source}]);
+    };
+    write("");
+    if(privateText)return append(copy.blocked);
+    // Reuse only the immediately preceding answer in this mounted conversation.
+    if(!force && last?.source==="ai" && last.language===language && last.question===question){
+      if(log.current)log.current.scrollTop=log.current.scrollHeight;
+      return;
+    }
+    if(role==="designer" && /ai (tools?|preview)|book (a )?designer|virtual try.on|generate.*image|डिजाइनर बुक/i.test(question))return append(copy.restricted);
+    const local=localReply(question,topics,language,context,scope);
+    const localTopic=topics.find(t=>t.id===local?.guide);
+    const lastTopic=topics.find(t=>t.id===context);
+    const follow=/^(next|what next|then|ani|ani pachi|how)[ ?!.]*$/i.test(question);
+    if(follow && recent && !force){
+      const guide=topics.find(t=>t.id===recent.guide);
+      if(language==="en" && guide?.steps?.length){
+        const step=Math.min((recent.step ?? -1)+1,guide.steps.length-1);
+        setTurns(prev=>[...prev.slice(-9),{question,language,answer:guide.steps[step].text,guide:guide.id,source:"local",step}]);
+        return;
+      }
+    }
+    if(!force && local && (!signedIn || (!complex.test(question) && question.length<=90 && !(follow && recent))))return append(local.answer,local.guide);
+    if(!signedIn)return append(copy.guest);
+    const focus=localTopic || lastTopic;
+    const controller=new AbortController();
+    request.current=controller;
+    wait(question);
+    try{
+      const {data}=await API.post("/users/assistant",{
+        question,scope,language,page:current || null,previous:focus?.id || null
+      },{signal:controller.signal,timeout:24000});
+      if(controller.signal.aborted)return;
+      if(typeof data?.answer!=="string" || !data.answer.trim() || data.answer.length>1200 || privateContent(data.answer))throw Error("Invalid answer");
+      append(data.answer,topics.find(t=>t.id===data.guide)?.id || null,"ai");
+    }catch(error){
+      if(controller.signal.aborted)return;
+      const status=error.response?.status;
+      const hint=status===429?copy.limit:status===400?copy.blocked:copy.offline;
+      append(local?hint+"\n"+local.answer:hint,local?.guide,"fallback");
+    }finally{
+      if(request.current===controller){request.current=null;wait("");}
+    }
+  }
+  return <div className="dby-chat [overflow-wrap:anywhere]">
+    <div className="flex items-center justify-between gap-1">
+      <select aria-label="Answer language" value={preference} onChange={e=>prefs.update({language:e.target.value})}
+        className="min-h-11 max-w-full rounded-lg border border-line bg-surface px-2 text-sm">
+        <option value="auto">Auto language</option><option value="en">English</option>
+        <option value="ne">नेपाली</option><option value="mixed">Nepali + English</option>
+      </select>
+      <button type="button" onClick={clear} aria-label="Clear conversation" title="Clear conversation"><Trash2 size={17}/></button>
+    </div>
+    <div ref={log} role="log" aria-live="polite" className="max-h-[42dvh] overflow-y-auto overscroll-contain py-2">
+      {!turns.length && !busy && <>
+        <p className="font-semibold">{ui.intro}</p>
+        {suggestions.map(t=><button type="button" key={t.id} className="w-full text-left text-sm hover:bg-subtle"
+          onClick={()=>{const result=localReply("next",topics,lang,t.id,scope);
+            setTurns([{question:t.title,language:lang,...result,source:"local"}]);}}>
+          <span className="flex-1">{t.title}</span><ChevronRight size={16}/></button>)}
+      </>}
+      {turns.map((turn,i)=>{
+        const topic=topics.find(t=>t.id===turn.guide);
+        const labels=text[turn.language];
+        return <div key={i} className="mb-3">
+          <div className="[overflow-wrap:anywhere] ml-auto mb-2 w-fit max-w-[92%] rounded-xl bg-subtle px-3 py-2">{turn.question}</div>
+          <small className="font-semibold text-action">{turn.source==="ai"?"DBY AI":labels.local}</small>
+          <p className="whitespace-pre-line [overflow-wrap:anywhere]">{turn.answer}</p>
+          {topic && <button type="button" disabled={busy} className="bg-action px-3 text-on-action" onClick={()=>onGuide(topic)}>
+            {labels.show}<ChevronRight size={15}/></button>}
+          {topic && signedIn && turn.source==="local" && turn===last &&
+            <button type="button" className="text-sm underline" disabled={busy}
+              onClick={()=>ask(turn.question,true,turn.language)}>{labels.more}</button>}
+        </div>;
+      })}
+      {busy && <p role="status">{busy}<br/>DBY AI …</p>}
+    </div>
+    <form className="flex items-end gap-2" onSubmit={event=>{event.preventDefault();ask(input);}}>
+      <textarea className="min-w-0 flex-1 resize-none rounded-lg border border-line bg-subtle p-2 text-base"
+        aria-label="Ask DBY" value={input} onChange={e=>write(e.target.value)} rows={2} maxLength={500} placeholder={ui.hint}
+        onKeyDown={event=>{
+          if(event.key==="Enter" && !event.shiftKey && !event.nativeEvent.isComposing){
+            event.preventDefault();ask(input);
+          }
+        }}/>
+      <button type="submit" aria-label="Send question" disabled={busy||!input.trim()} className="bg-action text-on-action"><ArrowUp size={19}/></button>
+    </form>
+    <small className="mt-2 block text-muted">{signedIn?ui.notice:ui.guest}</small>
+  </div>;
+}

@@ -2394,6 +2394,11 @@ async function handleStripeWebhook(
     });
   }
 
+  if (supportedEventTypes===PLATFORM_SUPPORTED_EVENT_TYPES && !event.account) {
+    try {
+      if(await require("../services/creditPacks").stripeEvent(db,stripe,event))return res.sendStatus(200);
+    }catch{return res.sendStatus(503);}
+  }
   if (!supportedEventTypes.has(event.type)) {
     return res.status(200).json({
       received: true,

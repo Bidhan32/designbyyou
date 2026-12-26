@@ -59,4 +59,18 @@ test("designer editor saves, reopens and publishes only the owner's work", async
   const uploads = await call("getMyInventory",owner,{},null,{collection:"uploads"});
   assert.deepEqual(uploads.data.map(row=>row.title).sort(),["Draft jacket","Private jacket","Public jacket"]);
   assert.equal((await call("getMyInventory",owner)).data.length,4);
+  const choices=require("../services/designClassification");
+  const firstChoice=key=>[...choices["SHOWCASE_"+key]][0];
+  const files=Array.from({length:4},(_,i)=>({filename:"test"+i,path:"https://example.invalid/test"+i+".png",mimetype:"image/png",size:1500}));
+  const uploaded=await controller.uploadShowcaseDesign({user:{id:owner,role:"designer"},files,body:{
+    ...body,title:"Jacket comparison",description:"Front and back sketch with matching finished design",
+    image_labels:"Sketch|Final design|Front|Back",cover_index:"1",item_type:firstChoice("ITEM_TYPES"),
+    fit_type:firstChoice("FIT_TYPES"),size_category:firstChoice("SIZE_CATEGORIES"),audience:firstChoice("AUDIENCES"),
+    wear_category:firstChoice("WEAR_CATEGORIES"),season:firstChoice("SEASONS"),materials:[firstChoice("MATERIALS")]
+  }},{status(n){this.code=n;return this;},json(value){return {code:this.code,...value};}});
+  assert.equal(uploaded.code,201,uploaded.message);
+  const gallery=(await call("getMyInventory",owner,{},null,{collection:"uploads"})).data.find(x=>x.id===uploaded.data.id);
+  assert.equal(gallery.watermarked_preview_url,files[1].path);
+  assert.deepEqual(gallery.images.map(x=>x.image_label),["Sketch","Final design","Front","Back"]);
+  assert.deepEqual(gallery.images.map(x=>x.image_url),files.map(x=>x.path));
 });

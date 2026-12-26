@@ -599,7 +599,7 @@ export default function Garment3DViewer({
   onArtworkChange = null, onArtworkUpload = null, onMultiRegionArtworkApply = null, onPaintStudio = null, shape = null, onShapeChange = null, hardware = null, onHardwareChange = null,
   onArtworkTransfer = null, onManageArtwork = null, garmentObjectId = "",
   canTryOn = false, disabled = false, onUndo, onRedo, canUndo = false, canRedo = false,
-  cameraMemory = null, modelUrl = null, className = "", onError = null, onExit = null, onOpenCreativeTool = null,
+  cameraMemory = null, modelUrl = null, className = "", onError = null, onExit = null, onLearn = null, onOpenCreativeTool = null,
 }) {
   const confirmAction = useConfirmation();
   const modelConfig = getGarment3DConfig(templateId);
@@ -1231,12 +1231,13 @@ export default function Garment3DViewer({
 
   return <section className={`garment-studio flex h-full min-h-0 w-full flex-col overflow-hidden bg-surface text-ink ${className}`} aria-label="DesignByYou 3D garment studio">
     {toolDestination && <div aria-hidden="true" className="pointer-events-none absolute left-0 top-0 h-px w-px overflow-hidden opacity-0"><div className="h-[960px] w-[768px]"><GarmentFrontSnapshot hardware={hardware} shape={shape} modelUrl={resolvedModelUrl} templateId={templateId} colours={resolvedColours} artwork={artwork} ready={handleToolSnapshot} failed={handleToolSnapshotFailed} background="#fafafa" exportModel={["image-to-3d", "virtual-try-on"].includes(toolDestination)} /></div></div>}
-    <div className="grid shrink-0 grid-cols-3 gap-1 border-b border-line bg-surface px-1 py-1 lg:hidden [&_button]:min-h-11 [&_button]:px-1">
-      {onExit && <button type="button" className={BTN} onClick={onExit}>Back to 2D</button>}
+    <div className={"grid shrink-0 "+(onLearn?"grid-cols-[1fr_1fr_1fr_44px]":"grid-cols-3")+" gap-1 border-b border-line bg-surface px-1 py-1 lg:hidden [&_button]:min-h-11 [&_button]:px-1"}>
+      {onExit && <button type="button" className={BTN} data-guide="back" onClick={onExit}>Back to 2D</button>}
       {supported && <div className="contents">
         <button type="button" className={BTN} onClick={() => mobileScrollRef.current?.scrollTo({ top: 0 })}>View garment</button>
         <button type="button" className={BTN} onClick={() => controlsRef.current?.scrollIntoView({ block: "start" })}>Edit design</button>
       </div>}
+      {onLearn && <button type="button" aria-label="Learn 3D editing" className={BTN+" col-start-4 row-start-1"} onClick={onLearn}>?</button>}
     </div>
     <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line bg-surface px-3 py-2">
       <div>
@@ -1617,7 +1618,7 @@ export default function Garment3DViewer({
           onPointerMoveCapture={(event) => regionClickGuardRef.current.move(event)}
           onPointerUpCapture={(event) => regionClickGuardRef.current.up(event)}
           onPointerCancelCapture={() => regionClickGuardRef.current.cancel()}
-          onPointerLeave={() => regionClickGuardRef.current.leave()}
+          data-guide="model" onPointerLeave={() => regionClickGuardRef.current.leave()}
         >
           <ViewerErrorBoundary key={resolvedModelUrl} onError={onError}>
             <Canvas dpr={[1, 1.5]} frameloop="demand" camera={{ position: CAMERAS.perspective, fov: 35, near: 0.1, far: 80 }}
@@ -1655,11 +1656,11 @@ export default function Garment3DViewer({
         </div>
           {details.controls}
           {!details.active && editable && (onShapeChange || onPaintStudio) && <div className="flex shrink-0 justify-center bg-surface p-1 flex-wrap items-center gap-1 text-xs">
-            {!sculpt && onHardwareChange && <button type="button" className={BTN} disabled={historyBusy} onClick={details.open}>3D hardware</button>}
+            {!sculpt && onHardwareChange && <button type="button" className={BTN} disabled={historyBusy} data-guide="hardware" onClick={details.open}>3D hardware</button>}
             {!sculpt && onPaintStudio && <button type="button" disabled={historyBusy} className={BTN}
               onClick={onPaintStudio}>Paint &amp; Liquify</button>}
             {onShapeChange && <button type="button" className="min-h-11 touch-manipulation rounded-lg bg-action px-3 font-bold text-on-action shadow"
-              aria-pressed={sculpt} disabled={historyBusy} onClick={()=>setBrushKey(sculpt?null:garmentKey)}>
+              aria-pressed={sculpt} disabled={historyBusy} data-guide="reshape" onClick={()=>setBrushKey(sculpt?null:garmentKey)}>
               {sculpt?"Done":"Reshape 3D"}</button>}
             {sculpt && <><label className="flex min-h-11 items-center gap-1 rounded bg-surface px-2 text-ink">Radius
               <input className="h-11 w-20 touch-none" type="range" min="6" max="40" value={Math.round(radius*100)}

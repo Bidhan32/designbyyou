@@ -1,3 +1,4 @@
+import {WorkspaceTip} from "../../components/GuideTip";
 import { ArrowLeft, ArrowDown, Search, Shirt, Sun, Snowflake, Umbrella, Plane, Coffee, Music2, GraduationCap, History, Disc3, Minus, Globe2, Flower2, PartyPopper, BriefcaseBusiness, Dumbbell, Building2, Footprints, ShoppingBag, Scissors, Baby, Users, Watch } from "lucide-react";
 import "./DesignGallery.css";
 import DesignCategories from "./DesignCategories";
@@ -119,6 +120,7 @@ function Gallery({ audience, location, discovery }) {
     {terms.categories && (loading ? <p role="status" className="gallery-feedback">Loading designs...</p> : !error && (more ? <button className="gallery-more" onClick={()=>setTarget(loaded.current+1)}>Load more designs <ArrowDown size={16}/></button> : !items.length && (
       <div className="gallery-feedback" role="status">
         <p>{search || term ? "No designs match these filters." : category ? "No designs have been published in this category yet." : "No designs have been published yet."}</p>
+        {(search || term) && <WorkspaceTip id="designs">Try a broader search or a different category.</WorkspaceTip>}
         {(selection || search) && <button className="underline" onClick={()=>filter("","")}>Browse all designs</button>}
       </div>
     )))}

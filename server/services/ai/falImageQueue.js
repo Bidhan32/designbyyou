@@ -2,11 +2,11 @@
 
 const { getFalClient } = require("./falFashionService");
 
-async function submitImage(model, input, { privateInputs = false } = {}) {
+async function submitImage(model, input, { privateInputs = false, signal = AbortSignal.timeout(30000) } = {}) {
   const response = await fetch(`https://queue.fal.run/${model}`, {
     method: "POST",
     redirect: "error",
-    signal: AbortSignal.timeout(30000),
+    signal,
     headers: {
       Authorization: `Key ${process.env.FAL_KEY.trim()}`,
       "Content-Type": "application/json",

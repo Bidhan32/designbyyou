@@ -1,3 +1,4 @@
+import {WorkspaceTip} from "../../components/GuideTip";
 import useRefreshOnReturn from "../../hooks/useRefreshOnReturn";
 import useTrialPrompt from "../../components/useTrialPrompt";
 import { ImagePicker } from "./MyImages";
@@ -931,6 +932,7 @@ export default function CreatorTextToImage() {
               </div>
             )}
 
+            {error && <WorkspaceTip id="tools/text-to-image">Review the prompt and output settings.</WorkspaceTip>}
             {/* Generate Button */}
 
             <button

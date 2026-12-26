@@ -17,7 +17,7 @@ const pitchCtrl = require("../controllers/designerPitchController");
 
 const { protect, authorize } = require("../middlewares/authMiddleware");
 
-const { uploadDesign, uploadPreview } = require("../middlewares/upload");
+const { uploadCreatorGallery, uploadDesign, uploadPreview } = require("../middlewares/upload");
 
 const router = express.Router();
 
@@ -116,7 +116,7 @@ allow_remix       = false
 router.post(
   "/upload",
 
-  uploadDesign.single("preview"),
+  uploadCreatorGallery.array("preview", 6),
 
   requireHandler(
     "designerCtrl.uploadShowcaseDesign",
@@ -131,7 +131,7 @@ Temporary compatibility route for older frontend code.
 router.post(
   "/marketplace/upload",
 
-  uploadDesign.single("preview"),
+  uploadCreatorGallery.array("preview", 6),
 
   requireHandler(
     "designerCtrl.uploadShowcaseDesign",

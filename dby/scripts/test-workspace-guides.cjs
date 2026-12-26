@@ -1,0 +1,168 @@
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const path=require("node:path");
+const fs=require("node:fs");
+const {JSDOM}=require("jsdom");
+const {build}=require("esbuild");
+const dir=path.resolve(__dirname,"..");
+
+test("homepage guidance never submits a prompt or opens registration",()=>{
+  const {window}=new JSDOM(fs.readFileSync(path.join(dir,"public/home.html"),"utf8"),{
+    url:"https://dby.test/",runScripts:"outside-only"
+  });
+  try{
+    const {document}=window;
+    window.matchMedia=()=>({matches:true,addEventListener(){}});
+    window.Element.prototype.scrollIntoView=()=>{};
+    window.eval(fs.readFileSync(path.join(dir,"public/home.js"),"utf8"));
+    const card=document.querySelector("#home-tour");
+    const [back,exit,next]=card.querySelectorAll("button");
+    const start=document.querySelector("#start-tour");
+    start.click();
+    assert.equal(card.hidden,false);
+    for(const target of ['#tools a[href="/try/fashion-editor"]','#sketch-to-image','#text-to-image','#journey a[href="/register"]','.signin']){
+      assert.ok(document.querySelector(target).classList.contains("home-guide-focus"));
+      next.click();
+    }
+    assert.ok(card.hidden);
+    assert.equal(window.location.pathname,"/");
+    start.click();next.click();back.click();exit.click();
+    assert.equal(document.querySelector(".home-guide-focus"),null);
+  }finally{window.close();}
+});
+
+test("creator and designer guidance stays within role and asks before switching pages",async t=>{
+  const {window}=new JSDOM('<div id="root"></div>',{url:"https://dby.test/",pretendToBeVisual:true});
+  for(const key of ["document","window","HTMLElement","MutationObserver","localStorage","requestAnimationFrame","cancelAnimationFrame","innerWidth","innerHeight"])global[key]=window[key];
+  global.getComputedStyle=window.getComputedStyle.bind(window);
+  global.IS_REACT_ACT_ENVIRONMENT=true;
+  global.ResizeObserver=class {observe(){} disconnect(){}};
+  window.Element.prototype.scrollIntoView=()=>{};
+  window.Element.prototype.getClientRects=()=>[{}];
+  window.Element.prototype.getBoundingClientRect=()=>({left:20,top:140,right:200,bottom:182});
+  const React=require("react");
+  const {act,createElement:h}=React;
+  const {MemoryRouter,useLocation}=require("react-router-dom");
+  const root=require("react-dom/client").createRoot(document.querySelector("#root"));
+  t.after(async()=>{await act(()=>root.unmount());window.close();});
+  const out=await build({stdin:{contents:'export {WorkspaceTip} from "./GuideTip";export {default as Help} from "./WorkspaceHelp";export {workspaceTopics} from "./workspaceTopics";',resolveDir:path.join(dir,"src/components")},
+    platform:"node",format:"cjs",bundle:true,packages:"external",plugins:[{name:"assistant-fixture",setup(b){
+      b.onResolve({filter:/api\/axios$/},()=>({path:"assistant",namespace:"mock"}));
+      b.onLoad({filter:/.*/,namespace:"mock"},()=>({contents:"export default {post:(...args)=>global.mockAssistant(...args)}"}));
+    }}],write:false,jsx:"automatic",loader:{".css":"empty"}});
+  const mod={};
+  new Function("module","require",out.outputFiles[0].text)(mod,require);
+  const {Help,workspaceTopics,WorkspaceTip}=mod.exports;
+  let current;
+  function App({role}){
+    current=useLocation().pathname;
+    return h("main",null,h("input",{"aria-label":"Search designs"}),h(Help,{role,userId:"user"},h(WorkspaceTip,{id:"projects"},"Find a folder")));
+  }
+  async function click(label){
+    const el=Array.from(document.querySelectorAll("button")).find(n=>n.getAttribute("aria-label")===label || n.textContent.startsWith(label));
+    assert.ok(el,label);
+    await act(async()=>el.click());
+  }
+  async function ask(question){
+    const box=document.querySelector('[aria-label="Ask DBY"]');
+    await act(async()=>{
+      Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,"value").set.call(box,question);
+      box.dispatchEvent(new window.Event("input",{bubbles:true}));
+    });
+    await click("Send question");
+  }
+  const calls=[];
+  global.mockAssistant=async(path,body)=>{
+    calls.push({path,body});
+    if(body.question.includes("timed out"))throw new Error("offline");
+    if(body.question.includes("request limit"))throw Object.assign(new Error("quota"),{response:{status:429}});
+    return {data:{answer:"Choose a clear image",guide:"https://invalid.example"}};
+  };
+  for(const role of ["creator","designer"]){
+    const initial="/"+role+"/projects";
+    const all=workspaceTopics(role,initial);
+    assert.equal(all[0].id,"projects");
+    assert.ok(all.every(x=>x.path.startsWith("/"+role+"/")&&x.steps.length));
+    assert.equal(all.some(x=>x.id==="tools"),role==="creator");
+    assert.equal(all.some(x=>x.id==="inventory"),role==="designer");
+    const detail=workspaceTopics(role,"/"+role+"/bookings/abc");
+    assert.equal(detail[0].id,"tracking");
+    for(const topic of detail)for(const step of topic.steps)document.querySelector(step.target);
+    await act(async()=>root.render(h(MemoryRouter,{key:role,initialEntries:[initial]},h(App,{role}))));
+    await click("Start tour");
+    assert.match(document.querySelector(".dby-help-panel").textContent,/Step 1/);
+    await click("Exit guide");
+    assert.equal(document.querySelector('[aria-label="Getting started"]'),null);
+    await click("Don't show again");
+    assert.equal(document.querySelector('[aria-label="Suggested guide"]'),null);
+    await click("Help and walkthroughs");
+    const enabled=document.querySelector('details input');
+    await act(async()=>enabled.click());
+    assert.equal(JSON.parse(localStorage.getItem("dby.help.v1."+role+".user")).muted,true);
+    await click("Exit guide");
+    await click("Help and walkthroughs");
+    await click("Restore dismissed tips");
+    const prefs=JSON.parse(localStorage.getItem("dby.help.v1."+role+".user"));
+    assert.deepEqual(prefs.hidden,[]);
+    assert.equal(prefs.muted,true);
+    await act(async()=>document.querySelector('details input').click());
+    await click("Ask DBY");
+    const language=document.querySelector('[aria-label="Answer language"]');
+    assert.equal(language.value,"auto");
+    await act(async()=>{language.value="ne";language.dispatchEvent(new window.Event("change",{bubbles:true}));});
+    await click("Exit guide");
+    await click("Help and walkthroughs");
+    await click("Ask DBY");
+    const saved=document.querySelector('[aria-label="Answer language"]');
+    assert.equal(saved.value,"ne");
+    await act(async()=>{saved.value="auto";saved.dispatchEvent(new window.Event("change",{bubbles:true}));});
+    const count=calls.length;
+    await ask("zip kasari add garne");
+    assert.match(document.querySelector('[role="log"]').textContent,/thichnus/);
+    await click("Kasari garne dekhaunus");
+    assert.equal(current,initial);
+    await click("Stay here");
+    await click("Clear conversation");
+    await ask("\u092e\u093e\u0938\u094d\u0915 \u0915\u0938\u0930\u0940?");
+    assert.match(document.querySelector('[role="log"]').textContent,/[\u0900-\u097f]+.*Pattern Mask/);
+    await click("Clear conversation");
+    await ask("password: 12345678");
+    assert.ok(!document.querySelector('[role="log"]').textContent.includes("12345678"));
+    await ask("my OTP is 1234");
+    await ask("Bearer private-token-value");
+    assert.doesNotMatch(document.querySelector('[role="log"]').textContent,/private-token-value|1234/);
+    assert.equal(calls.length,count);
+    await ask("Why is my upload failing?");
+    await ask("Why is my upload failing?");
+    assert.equal(calls.length,count+1);
+    assert.equal(calls.at(-1).body.page,"projects");
+    assert.equal(calls.at(-1).path,"/users/assistant");
+    assert.match(document.querySelector('[role="log"]').textContent,/Choose a clear image/);
+    assert.equal(document.querySelector('[role="log"] a'),null);
+    await ask("Why has my zipper timed out?");
+    assert.match(document.querySelector('[role="log"]').textContent,/AI is unavailable/);
+    assert.match(document.querySelector('[role="log"]').textContent,/3D hardware/);
+    await click("Show me how");
+    assert.match(document.querySelector(".dby-help-panel").textContent,/Open page and guide/);
+    await click("Stay here");
+    await ask("Why is my request limit reached?");
+    assert.match(document.querySelector('[role="log"]').textContent,/reached its request limit/);
+    await click("Clear conversation");
+    assert.doesNotMatch(document.querySelector('[role="log"]').textContent,/timed out/);
+    await click("Guides");
+    await click("Browse Design Gallery");
+    assert.equal(current,initial);
+    await click("Stay here");
+    await click("Browse Design Gallery");
+    await click("Open page and guide");
+    assert.equal(current,"/"+role+"/designs");
+    assert.match(document.querySelector(".dby-help-panel").textContent,/Step 1 of 2/);
+    assert.ok(document.querySelector(".dby-help-focus"));
+    await click("Next");
+    await click("Finish");
+    assert.ok(document.querySelector('[aria-label="Completed"]'));
+    await click("Exit guide");
+    assert.equal(document.querySelector(".dby-help"),null);
+  }
+  assert.deepEqual(workspaceTopics("guest","/"),[]);
+});

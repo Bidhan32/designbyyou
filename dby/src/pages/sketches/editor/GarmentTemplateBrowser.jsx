@@ -71,7 +71,7 @@ function GarmentTile({ template, preview, selected, favorite, onSelect, onFavori
         type="button"
         aria-pressed={selected}
         aria-label={`Select ${template.label}, ${count} editing regions, ${template.has3D ? "2D and 3D" : "2D"}`}
-        onClick={() => onSelect(template.id)}
+        data-guide="tile" onClick={() => onSelect(template.id)}
         className="block w-full min-w-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-action"
       >
         <div className={`relative overflow-hidden bg-subtle ${expanded ? "aspect-[7/5]" : "aspect-[5/4]"}`}>
@@ -392,7 +392,7 @@ export default function GarmentTemplateBrowser({
           <button
             type="button"
             disabled={!canInsert || importing || busy}
-            onClick={() => void placeSelected()}
+            data-guide="place" onClick={() => void placeSelected()}
             className="mt-3 flex min-h-9 w-full items-center justify-center gap-2 rounded-md bg-action px-3 text-xs font-bold text-on-action transition hover:bg-action focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action disabled:cursor-not-allowed disabled:opacity-50 hover:text-on-action"
           >
             {importing || busy ? "Preparing template..." : "Place on canvas"}
@@ -438,7 +438,7 @@ export default function GarmentTemplateBrowser({
                 {renderControls(true)}
                 <div className="mt-4">{renderGrid(true)}</div>
               </div>
-              <aside className="max-h-[250px] overflow-y-auto border-t border-line p-3 lg:max-h-none lg:border-l lg:border-t-0 lg:p-4">
+              <aside className="max-h-[min(250px,38dvh)] overflow-y-auto border-t border-line p-3 lg:max-h-none lg:border-l lg:border-t-0 lg:p-4">
                 <p className="mb-3 text-[11px] font-semibold uppercase tracking-widest text-muted">Your selection</p>
                 {renderSelected(true)}
                 <div className="mt-3 flex items-start gap-2 text-[11px] leading-5 text-muted">

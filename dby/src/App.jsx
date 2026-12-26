@@ -194,6 +194,7 @@ The editor supports:
 Creator Showcase publishing remains separate.
 =========================================================*/
 
+const CreditStore = lazy(()=>import("./pages/Creator/CreditStore"));
 const CreatorProjects = lazy(() => import("./pages/Creator/CreatorProjects"));
 const MyImages = lazy(() => import("./pages/Creator/MyImages"));
 const TechnicalPacks = lazy(() => import("./pages/Creator/TechnicalPacks"));
@@ -738,6 +739,7 @@ Normal admins, creators and designers cannot enter.
                   <Route path="directory" element={<DesignerDirectory />} />
 
                   <Route path="wallet" element={<CreatorWallet />} />
+                  <Route path="wallet/credits" element={<CreditStore />} />
                   <Route path="rewards" element={<CreatorRewards />} />
 
                   <Route path="profile" element={<CreatorProfile />} />

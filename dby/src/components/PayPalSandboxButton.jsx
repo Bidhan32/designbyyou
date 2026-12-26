@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import API from "../api/axios";
 
-export default function PayPalSandboxButton({ checkoutVersion, bookingId, clientId, expectedTotal, onPrepared, onApprove, onBusy, onFailure }) {
+export default function PayPalSandboxButton({ preparePack, checkoutVersion, bookingId, clientId, expectedTotal, onPrepared, onApprove, onBusy, onFailure }) {
   const container = useRef(null);
   const callbacks = useRef(null);
   useLayoutEffect(() => {
-    callbacks.current = { checkoutVersion, onPrepared, onApprove, onBusy, onFailure };
+    callbacks.current = { preparePack, checkoutVersion, onPrepared, onApprove, onBusy, onFailure };
   });
   const [error, setError] = useState("");
 
@@ -32,6 +32,7 @@ export default function PayPalSandboxButton({ checkoutVersion, bookingId, client
           setError("");
           callbacks.current.onBusy(true);
           try {
+            if(callbacks.current.preparePack)return await callbacks.current.preparePack();
             const response = await API.post(`/p2p-bookings/${encodeURIComponent(bookingId)}/paypal/prepare`,
               {expected_total_cents:expectedTotal, checkout_version:callbacks.current.checkoutVersion});
             if (disposed || !response.data?.orderId) throw new Error("PayPal order unavailable.");
@@ -43,8 +44,8 @@ export default function PayPalSandboxButton({ checkoutVersion, bookingId, client
           } finally { preparing = false; callbacks.current.onBusy(false); }
         },
         onApprove: ({orderID}) => !disposed && callbacks.current.onApprove(orderID),
-        onCancel: () => { if (!disposed) setError("PayPal closed. Your draft is saved. You can try again or switch to card."); },
-        onError: () => { if (!disposed) setError("PayPal checkout interrupted. Check the booking before trying again."); },
+        onCancel: () => { if (!disposed) setError(callbacks.current.preparePack?"PayPal closed. No credits were added.":"PayPal closed. Your draft is saved. You can try again or switch to card."); },
+        onError: () => { if (!disposed) setError(callbacks.current.preparePack?"PayPal interrupted. Check your purchases before retrying.":"PayPal checkout interrupted. Check the booking before trying again."); },
       });
       buttons.render(container.current).catch(fail);
     };

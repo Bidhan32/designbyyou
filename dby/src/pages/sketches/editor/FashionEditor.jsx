@@ -1,3 +1,5 @@
+import GuideTip from "../../../components/GuideTip";
+import {nextAttempt,useGuidePreferences} from "../../../components/guidePreferences";
 import { validateGuestProject } from "./guestProject";
 import { beginDesignTrial, currentTrial, finishTrial } from "../../../guestTrial";
 import { useConfirmation } from "../../../components/ConfirmationProvider";
@@ -21,7 +23,7 @@ import React, {
 } from "react";
 
 import { MousePointer2, PenTool as PenIcon, Pencil, Eraser, Hand, Paintbrush, Minus, Shapes, Shirt, PaintBucket, Type, Image as ImageIcon, Grid2X2, Maximize2, Minimize2, Scan, Undo2, Redo2, ArrowLeftRight, SlidersHorizontal, X } from "lucide-react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 
 import API from "/src/api/axios";
 
@@ -107,6 +109,7 @@ const toolFallback = <div role="status" className="fixed inset-x-0 bottom-20 z-[
 function prepare3D() {
   if (!navigator.connection?.saveData) void import("./Garment3DViewer").catch(() => {});
 }
+const EditorGuide = React.lazy(() => import("./EditorGuide"));
 const Garment3DViewer = React.lazy(() => import("./Garment3DViewer"));
 
 /*=========================================================
@@ -1345,7 +1348,7 @@ function ToolButton({ tool, active, onClick }) {
   return (
     <button
       type="button"
-      disabled={!tool.enabled}
+      data-tool={tool.id} disabled={!tool.enabled}
       onClick={() => {
         if (tool.enabled) {
           onClick(tool.id);
@@ -1905,6 +1908,18 @@ function FashionEditor({ guest = false, designer = false }) {
   const [editorViewMode, setEditorViewMode] = useState("2d");
 
   const [panelDrawerOpen, setPanelDrawerOpen] = useState(false);
+  const locationGuide=useLocation().state?.editorGuide;
+  const [initialGuide,setInitialGuide]=useState(()=>typeof locationGuide==="string"?locationGuide:null);
+  const [guideOpen,setGuideOpen]=useState(Boolean(initialGuide));
+  const [suggestion,suggest]=useState(null);
+  const attempts=useRef(null);
+  const openGuide=()=>{
+    suggest(null);
+    attempts.current=null;
+    setMobileMenuOpen(false);
+    setPanelDrawerOpen(false);
+    setGuideOpen(true);
+  };
 
   const [focusMode, setFocusMode] = useState(false);
   const shortScreen = useMediaQuery("(min-width: 480px) and (max-height: 480px)");
@@ -1975,6 +1990,21 @@ function FashionEditor({ guest = false, designer = false }) {
   const [saveConflict, setSaveConflict] = useState(false);
   const cloudCreateKey = useRef(null);
   const { user: signedInUser } = useAuth();
+  const guideRole=guest?"guest":designer?"designer":"creator";
+  const guidePrefs=useGuidePreferences(guideRole,signedInUser?.id,"editor");
+  function undoWithTip(){
+    undo();
+    if(guideOpen || guidePrefs.muted || focusMode)return;
+    if(![EDITOR_TOOLS.BRUSH,EDITOR_TOOLS.PENCIL,EDITOR_TOOLS.ERASER].includes(activeTool)){
+      attempts.current=null;
+      return;
+    }
+    const id=activeTool===EDITOR_TOOLS.BRUSH?"paint":"draw";
+    attempts.current=nextAttempt(attempts.current,activeTool,Date.now());
+    if(attempts.current.count===3 && guidePrefs.allowed(id)){
+      suggest({id,text:id==="paint"?"Try adjusting brush size and spacing.":"Need help with drawing, erasing or zooming?"});
+    }
+  }
   const [online, setOnline] = useState(() => navigator.onLine);
   useEffect(() => {
     const update = () => setOnline(navigator.onLine);
@@ -4950,7 +4980,7 @@ function FashionEditor({ guest = false, designer = false }) {
   useToolHandoff(file => {
     imageInputModeRef.current = { mode: "place", objectId: null };
     importImageFile(file);
-  }, !guest && !designer && !projectLoading);
+  }, !guest && !projectLoading);
 
   function handleImageFileChange(event) {
     const file = event.target.files?.[0];
@@ -7238,13 +7268,18 @@ function FashionEditor({ guest = false, designer = false }) {
   // Both desktop and mobile toolbar buttons use this handler. Clicking
   // Clothing opens the full modal even when Clothing is already active.
   const handleEditorToolSelection = useCallback((toolId) => {
+    suggest(null);
+    const blocked=(message,id)=>{
+      showToast(message);
+      suggest({id,text:id==="layers"?"Learn how to unlock a layer before editing.":"See how to apply fabric to a selected area."});
+    };
     if (toolId === EDITOR_TOOLS.PATTERN_MASK) {
       const uploaded = obj => obj?.type === OBJECT_TYPES.IMAGE && !resolveClothingTemplate(obj);
       const available = Object.values(objects).filter(obj=>obj?.type === OBJECT_TYPES.IMAGE &&
         !obj.locked && obj.visible !== false && layers.some(layer=>layer.id===obj.layerId && !layer.locked && layer.visible!==false));
       const target = selectedImageObject || (!selectedObjects.length && available.length===1 ? available[0] : null);
       if (uploaded(target)) {
-        if (selectedImageLocked || !available.includes(target)) return showToast("Unlock the image to edit its fabric.");
+        if (selectedImageLocked || !available.includes(target)) return blocked("Unlock the image to edit its fabric.","layers");
         if (!selectedImageObject) useFashionEditorStore.getState().selectObjects([target.id]);
         setPanelDrawerOpen(false);
         setMobileMenuOpen(false);
@@ -7253,7 +7288,7 @@ function FashionEditor({ guest = false, designer = false }) {
       }
       if (!selectedObjects.length && available.length>1 && available.some(uploaded)) {
         setActiveTool(EDITOR_TOOLS.SELECT);
-        return showToast("Select an image or garment, then tap Pattern Mask.");
+        return blocked("Select an image or garment, then tap Pattern Mask.","mask");
       }
       let garment = selectedClothingArtworkEditable ? selectedImageObject : null;
       if (!selectedObjects.length) {
@@ -7263,7 +7298,7 @@ function FashionEditor({ guest = false, designer = false }) {
         if (candidates.length === 1) {
           garment = candidates[0];
           useFashionEditorStore.getState().selectObjects([garment.id]);
-        } else if (candidates.length > 1) return showToast("Select one garment first, then tap Pattern Mask.");
+        } else if (candidates.length > 1) return blocked("Select one garment first, then tap Pattern Mask.","mask");
         else if (!Object.keys(objects).length) {
           setGarmentLibraryOpen(true);
           showToast("Place a garment on the canvas, then tap Pattern Mask.");
@@ -7271,7 +7306,7 @@ function FashionEditor({ guest = false, designer = false }) {
         }
       }
       if (garment) {
-        if (selectedImageLocked) return showToast("Unlock the garment to edit its fabric.");
+        if (selectedImageLocked) return blocked("Unlock the garment to edit its fabric.","layers");
         setPanelDrawerOpen(false);
         setMobileMenuOpen(false);
         setMaskGarmentId(garment.id);
@@ -7422,7 +7457,7 @@ function FashionEditor({ guest = false, designer = false }) {
               action={
                 <button
                   type="button"
-                  onClick={() => addLayer()}
+                  data-guide="add-layer" onClick={() => addLayer()}
                   className="rounded-md bg-action px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-on-action hover:bg-action hover:text-on-action"
                 >
                   + Add
@@ -11438,6 +11473,11 @@ function FashionEditor({ guest = false, designer = false }) {
 
   return (
     <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-surface text-ink pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pt-[env(safe-area-inset-top)]">
+      {guideOpen && <React.Suspense fallback={null}>
+        <EditorGuide initialGuide={initialGuide} role={guideRole} prefs={guidePrefs}
+          mode={editorViewMode} empty={objectCount===0} tools={EDITOR_TOOLS} selected={Boolean(selectedImageObject)}
+          onClose={()=>{setInitialGuide(null);setGuideOpen(false);}} />
+      </React.Suspense>}
       {guest && <>
         {!focusMode && <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line bg-subtle px-3 text-xs">
           <a className="py-3 underline" href="/">Home</a>
@@ -11521,7 +11561,7 @@ function FashionEditor({ guest = false, designer = false }) {
 
       {!focusMode && <header className="relative z-[70] flex h-14 shrink-0 items-center gap-1 border-b border-line bg-surface px-1 sm:gap-2 sm:px-3 [&_button]:min-h-11">
         <button type="button" onClick={handleOpenCreatorShowcase} title={designer ? "Open Explore" : "Open Creator Showcase"} className="hidden shrink-0 rounded-md px-2 text-xs font-semibold hover:bg-subtle md:block">{designer ? "Explore" : "Showcase"}</button>
-        <button type="button" onClick={handleOpenProjects} disabled={projectLoading || projectSaving} className="hidden shrink-0 rounded-md px-2 text-xs hover:bg-subtle lg:block">My projects</button>
+        <button type="button" data-guide="my-projects" onClick={handleOpenProjects} disabled={projectLoading || projectSaving} className="hidden shrink-0 rounded-md px-2 text-xs hover:bg-subtle lg:block">My projects</button>
         <div className="min-w-0 flex-1">
           <DocumentNameField documentData={documentData} setDocumentName={setDocumentName} />
           <div className="flex items-center gap-1 px-1 text-[11px] text-muted">
@@ -11531,6 +11571,11 @@ function FashionEditor({ guest = false, designer = false }) {
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1 md:gap-2">
+          <button type="button" aria-label="Learn Fashion Editor" title="Learn Fashion Editor"
+            onClick={openGuide} className="inline-flex min-w-10 items-center justify-center gap-1 rounded-lg text-xs font-semibold text-action hover:bg-subtle">
+            <span aria-hidden="true" className="grid h-6 w-6 place-items-center rounded-full border border-current text-sm">?</span>
+            <span className="hidden 2xl:inline">Learn</span>
+          </button>
           {shortScreen && editorViewMode === "2d" && <HeaderButton title="Toggle tool options" active={showOptions} onClick={() => setShowOptions(value => !value)}>Options</HeaderButton>}
           <HeaderButton
             onClick={() => handleSaveProject()}
@@ -11542,9 +11587,9 @@ function FashionEditor({ guest = false, designer = false }) {
             <span className="hidden lg:inline">{projectSaving ? "Saving..." : "Save to My Projects"}</span>
           </HeaderButton>
           {!designer && signedInUser?.role === "creator" && <details className="relative hidden sm:block">
-            <summary className="flex h-11 cursor-pointer list-none items-center rounded-md border border-line bg-subtle px-3 text-xs font-semibold text-ink">AI tools</summary>
+            <summary data-guide="ai-menu" className="flex h-11 cursor-pointer list-none items-center rounded-md border border-line bg-subtle px-3 text-xs font-semibold text-ink">AI tools</summary>
             <div className="absolute right-0 top-full z-[90] mt-2 w-48 rounded-md border border-line bg-surface p-1 shadow-lg">
-              <button type="button" className="block min-h-11 w-full rounded-md px-3 text-left text-sm font-bold hover:bg-subtle" onClick={()=>openDesignWorkspace()}>Design workspace</button>
+              <button type="button" className="block min-h-11 w-full rounded-md px-3 text-left text-sm font-bold hover:bg-subtle" data-guide="workspace" onClick={()=>openDesignWorkspace()}>Design workspace</button>
               {EDITOR_AI_TOOLS.map(([key, label]) =>
                 <button key={key} type="button" disabled={projectLoading || projectSaving} onClick={() => handleOpenCreativeTool(key)} className="block min-h-10 w-full rounded-md px-3 text-left text-sm text-ink hover:bg-subtle disabled:opacity-40">{label}</button>)}
             </div>
@@ -11583,7 +11628,7 @@ function FashionEditor({ guest = false, designer = false }) {
           </div>
 
           <HeaderButton
-            onClick={undo}
+            onClick={undoWithTip}
             disabled={!canUndo}
             title="Undo"
             className="w-11 px-0"
@@ -11659,6 +11704,9 @@ function FashionEditor({ guest = false, designer = false }) {
               aria-label="Fashion Editor file menu"
               className="fixed right-2 top-[calc(3.5rem+6px)] z-[90] max-h-[calc(100dvh-4.5rem)] w-[min(20rem,calc(100vw-1rem))] overflow-y-auto overscroll-contain rounded-md border border-line bg-surface p-2 shadow-lg [&_button]:min-h-11"
             >
+              <button type="button" className="w-full rounded-md px-3 text-left text-sm font-semibold text-action hover:bg-subtle" onClick={openGuide}>Interactive guides</button>
+              {editorViewMode==="2d" && <button type="button" data-guide="upload" disabled={imageImporting || !activeLayer || activeLayer.locked || activeLayer.visible===false}
+                onClick={()=>{setMobileMenuOpen(false);handleChooseImage("place");}} className="w-full rounded-md px-3 text-left text-sm hover:bg-subtle">Add image</button>}
               <details className="mb-1 border-b border-line text-sm">
                 <summary className="cursor-pointer px-3 py-3 font-semibold">Quick guide</summary>
                 <ol className="mb-3 list-decimal space-y-2 pl-7 pr-2 text-xs leading-5 text-muted">
@@ -11671,10 +11719,10 @@ function FashionEditor({ guest = false, designer = false }) {
               </details>
               <button type="button" onClick={handleOpenCreatorShowcase} className="w-full rounded-md px-3 text-left text-sm hover:bg-subtle md:hidden">{designer ? "Explore" : "Showcase"}</button>
               {!designer && signedInUser?.role === "creator" && <div className="border-b border-line pb-1 sm:hidden">
-                <button type="button" className="min-h-11 w-full px-3 text-left text-sm font-bold" onClick={()=>openDesignWorkspace()}>Design workspace</button>
+                <button type="button" className="min-h-11 w-full px-3 text-left text-sm font-bold" data-guide="workspace" onClick={()=>openDesignWorkspace()}>Design workspace</button>
                 {EDITOR_AI_TOOLS.map(([key, label]) => <button key={key} type="button" disabled={projectLoading || projectSaving} onClick={() => { setMobileMenuOpen(false); handleOpenCreativeTool(key); }} className="w-full rounded-md px-3 text-left text-sm hover:bg-subtle">{label}</button>)}
               </div>}
-              <button type="button" onClick={handleOpenProjects} disabled={projectLoading || projectSaving}
+              <button type="button" data-guide="projects" onClick={handleOpenProjects} disabled={projectLoading || projectSaving}
                 className="flex min-h-9 w-full items-center rounded-md px-3 text-left text-sm hover:bg-subtle lg:hidden">My projects</button>
               <button
                 type="button"
@@ -11713,7 +11761,7 @@ function FashionEditor({ guest = false, designer = false }) {
                   showcaseSharing ||
                   objectCount <= 0
                 }
-                onClick={handleOpenShowcaseShare}
+                data-guide="publish" onClick={handleOpenShowcaseShare}
                 className="flex min-h-9 w-full items-center rounded-md px-3 text-left text-sm font-semibold text-action hover:bg-subtle disabled:opacity-40"
               >
                 {showcaseSharing ? "Sharing to Showcase…" : "Share to Showcase"}
@@ -11730,7 +11778,7 @@ function FashionEditor({ guest = false, designer = false }) {
 
               <button
                 type="button"
-                onClick={handleDownloadProject}
+                data-guide="download" onClick={handleDownloadProject}
                 className="flex min-h-9 w-full items-center rounded-md px-3 text-left text-sm text-ink hover:bg-subtle"
               >
                 Download project file
@@ -11739,7 +11787,7 @@ function FashionEditor({ guest = false, designer = false }) {
               <button
                 type="button"
                 disabled={exporting}
-                onClick={handleExportPng}
+                data-guide="export" onClick={handleExportPng}
                 className="flex min-h-9 w-full items-center rounded-md px-3 text-left text-sm text-ink hover:bg-subtle disabled:opacity-40"
               >
                 {exporting ? "Exporting PNG…" : "Export PNG"}
@@ -11748,7 +11796,7 @@ function FashionEditor({ guest = false, designer = false }) {
               {!designer && <button
                 type="button"
                 disabled={projectLoading}
-                onClick={handleOpenAiFashionPreview}
+                data-guide="ai" onClick={handleOpenAiFashionPreview}
                 className="flex min-h-9 w-full items-center rounded-md px-3 text-left text-sm font-semibold text-action hover:bg-subtle disabled:opacity-40"
               >
                 {aiFashionGenerating
@@ -11775,6 +11823,13 @@ function FashionEditor({ guest = false, designer = false }) {
           </>
         )}
       </header>}
+      {!guideOpen && !focusMode && !shortScreen && !projectLoading && editorViewMode==="2d" &&
+        !mobileMenuOpen && !panelDrawerOpen && !garmentLibraryOpen && !fashionDialog && !trimsOpen &&
+        (suggestion || (!objectCount && !routeProjectId)) &&
+        <GuideTip prefs={guidePrefs} welcome={!suggestion} id={suggestion?.id || "garment"}
+          onDismiss={()=>suggest(null)} onStart={id=>{setInitialGuide(id);openGuide();}}>
+          {suggestion?.text || "New to Fashion Editor? Try placing your first garment."}
+        </GuideTip>}
 
       {/* Tool options */}
 
@@ -12606,7 +12661,7 @@ function FashionEditor({ guest = false, designer = false }) {
 
         {!focusMode && editorViewMode === "2d" && ui.leftPanelOpen !== false && (
           <aside aria-label="Drawing tools" className="hidden w-36 shrink-0 flex-col items-center gap-0.5 overflow-x-hidden overflow-y-auto border-r border-line bg-surface p-1.5 md:flex">
-            <button type="button" className="min-h-11 w-full shrink-0 rounded-md bg-action text-xs font-semibold text-on-action" onClick={()=>openFashionBrushes()}>Fashion brushes</button>
+            <button type="button" className="min-h-11 w-full shrink-0 rounded-md bg-action text-xs font-semibold text-on-action" data-guide="brushes" onClick={()=>openFashionBrushes()}>Fashion brushes</button>
             <button type="button" className="min-h-10 w-full shrink-0 rounded-md border border-line bg-subtle text-xs font-semibold" onClick={()=>setTrimsOpen(true)}>Accessories</button>
             {TOOL_DEFINITIONS.map((tool) => (
               <ToolButton
@@ -12673,7 +12728,7 @@ function FashionEditor({ guest = false, designer = false }) {
         <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-subtle">
           <div className="flex h-12 shrink-0 items-center justify-between gap-1 border-b border-line bg-surface px-1 sm:px-3 [&_button]:min-h-11">
             {focusMode ? <div className="flex gap-1">
-              <HeaderButton onClick={undo} disabled={!canUndo} title="Undo" className="w-11 px-0"><Undo2 size={16}/></HeaderButton>
+              <HeaderButton onClick={undoWithTip} disabled={!canUndo} title="Undo" className="w-11 px-0"><Undo2 size={16}/></HeaderButton>
               <HeaderButton onClick={redo} disabled={!canRedo} title="Redo" className="w-11 px-0"><Redo2 size={16}/></HeaderButton>
             </div> : editorViewMode === "2d" && !objectCount && !projectLoading ? (
               <button type="button" onClick={() => handleEditorToolSelection(EDITOR_TOOLS.CLOTHING)}
@@ -12705,7 +12760,7 @@ function FashionEditor({ guest = false, designer = false }) {
               </button>
               <button
                 type="button"
-                aria-pressed={editorViewMode === "3d"}
+                data-guide="3d" aria-pressed={editorViewMode === "3d"}
                 onPointerEnter={prepare3D}
                 onFocus={prepare3D}
                 onClick={() => setEditorViewMode("3d")}
@@ -12725,7 +12780,7 @@ function FashionEditor({ guest = false, designer = false }) {
           </div>
 
           <div className="relative min-h-0 flex-1"
-            onPointerDownCapture={event => canvasPointers.current.add(event.pointerId)}
+            data-guide="canvas" onPointerDownCapture={event => canvasPointers.current.add(event.pointerId)}
             onLostPointerCapture={event => canvasPointers.current.delete(event.pointerId)}>
             <EditorCanvas
               ref={stageRef}
@@ -12752,7 +12807,7 @@ function FashionEditor({ guest = false, designer = false }) {
                   }
                 >
                   <Garment3DViewer
-                    cameraMemory={cameraMemory}
+                    onLearn={openGuide} cameraMemory={cameraMemory}
                     canTryOn={!designer && signedInUser?.role === "creator"}
                     onOpenCreativeTool={!designer && signedInUser?.role === "creator" ? handleOpenCreativeTool : null}
                     onUndo={undo} onRedo={redo} canUndo={canUndo} canRedo={canRedo}
@@ -12808,16 +12863,16 @@ function FashionEditor({ guest = false, designer = false }) {
       {editorViewMode !== "3d" && <nav aria-label="Canvas tools" className="shrink-0 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden">
         <div className="grid grid-cols-4 min-[520px]:grid-cols-8 gap-0.5 p-1 text-xs font-semibold leading-tight [&_button]:min-w-0">
           {MOBILE_PRIMARY_TOOLS.map(tool => (
-            <button key={tool.id} type="button" aria-pressed={activeTool === tool.id}
+            <button key={tool.id} type="button" data-tool={tool.id} aria-pressed={activeTool === tool.id}
               onClick={() => handleEditorToolSelection(tool.id)}
               className="min-h-11 rounded-md text-muted hover:bg-subtle aria-pressed:bg-action aria-pressed:text-on-action"
               title={tool.id === EDITOR_TOOLS.PAN ? "Drag to move the canvas. Pinch to zoom." : tool.label}>
               {tool.label}
             </button>
           ))}
-          <button type="button" aria-label="Fashion brushes and accessories" aria-haspopup="dialog"
+          <button type="button" data-guide="brushes" aria-label="Fashion brushes and accessories" aria-haspopup="dialog"
             onClick={()=>openFashionBrushes()} className="min-h-11 rounded-md text-action hover:bg-subtle">Brushes</button>
-          <button type="button" onClick={openLayersPanel} className="min-h-11 rounded-md text-muted hover:bg-subtle">Layers</button>
+          <button type="button" data-guide="layers" onClick={openLayersPanel} className="min-h-11 rounded-md text-muted hover:bg-subtle">Layers</button>
           <select aria-label="More drawing tools" value={MOBILE_EXTRA_TOOLS.some(tool => tool.id === activeTool) ? activeTool : ""}
             onChange={event => handleEditorToolSelection(event.target.value)}
             className="min-h-11 min-w-0 rounded-md border border-line bg-surface text-[11px] text-ink">

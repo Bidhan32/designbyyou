@@ -566,9 +566,14 @@ exports.uploadShowcaseDesign = async (req, res) => {
     return sendError(res, 401, "Authentication is required.");
   }
 
-  const fileError = validateUploadedPreview(req, {
-    required: true,
-  });
+  const files = req.files || (req.file ? [req.file] : []);
+  const fileError = files.length ? files.map(file=>validateUploadedPreview({file},{required:true})).find(Boolean) : "Select at least one image.";
+  const cover=Number(req.body?.cover_index ?? 0);
+  const labels=String(req.body?.image_labels || "").split("|");
+  if(files.length>6 || !Number.isInteger(cover) || cover<0 || cover>=files.length ||
+    (req.body?.image_labels && (labels.length!==files.length || labels.some(label=>!["Sketch","Final design","Front","Back","Detail","Other"].includes(label))))){
+    return sendError(res,400,"Check the gallery images and cover.");
+  }
 
   if (fileError) {
     return sendError(res, 400, fileError);
@@ -582,7 +587,7 @@ exports.uploadShowcaseDesign = async (req, res) => {
     return sendError(res, 400, validationError);
   }
 
-  const previewUrl = req.file.path;
+  const previewUrl = files[cover].path;
 
   const slug = createShowcaseSlug(showcaseInput.title);
 
@@ -682,6 +687,11 @@ exports.uploadShowcaseDesign = async (req, res) => {
       ],
     );
 
+    for(const [index,file] of files.entries()){
+      await client.query(`INSERT INTO public.design_images
+        (design_id,image_url,cloudinary_public_id,display_order,image_label)
+        VALUES ($1,$2,$3,$4,$5)`,[result.rows[0].id,file.path,file.filename,index+1,labels[index]||null]);
+    }
     await classification.save(client, result.rows[0], selection);
     await client.query("COMMIT");
     return res.status(201).json({
@@ -1835,7 +1845,7 @@ exports.getMyInventory = async (req, res) => {
               watermarked_preview_url,
               COALESCE((
                 SELECT jsonb_agg(jsonb_build_object('id', img.id, 'image_url', img.image_url,
-                    'display_order', img.display_order) ORDER BY img.display_order)
+                    'image_label', img.image_label, 'display_order', img.display_order) ORDER BY img.display_order)
                 FROM public.design_images img WHERE img.design_id = designs.id
               ), '[]'::jsonb) AS images,
               description,

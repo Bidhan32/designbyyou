@@ -50,6 +50,64 @@ test("guest controls require login, then restore the editable design without a g
   };
   try {
     await mount(true);
+    // Exercise the real toolbar and the guide portal with a visible mobile layout.
+    global.MutationObserver=window.MutationObserver;
+    global.ResizeObserver=class {observe(){} disconnect(){}};
+    global.getComputedStyle=window.getComputedStyle.bind(window);
+    global.innerWidth=390;
+    global.innerHeight=844;
+    const originalRects=window.Element.prototype.getClientRects;
+    const originalBounds=window.Element.prototype.getBoundingClientRect;
+    const originalScroll=window.Element.prototype.scrollIntoView;
+    let scrolled;
+    window.Element.prototype.scrollIntoView=function(options){scrolled=options;};
+    window.Element.prototype.getClientRects=function(){return this.closest("aside")?[]:[{}];};
+    window.Element.prototype.getBoundingClientRect=()=>({left:10,right:80,top:710,bottom:760});
+    async function help(label){
+      const btn=[...document.querySelectorAll(".dby-help button")].find(b=>b.textContent.startsWith(label)||b.getAttribute("aria-label")===label);
+      assert.ok(btn,label);
+      await act(async()=>btn.click());
+    }
+    await click("Learn Fashion Editor");
+    assert.ok(!document.querySelector(".dby-help").textContent.includes("Preview with AI"));
+    await help("Ask DBY");
+    const question=document.querySelector('[aria-label="Ask DBY"]');
+    await act(async()=>{
+      Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,"value").set.call(question,"How do I save?");
+      question.dispatchEvent(new window.Event("input",{bubbles:true}));
+    });
+    await help("Send question");
+    assert.match(document.querySelector('[role="log"]').textContent,/Sign in to save/);
+    await help("Show me how");
+    assert.match(document.querySelector(".dby-help-panel").textContent,/Step 1 of 1/);
+    await help("Skip guide");
+    await help("Draw and navigate");
+    assert.ok(document.querySelector(".dby-help-focus"));
+    assert.equal(scrolled.block,"center");
+    global.innerWidth=320;
+    global.innerHeight=568;
+    window.Element.prototype.getBoundingClientRect=()=>({left:4,right:81,top:474,bottom:518});
+    await act(async()=>{
+      window.dispatchEvent(new window.Event("resize"));
+      await new Promise(resolve=>window.requestAnimationFrame(resolve));
+    });
+    assert.equal(document.querySelector(".dby-help-panel").style.width,"304px");
+    assert.equal(document.querySelector(".dby-help-focus").style.top,"474px");
+    await act(async()=>[...document.querySelectorAll("nav button")].find(b=>b.textContent==="Draw").click());
+    assert.match(document.querySelector(".dby-help").textContent,/Step 2/);
+    await help("Back");
+    await help("Next");
+    await help("Minimize guide");
+    await help("Expand guide");
+    await help("Skip guide");
+    await help("Keep your work");
+    await help("Finish");
+    assert.ok(document.querySelector('.dby-help [aria-label="Completed"]'));
+    await help("Exit guide");
+    assert.equal(document.querySelector(".dby-help"),null);
+    window.Element.prototype.getClientRects=originalRects;
+    window.Element.prototype.getBoundingClientRect=originalBounds;
+    window.Element.prototype.scrollIntoView=originalScroll;
     const mobileBar = document.querySelector('nav[aria-label="Canvas tools"]');
     const pan = [...mobileBar.querySelectorAll("button")].find(button => button.textContent === "Pan");
     await act(async()=>pan.click());
@@ -85,7 +143,11 @@ test("guest controls require login, then restore the editable design without a g
     window.history.replaceState({}, "", destination);
     await act(async()=>store.getState().newDocument());
     global.allowSave=true;
+    global.editorUser={id:"creator-1",role:"creator"};
     await mount(false);
+    await click("Learn Fashion Editor");
+    assert.match(document.querySelector(".dby-help").textContent,/Preview with AI/);
+    await help("Exit guide");
     assert.equal(store.getState().document.name,"Guest jacket");
     assert.equal(sessionStorage.getItem("dby:trial"),null);
     assert.deepEqual(store.getState().objects.seam.points,[12,24,64,90]);
@@ -97,6 +159,12 @@ test("guest controls require login, then restore the editable design without a g
     global.editorUser={id:"designer-1",role:"designer"};
     global.requests=[];
     await act(async()=>root.render(h(BrowserRouter,null,h(Editor,{designer:true,key:"designer"}))));
+    await click("Learn Fashion Editor");
+    const topics=document.querySelector(".dby-help").textContent;
+    assert.match(topics,/Save and reopen/);
+    assert.doesNotMatch(topics,/Preview with AI|Book a Designer|Keep your work/);
+    await act(async()=>window.dispatchEvent(new window.KeyboardEvent("keydown",{key:"Escape"})));
+    assert.equal(document.querySelector(".dby-help"),null);
     await act(async()=>{
       store.getState().newDocument();
       store.getState().addObject({id:"collar",type:"line",points:[10,20,50,60],stroke:"#333333",strokeWidth:4});

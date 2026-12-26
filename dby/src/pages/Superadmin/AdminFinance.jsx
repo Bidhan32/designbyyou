@@ -5,8 +5,8 @@ import API from "../../api/axios";
 const base = "/superadmin/finance";
 const button = "min-h-9 rounded-md border border-line px-3 text-sm hover:bg-subtle disabled:opacity-50";
 const input = "min-h-9 w-full rounded-md border border-line bg-surface px-2";
-const tabs = { paypal: "PayPal checks", followups: "Booking follow-ups", disputes: "Disputes", banks: "Bank verification", payouts: "Payout requests", transactions: "Transactions" };
-const endpoints = { paypal: "paypal-expiry", followups: "follow-ups", disputes: "disputes", banks: "bank-accounts", payouts: "manual-payouts", transactions: "transactions" };
+const tabs = { credits:"AI credit sales", paypal: "PayPal checks", followups: "Booking follow-ups", disputes: "Disputes", banks: "Bank verification", payouts: "Payout requests", transactions: "Transactions" };
+const endpoints = { credits:"credit-packs", paypal: "paypal-expiry", followups: "follow-ups", disputes: "disputes", banks: "bank-accounts", payouts: "manual-payouts", transactions: "transactions" };
 
 function amount(value, currency) {
   return `${currency || ""} ${Number(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -227,7 +227,12 @@ function Queue({ tab }) {
     {message && <p role="status">{message}</p>}
     {error ? <p role="alert">{error}</p> : rows === null ? <p role="status">Loading…</p> : !rows.length ? <p>No records on this page.</p> :
       <ul className="divide-y divide-line rounded-md border border-line bg-surface">{rows.map(row =>
-        <li className="p-3" key={row.id}>{tab === "paypal" ? <PayPalCheck row={row} onSaved={msg => { setMessage(msg); refresh(); }} /> : tab === "followups" ? <div className="space-y-1 break-words">
+        <li className="p-3" key={row.id}>{tab === "credits" ? <div className="space-y-1 break-words text-sm">
+          <strong>{row.credits} credits &middot; USD {(row.amount_cents/100).toFixed(2)} &middot; {row.provider}</strong>
+          <p>{row.disputed?"Under review":row.refunded_cents===row.amount_cents?"Refunded":row.refunded_cents?"Partially refunded":"Paid"} &middot; {new Date(row.paid_at).toLocaleString()}</p>
+          <p>Creator {row.creator_id}</p><p>Payment {row.capture_id}</p>
+          {!!row.refunded_cents && <p>Refunded USD {(row.refunded_cents/100).toFixed(2)}</p>}
+        </div> : tab === "paypal" ? <PayPalCheck row={row} onSaved={msg => { setMessage(msg); refresh(); }} /> : tab === "followups" ? <div className="space-y-1 break-words">
           <strong>{row.status==="funded" ? "Designer response overdue" : row.status.startsWith("review") ? "Creator review overdue" : "Delivery overdue"}</strong>
           <p>{row.creator} &middot; {row.designer} &middot; {row.status.replaceAll("_"," ")}</p>
           <p>Booking {row.id} &middot; Due {new Date(row.due).toLocaleString()}</p>

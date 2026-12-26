@@ -433,7 +433,7 @@ export default function MyRunway() {
           <Link to="/creator/directory">Designers</Link>
           <Link to="/creator/tools">AI tools</Link>
           <Link to="/creator/wallet#subscription">Subscription</Link>
-          <Link className="rw-pill" to="/creator/fashion-editor">Create a design <ArrowUpRight size={15}/></Link>
+          <Link className="rw-pill" to="/creator/fashion-editor">Design Without Limit <ArrowUpRight size={15}/></Link>
         </nav>
       </header>
       {manage ? <>
@@ -444,7 +444,7 @@ export default function MyRunway() {
           <div className="rw-mirror" ref={mirror}>
             <RunwayStage {...stageProps} paused={!!expanded}/>
             <div className="mirror-actions">
-              <button className="rw-pill" disabled={busy || !photosLoaded} onClick={openPhotos}><Images size={16}/>{photo?"Manage photo":"Add your photo"}</button>
+              <button className="rw-pill" disabled={busy || !photosLoaded} data-help="photo" onClick={openPhotos}><Images size={16}/>{photo?"Manage photo":"Add your photo"}</button>
               <button className="rw-pill" aria-label="Full screen preview" onClick={()=>expand("preview")}><Maximize2 size={16}/></button>
             </div>
             <dialog ref={dialog} onClose={()=>setExpanded(null)} aria-label="Full screen fitting" className="rw-dialog">

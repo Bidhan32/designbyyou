@@ -1,3 +1,4 @@
+import {EditUpload} from "../../components/DesignGalleryImages";
 import DesignCategoryEditor from "./DesignCategoryEditor";
 import useDesignDiscovery from "./useDesignDiscovery";
 import { useEffect, useState } from "react";
@@ -66,8 +67,10 @@ function UploadCard({ design, role, published, onDeleted, onCover, discovery, on
           </div>
         </details>}
         {design.is_public && design.is_published && design.slug && <Link to={`/${role}/showcase/${encodeURIComponent(design.slug)}`} className="mt-3 inline-block text-sm underline">View in Showcase</Link>}
-        {published && design.source_type === "fashion_editor" && design.editor_project_id &&
-          <Link to={`/designer/fashion-editor/${encodeURIComponent(design.editor_project_id)}`} className="flex min-h-11 items-center text-sm underline">Open saved project</Link>}
+        {role==="designer" && cover && design.source_type!=="fashion_editor" &&
+        <EditUpload cover={imageUrl(cover)} images={images.map(img=>({url:imageUrl(img.image_url),label:img.image_label || "Image"}))}/>}
+      {published && design.source_type === "fashion_editor" && design.editor_project_id &&
+          <Link to={`/designer/fashion-editor/${encodeURIComponent(design.editor_project_id)}`} className="flex min-h-11 items-center text-sm underline">Open in Fashion Editor</Link>}
         {role === "creator" && <DeleteProjectButton upload item={design} preview={cover && imageUrl(cover)} onDeleted={onDeleted} />}
       </div>
     </article>

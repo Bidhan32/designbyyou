@@ -2084,7 +2084,7 @@ function CreatorWalletCore({ stripe, elements, stripeElementsEnabled }) {
 
                   <div>
                     <h2
-                      className="font-serif text-xl"
+                      data-help="transactions" className="font-serif text-xl"
                     >
                       Transaction History
                     </h2>

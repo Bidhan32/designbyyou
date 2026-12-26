@@ -132,7 +132,7 @@ export default function FashionBrushDialog({ initial, fabrics = [], editing, onA
       <header className="flex shrink-0 items-center justify-between border-b border-line px-4">
         <h2 className="min-w-0 truncate text-sm font-semibold sm:text-base">{editing ? "Edit fashion stroke" : "Fashion brushes"}</h2>
         <input hidden ref={input} type="file" aria-label="Fabric image" accept="image/jpeg,image/png,image/webp,image/avif,image/gif" onChange={addBrush}/>
-        <button type="button" disabled={busy} className="ml-auto min-h-11 shrink-0 px-2 text-xs font-semibold text-action" onClick={()=>input.current.click()}>
+        <button type="button" disabled={busy} className="ml-auto min-h-11 shrink-0 px-2 text-xs font-semibold text-action" data-guide="fabric-import" onClick={()=>input.current.click()}>
           {busy ? "Preparing…" : "+ Add brush"}
         </button>
         <button type="button" className="min-h-11 px-2 text-sm" onClick={onClose}>Cancel</button>
@@ -150,7 +150,7 @@ export default function FashionBrushDialog({ initial, fabrics = [], editing, onA
               <button key={label} type="button" aria-pressed={family===label} onClick={()=>selectFamily(label)}
                 className="min-h-10 rounded-md text-xs font-medium aria-pressed:bg-surface aria-pressed:text-action aria-pressed:shadow">{label}</button>)}
           </div>}
-          <div ref={list} role="group" aria-label={group+" brushes"} className="relative flex min-h-0 max-[519px]:shrink-0 snap-x gap-2 overflow-x-auto overscroll-contain p-2 pt-1 min-[520px]:grid min-[520px]:max-h-[55dvh] min-[520px]:grid-cols-2 sm:grid-cols-3 min-[520px]:content-start min-[520px]:overflow-y-auto">
+          <div data-guide="presets" ref={list} role="group" aria-label={group+" brushes"} className="relative flex min-h-0 max-[519px]:shrink-0 snap-x gap-2 overflow-x-auto overscroll-contain p-2 pt-1 min-[520px]:grid min-[520px]:max-h-[55dvh] min-[520px]:grid-cols-2 sm:grid-cols-3 min-[520px]:content-start min-[520px]:overflow-y-auto">
           {items.map(item => <button type="button" key={item.id} aria-pressed={value.id===item.id}
             onClick={()=>change(item)}
             className="w-28 min-w-0 shrink-0 snap-center rounded-xl border border-line bg-surface p-1.5 min-[520px]:w-full text-xs font-medium aria-pressed:border-action aria-pressed:ring-1 aria-pressed:ring-action">
@@ -191,10 +191,10 @@ export default function FashionBrushDialog({ initial, fabrics = [], editing, onA
         </div>
       </div>
       <footer className="flex shrink-0 gap-2 border-t border-line p-2 pb-[max(.5rem,env(safe-area-inset-bottom))]">
-        {!editing && onTrims && <button type="button" onClick={()=>onTrims(value)} className="min-h-11 rounded-lg border border-line px-3 text-xs font-semibold">Accessories</button>}
+        {!editing && onTrims && <button type="button" data-guide="trims" onClick={()=>onTrims(value)} className="min-h-11 rounded-lg border border-line px-3 text-xs font-semibold">Accessories</button>}
         <button type="button" className="min-h-11 min-w-0 flex-1 break-words rounded-lg bg-action px-2 text-sm font-semibold text-on-action"
           disabled={busy || (isCustomFabric(value.id) && !selected)}
-          onClick={()=>onApply(value,selected)}>{editing ? "Apply changes" : "Use brush"}{!selected && " · "+value.name}</button>
+          data-guide="use-brush" onClick={()=>onApply(value,selected)}>{editing ? "Apply changes" : "Use brush"}{!selected && " · "+value.name}</button>
       </footer>
     </section>
   </div>;

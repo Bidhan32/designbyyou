@@ -146,3 +146,59 @@
     });
   });
 })();
+
+// The public landing page runs independently of the signed-in React workspace.
+(() => {
+  const start=document.querySelector("#start-tour");
+  const card=document.querySelector("#home-tour");
+  if(!start || !card)return;
+  const steps=[
+    ['#tools a[href="/try/fashion-editor"]',"Open Fashion Editor to draw as a guest. Tap the question mark inside for tool guides. Sign in to save your work."],
+    ["#sketch-to-image","Describe the details to preserve in a sketch. Sign in before generating."],
+    ["#text-to-image","Try a description of the garment, material and colours. Generate opens sign-in for guests."],
+    ['#journey a[href="/register"]',"Create an account to save projects. Creators can also book designers and use AI tools."],
+    [".header-actions .signin","Already registered? Sign in and look for Help in your workspace."]
+  ].map(([selector,text])=>[document.querySelector(selector),text]).filter(([el])=>el);
+  if(!steps.length)return;
+  const pointer=document.createElement("span");
+  pointer.id="home-pointer";
+  pointer.hidden=true;
+  pointer.setAttribute("aria-hidden","true");
+  document.body.append(pointer);
+  const [back,exit,next]=card.querySelectorAll("button");
+  let index=0;
+  function position(){
+    const rect=steps[index][0].getBoundingClientRect();
+    const above=rect.top+rect.bottom>innerHeight;
+    card.style.top=above?"8px":"auto";
+    card.style.bottom=above?"auto":"8px";
+    pointer.textContent=above?"↑":"↓";
+    pointer.style.left=Math.max(4,Math.min(innerWidth-28,rect.left+rect.width/2-10))+"px";
+    pointer.style.top=(above?rect.bottom+8:rect.top-35)+"px";
+  }
+  function show(i){
+    steps[index][0].classList.remove("home-guide-focus");
+    index=i;
+    const [el,text]=steps[i];
+    card.hidden=pointer.hidden=false;
+    card.querySelector("strong").textContent="Step "+(i+1)+" of "+steps.length;
+    card.querySelector("p").textContent=text;
+    back.disabled=!i;
+    next.textContent=i===steps.length-1?"Finish":"Next";
+    el.classList.add("home-guide-focus");
+    el.scrollIntoView({block:"center",behavior:"instant"});
+    position();
+  }
+  function close(){
+    steps[index][0].classList.remove("home-guide-focus");
+    card.hidden=pointer.hidden=true;
+    start.focus({preventScroll:true});
+  }
+  start.hidden=false;
+  start.onclick=()=>{show(0);next.focus({preventScroll:true});};
+  back.onclick=()=>show(index-1);
+  exit.onclick=close;
+  next.onclick=()=>index===steps.length-1?close():show(index+1);
+  document.addEventListener("keydown",event=>{if(!card.hidden && event.key==="Escape")close();});
+  for(const event of ["resize","scroll"])window.addEventListener(event,()=>{if(!card.hidden)position();},{passive:true});
+})();

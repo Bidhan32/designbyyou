@@ -1,3 +1,4 @@
+import {WorkspaceTip} from "../../components/GuideTip";
 import React, { useState, useEffect, useMemo } from "react";
 import { useNavigate, Link } from "react-router-dom";
 
@@ -522,6 +523,7 @@ export default function DesignerDirectory() {
             >
               No designers match these filters.
             </h3>
+            <WorkspaceTip id="directory">See how to adjust your designer search.</WorkspaceTip>
 
             <p
               className="

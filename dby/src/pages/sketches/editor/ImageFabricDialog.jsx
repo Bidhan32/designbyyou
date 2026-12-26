@@ -145,7 +145,7 @@ export default function ImageFabricDialog({source,saved,onClose,onApply,placeCop
           {open && !incomplete && <button type="button" className={control} onClick={()=>setMarks([...marks.slice(0,-1),{...last,closed:true}])}>Finish outline</button>}
         </div>
         <fieldset className="min-w-0 space-y-3 p-3 text-sm md:max-h-[min(74dvh,max(130px,calc(100dvh-175px)))] md:overflow-y-auto" disabled={busy || !image}>
-          <div ref={library}><MaskLayers stack={stack} onSwitch={()=>{pen.current=null;setMode("outline");setError("");}}
+          <div data-guide="mask-layers" ref={library}><MaskLayers stack={stack} onSwitch={()=>{pen.current=null;setMode("outline");setError("");}}
             label={({settings:s})=>s.fabric?.id || (s.tile?"Uploaded fabric":"Solid "+s.colour)}/></div>
           <div className="flex flex-wrap gap-1">
             <button type="button" className={control} onClick={()=>{setMarks([{type:"auto",mask:silhouette(image)}]);setMode("brush");}}>Detect garment</button>
@@ -164,8 +164,8 @@ export default function ImageFabricDialog({source,saved,onClose,onApply,placeCop
       <div className="grid grid-cols-2 gap-2 border-t border-line p-2 pb-[max(.5rem,env(safe-area-inset-bottom))]">
         {unfinished>=0 && <p className="col-span-2 text-xs">Finish or clear the outline on layer {unfinished+1}.</p>}
         {error && <p role="alert" className="col-span-2 text-sm text-red-600">{error}</p>}
-        <label className={control+" flex cursor-pointer items-center justify-center focus-within:ring-2"}>{settings.tile?"Change fabric":"Choose fabric"}<input type="file" className="sr-only" disabled={busy || !image} accept={IMAGE_FILE_ACCEPT} onChange={e=>{choose(e.target.files?.[0]);e.target.value="";}}/></label>
-        <button type="button" className={control+" bg-action text-on-action"} disabled={busy || !image || (!saved && !layers.some(l=>l.marks.length)) || unfinished>=0} onClick={apply}>{busy?"Working…":placeCopy?"Place copy":"Apply"}</button>
+        <label data-guide="fabric" className={control+" flex cursor-pointer items-center justify-center focus-within:ring-2"}>{settings.tile?"Change fabric":"Choose fabric"}<input type="file" className="sr-only" disabled={busy || !image} accept={IMAGE_FILE_ACCEPT} onChange={e=>{choose(e.target.files?.[0]);e.target.value="";}}/></label>
+        <button type="button" className={control+" bg-action text-on-action"} disabled={busy || !image || (!saved && !layers.some(l=>l.marks.length)) || unfinished>=0} data-guide="mask-apply" onClick={apply}>{busy?"Working…":placeCopy?"Place copy":"Apply"}</button>
       </div>
     </section>
   </div>;

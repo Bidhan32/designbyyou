@@ -191,7 +191,7 @@ export default function GarmentMaskDialog({ objectId, stacks, template, regions,
       </header>
       <div className="grid min-h-0 flex-1 overflow-y-auto overscroll-contain md:flex-auto md:grid-cols-[minmax(0,1fr)_19rem]">
         <div className="flex flex-col min-w-0 justify-center gap-2 bg-subtle p-2 md:[@media(min-height:600px)]:gap-3 md:[@media(min-height:600px)]:p-5">
-          <div className="grid grid-cols-3 gap-1 sm:flex sm:flex-wrap sm:gap-2">{modes.map(([key,label]) =>
+          <div data-guide="coverage" className="grid grid-cols-3 gap-1 sm:flex sm:flex-wrap sm:gap-2">{modes.map(([key,label]) =>
             <button key={key} type="button" disabled={!!busy} className={button} aria-pressed={mode === key}
               onClick={() => { if (key !== mode) { stack.change({mode:key,selected:[],points:[]}); setZoom(null); setError(""); } }}>{label}</button>)}</div>
           <p className="text-sm text-muted md:[@media(max-height:480px)]:sr-only">{custom ? "Draw inside one panel or tap to add corners. The outline closes automatically. Drag a point to adjust it." :
@@ -245,7 +245,7 @@ export default function GarmentMaskDialog({ objectId, stacks, template, regions,
           </div>}
         </div>
         <fieldset disabled={!!busy} className="min-w-0 space-y-3 p-3 md:max-h-[min(74dvh,max(130px,calc(95dvh-150px)))] md:overflow-y-auto md:p-5">
-          <div ref={library}><MaskLayers stack={stack} onSwitch={()=>{drag.current=null;setZoom(null);setError("");}}
+          <div data-guide="mask-layers" ref={library}><MaskLayers stack={stack} onSwitch={()=>{drag.current=null;setZoom(null);setError("");}}
             label={item=>item.mode==="all" || item.selected.length===ids.length ? "Whole garment" :
               item.selected.length>1 ? item.selected.length+" regions" : parts.find(p=>p.id===item.selected[0])?.label || "New mask"}/></div>
           {mode !== "all" && <div>
@@ -273,7 +273,7 @@ export default function GarmentMaskDialog({ objectId, stacks, template, regions,
       <fieldset disabled={!!busy} className="grid shrink-0 grid-cols-2 gap-2 border-t border-line p-2 pb-[max(.5rem,env(safe-area-inset-bottom))] md:flex md:justify-end md:[@media(min-height:600px)]:p-3">
           {error ? <p role="alert" className="col-span-2 self-center text-sm text-red-600">{error}</p>
             : nextStep && <p role="status" className="col-span-2 self-center text-center text-xs text-muted md:mr-auto">{nextStep}</p>}
-          <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-line p-2 text-xs sm:p-3 sm:text-sm font-semibold focus-within:ring-2">
+          <label data-guide="fabric" className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-line p-2 text-xs sm:p-3 sm:text-sm font-semibold focus-within:ring-2">
             {tile && <img src={tile} alt="Fabric" className="h-9 w-9 rounded object-cover"/>}
             {tile ? "Change fabric" : "Choose fabric or pattern"}
             <input className="sr-only" type="file" accept={IMAGE_FILE_ACCEPT} onChange={async e=>{
@@ -282,7 +282,7 @@ export default function GarmentMaskDialog({ objectId, stacks, template, regions,
               try { stack.change({source:await fabricTile(file),fabric:null}); } catch (err) { setError(err.message); } finally { setBusy(""); }
             }}/>
           </label>
-          <button type="button" onClick={apply} disabled={Boolean(nextStep)}
+          <button type="button" data-guide="mask-apply" onClick={apply} disabled={Boolean(nextStep)}
             className="min-h-11 rounded-md md:w-56 bg-action p-3 text-sm font-semibold text-on-action disabled:opacity-40">{busy || "Apply fabric"}</button>
       </fieldset>
     </section>

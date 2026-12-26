@@ -150,7 +150,7 @@ export default function TrimsDialog({regions,onClose,onInsert,onBrushes,initial}
             ...style, color:colour, hardware, slider, weight, spacing:density,
           } : null)}
           className="mb-3 min-h-11 w-full rounded-lg bg-subtle text-sm font-semibold text-action">Draw along a path · Fashion brushes</button>}
-        <div className="flex flex-wrap gap-1">{kinds.map(label=><button type="button" className={control} key={label} aria-pressed={label===kind} onClick={()=>{if(kind===label)return;setKind(label);selectStyle(label==="Stitch"?styles.Stitch[0]:null);setCount(defaultCounts[label]);}}>{label}</button>)}</div>
+        <div data-guide="trim-types" className="flex flex-wrap gap-1">{kinds.map(label=><button type="button" className={control} key={label} aria-pressed={label===kind} onClick={()=>{if(kind===label)return;setKind(label);selectStyle(label==="Stitch"?styles.Stitch[0]:null);setCount(defaultCounts[label]);}}>{label}</button>)}</div>
         <div className="mt-3 grid grid-cols-[32%_minmax(0,1fr)] gap-3">
           <div className="sticky top-0 grid min-h-36 self-start place-items-center rounded-md bg-subtle p-2"><canvas ref={canvas} className="max-h-[40dvh] max-w-full" aria-label="Trim preview"/></div>
           <fieldset disabled={busy} className="min-w-0 space-y-3 text-sm">
@@ -187,7 +187,7 @@ export default function TrimsDialog({regions,onClose,onInsert,onBrushes,initial}
         <p className="mt-2 text-xs text-muted">{region?"Adjust this surface artwork in garment controls.":"Tap the canvas to place. Use Select to move, resize or rotate the group."}</p>
       </div>
       {error && <p className="px-3 text-sm text-red-600" role="alert">{error}</p>}
-      <button type="button" className={control+" m-2 bg-action text-on-action"} disabled={busy} onClick={insert}>{busy?"Preparing…":region?"Add to garment":"Place on canvas"}</button>
+      <button type="button" className={control+" m-2 bg-action text-on-action"} disabled={busy} data-guide="trim-place" onClick={insert}>{busy?"Preparing…":region?"Add to garment":"Place on canvas"}</button>
     </section>
   </div>;
 }

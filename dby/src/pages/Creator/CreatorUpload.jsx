@@ -1,3 +1,4 @@
+import {WorkspaceTip} from "../../components/GuideTip";
 import { optimizeImage } from "../../components/optimizeImage.js";
 import { useToolHandoff } from "../../components/toolHandoff";
 
@@ -1693,6 +1694,7 @@ export default function CreatorUpload() {
 
         {/* Error */}
 
+        {errorMsg && <WorkspaceTip id="upload">Review the steps for uploading a design.</WorkspaceTip>}
         {errorMsg && (
           <div
             role="alert"
@@ -1756,7 +1758,7 @@ export default function CreatorUpload() {
 
               <button
                 type="button"
-                onClick={openPicker}
+                data-help="upload-image" onClick={openPicker}
                 onDragEnter={handleDragEnter}
                 onDragOver={handleDragOver}
                 onDragLeave={handleDragLeave}
@@ -1849,7 +1851,7 @@ export default function CreatorUpload() {
                       {gallery.length < MAX_IMAGES && (
                         <button
                           type="button"
-                          onClick={openPicker}
+                          data-help="upload-image" onClick={openPicker}
                           className={miniButtonClass}
                         >
                           <Plus size={13} />
@@ -2051,7 +2053,7 @@ export default function CreatorUpload() {
                   {gallery.length < MAX_IMAGES && (
                     <button
                       type="button"
-                      onClick={openPicker}
+                      data-help="upload-image" onClick={openPicker}
                       disabled={loading || success}
                       className="flex min-h-28 flex-col items-center justify-center gap-2 rounded-md border border-dashed border-line text-muted hover:border-line hover:text-action disabled:opacity-50"
                     >
@@ -2105,7 +2107,7 @@ export default function CreatorUpload() {
                     )
                   }
                   disabled={loading || success}
-                  placeholder="e.g. Asymmetrical Silk Blazer"
+                  data-help="upload-title" placeholder="e.g. Asymmetrical Silk Blazer"
                   className={textFieldClass}
                 />
               </label>
@@ -2602,7 +2604,7 @@ export default function CreatorUpload() {
                   visibility later from your Creator profile.
                 </p>
 
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div data-help="visibility" className="grid gap-3 sm:grid-cols-2">
                   {VISIBILITY_OPTIONS.map(
                     ({
                       value,

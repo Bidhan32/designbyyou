@@ -284,6 +284,7 @@ function safeMultiViewUpload(req, res, next) {
 
 router.use(requireHandler("protect", protect));
 router.use(requireHandler("authorize('creator')", authorize("creator")));
+router.use("/credit-packs",require("./creditPacks"));
 router.use("/saved-images", require("./creatorSavedImages"));
 router.use("/campaign-models", require("./creatorCampaignModels"));
 router.use("/technical-packs", require("./technicalPacks"));

@@ -1,3 +1,4 @@
+import {WorkspaceTip} from "../../components/GuideTip";
 import { ImagePicker } from "./MyImages";
 import ExpandResult from "../../components/ExpandResult";
 import SavedToolResults from "./SavedToolResults";
@@ -397,6 +398,7 @@ export default function CreatorVirtualTryOn({ categoryHint, flatLay=false, initi
             </div>
             <TryOnUsage allowance={allowance} refresh={syncUsage} />
             {error && <p role="alert" className="mt-4 rounded-md bg-canvas p-3 text-sm text-action dark:bg-subtle">{error}</p>}
+            {error && <WorkspaceTip id="tools/virtual-try-on">Review the person photo and garment selection.</WorkspaceTip>}
             {preparingImage && <p role="status" className="mt-3 text-sm text-muted">Preparing images...</p>}
             <button type="submit" disabled={preparingImage || busy || !person || !garment || allowance?.remaining===0} className="tool-action mt-6 flex min-h-9 w-full items-center justify-center gap-2 rounded-md bg-subtle px-4 text-sm font-bold text-ink hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50">
               {busy ? <Loader2 size={18} className="animate-spin" /> : <WandSparkles size={18} />}

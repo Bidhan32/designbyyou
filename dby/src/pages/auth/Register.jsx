@@ -1,3 +1,4 @@
+import {Palette,Scissors} from "lucide-react";
 import { trialAuthPath } from "../../guestTrial";
 import { optimizeImage } from "../../components/optimizeImage.js";
 "use strict";
@@ -347,10 +348,11 @@ const Register = () => {
     =====================================================*/
   return <AuthLayout title="Create an account" subtitle="Choose how you want to use DesignByYou." step="1 of 2 · Account details">
     <form onSubmit={handleRegister} className="auth-form" noValidate aria-busy={loading}>
-      <fieldset className="auth-roles" disabled={loading}><legend>I want to…</legend>
+      <fieldset className="auth-roles" disabled={loading}><legend>I want to be…</legend>
         <div className="auth-role-options">{ALLOWED_ROLES.map(role => <label className="auth-role" key={role}>
+          <span aria-hidden="true" className="role-icon">{role==="creator"?<Palette size={23}/>:<Scissors size={23}/>}</span>
           <input type="radio" name="role" value={role} checked={formData.role === role} onChange={() => handleRoleChange(role)} />
-          <strong>{role === "creator" ? "Create" : "Design for clients"}</strong>
+          <strong>{role === "creator" ? "Creator" : "Designer"}</strong>
           <span>{role === "creator" ? "Make designs and work with designers." : "Share a portfolio and accept bookings."}</span>
         </label>)}</div>
       </fieldset>
