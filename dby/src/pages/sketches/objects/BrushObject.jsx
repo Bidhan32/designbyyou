@@ -1113,7 +1113,8 @@ function CustomFabricGeometry(props) {
 }
 
 const FashionGeometry = memo(function FashionGeometry({object, tile, color, strokeWidth, strokeOpacity, commonAttributes}) {
-    const points = fashionPath(toFlatPoints(object.flatPoints || object.points || []), object.fashion.straight);
+    const points = useMemo(() => fashionPath(toFlatPoints(object.flatPoints || object.points || []), object.fashion.straight),
+        [object.flatPoints, object.points, object.fashion.straight]);
     if (points.length < 2) return null;
     let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
     for (let i = 0; i < points.length; i += 2) {
@@ -1129,10 +1130,20 @@ const FashionGeometry = memo(function FashionGeometry({object, tile, color, stro
         opacity={strokeOpacity} stroke={color} strokeWidth={0} hitStrokeWidth={Math.max(8,strokeWidth)}
         lineCap="round" lineJoin="round" perfectDrawEnabled={false}
         sceneFunc={context => {
+            // Skip expensive shading passes outside the viewport, including
+            // rotated and mirrored strokes. Export uses its own canvas bounds.
+            const ctx=context._context;
+            const m=ctx.getTransform();
+            const w=right-left+2*pad, h=bottom-top+2*pad;
+            const cx=m.e+(m.a*w+m.c*h)/2, cy=m.f+(m.b*w+m.d*h)/2;
+            const rx=(Math.abs(m.a*w)+Math.abs(m.c*h))/2;
+            const ry=(Math.abs(m.b*w)+Math.abs(m.d*h))/2;
+            if(cx+rx<0 || cy+ry<0 || cx-rx>ctx.canvas.width || cy-ry>ctx.canvas.height) return;
             context.save();
-            context.translate(-x,-y);
-            paintFashion(context._context, points, {...object.fashion, tile, color, size:strokeWidth});
-            context.restore();
+            try {
+                context.translate(-x,-y);
+                paintFashion(ctx, points, {...object.fashion, tile, color, size:strokeWidth});
+            } finally { context.restore(); }
         }}
         hitFunc={(context, shape) => {
             context.beginPath();
@@ -1262,7 +1273,7 @@ function BrushObject({
     const outlineGeometry =
         useMemo(
             () =>
-                renderMode ===
+                !object?.fashion && renderMode ===
                     "outline"
                     ? resolveOutlineGeometry(
                         object

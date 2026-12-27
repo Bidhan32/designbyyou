@@ -44,10 +44,10 @@ test("shared trim controls preview, apply and insert new styles", async t => {
   assert.equal(document.querySelector('[aria-label="Opening"]').value,"0.5");
   let inserted,returned;
   await act(async()=>root.render(h(Accessories,{initial:current,onBrushes:settings=>returned=settings,regions:[{id:"front",label:"Front"}],onClose(){},
-    onInsert(file,region){inserted={file,region};}})));
+    onInsert(file,region,settings,size){inserted={file,region,settings,size};}})));
   assert.equal(document.querySelector('[aria-label="Accessory style"]').value,"zip-half");
   assert.equal(document.querySelector('[aria-label="Place on"]').value,"");
-  assert.equal(document.querySelectorAll('[aria-label="Accessory type"] button').length,6);
+  assert.equal(document.querySelectorAll('[aria-label="Accessory type"] button').length,9);
   await click("Draw along a path");
   assert.equal(returned.id,"zip-half");
   assert.equal(returned.slider,.5);
@@ -71,7 +71,74 @@ test("shared trim controls preview, apply and insert new styles", async t => {
   assert.equal(inserted?.region,"front");
   assert.equal(inserted.file.type,"image/png");
   assert.ok(inserted.file.size>100);
+  const previews=new Set();
+  for(const kind of ["Shoes","Jewellery","Decorations"]){
+    await click(kind);
+    const options=document.querySelectorAll('[aria-label="'+kind+' styles"] button');
+    assert.equal(options.length,10);
+    for(const option of options){
+      await act(()=>option.click());
+      previews.add(document.querySelector('[aria-label="Trim preview"]').toDataURL());
+    }
+  }
+  assert.equal(previews.size,30);
+  const apply=async()=>{
+    inserted=null;
+    await act(async()=>{
+      document.querySelector('[data-guide="trim-place"]').click();
+      for(let i=0;i<100&&!inserted;i++)await new Promise(resolve=>setTimeout(resolve,10));
+    });
+    if(inserted.region)assert.equal(inserted.file,null);
+    else assert.ok(inserted.file.size>100);
+  };
+  await apply();
+  assert.equal(inserted.region,"front");
+  await select("");
+  await click("Shoes");
+  await click("Pointed pump");
+  const preview=()=>document.querySelector('[aria-label="Trim preview"]').toDataURL();
+  const before=preview();
+  await click("Mirror");
+  assert.notEqual(preview(),before);
+  await apply();
+  assert.equal(inserted.region,"");
+  assert.equal(inserted.settings.id,"pump");
+  assert.equal(inserted.size,.075);
+  const saved=JSON.parse(JSON.stringify(inserted.settings));
+  const mirrored=preview();
+  await act(()=>root.render(h(Accessories,{key:"edit",initial:{accessory:saved},onClose(){},
+    onInsert(file,region,settings){inserted={file,region,settings};}})));
+  assert.equal(preview(),mirrored);
+  await click("Mirror");
+  assert.equal(preview(),before);
+  await apply();
+  assert.deepEqual(inserted.settings,{...saved,mirror:false});
   assert.deepEqual(errors,[]);
+});
+
+test("placed illustration accessories retain their colours and position across undo and compact reload",async()=>{
+  const result=await build({stdin:{contents:`
+    export {createImageObject} from "./src/pages/sketches/tools/ImageTool";
+    export {useFashionEditorStore as store} from "./src/pages/sketches/useFashionEditorStore";
+  `,resolveDir:path.resolve(__dirname,"..")},bundle:true,format:"cjs",platform:"node",
+    write:false,packages:"external",jsx:"automatic",define:{"import.meta.env":"{}","import.meta.glob":"Object"}});
+  const mod={};
+  new Function("module","require",result.outputFiles[0].text)(mod,require);
+  const {store,createImageObject}=mod.exports;
+  const state=store.getState;
+  state().loadProject({layers:[{id:"art",objectIds:[]}],objects:[]});
+  const settings={id:"pump",colour:"#bb1133",accent:"#bbbbcc",mirror:true};
+  const obj=createImageObject({id:"shoe",layerId:"art",bounds:{x:23,y:42,width:86,height:60},
+    asset:{dataUrl:"data:image/png;base64,AAAA",illustrationAccessory:settings}});
+  state().addObject(obj);
+  state().undo();
+  assert.ok(!state().objects.shoe);
+  state().redo();
+  state().loadProject(JSON.parse(JSON.stringify(state().getProjectData({compact:true}))));
+  const shoe=state().objects.shoe;
+  assert.deepEqual(shoe.metadata.illustrationAccessory,settings);
+  assert.equal(shoe.x,23);
+  assert.equal(shoe.width,86);
 });
 
 test("hardware commits once per slider gesture and resets placement on undo", async t => {
@@ -94,8 +161,8 @@ test("hardware commits once per slider gesture and resets placement on undo", as
   const b={...a,weights:[0,1,0]};
   const original=[{kind:"zip",path:[a,b],open:0,size:1}];
   let api,data=original,saves=0;
-  function Panel(){
-    api=mod.exports.useHardware("shirt",true,data,next=>{data=next;saves++;},{current:{consumeClick:()=>true}});
+  function Panel({initial}){
+    api=mod.exports.useHardware("shirt",true,data,next=>{data=next;saves++;},{current:{consumeClick:()=>true}},initial);
     return api.controls;
   }
   const click=async label=>act(()=>[...document.querySelectorAll("button")].find(el=>el.textContent===label).click());
@@ -126,5 +193,22 @@ test("hardware commits once per slider gesture and resets placement on undo", as
   assert.equal(api.onPick,null);
   assert.equal(api.items.length,1);
   assert.equal(document.querySelector('[aria-label="Open"]').value,"0");
+  const initial={kind:"accessory",style:"pump",colour:"#b62c31",accent:"#ffeedd",mirror:false,angle:0,
+    size:1,path:[],panel:"front",panelLabel:"Front"};
+  await act(()=>root.render(h(Panel,{key:"pin",initial})));
+  await act(()=>api.onPick({...a,region:"back"}));
+  assert.equal(data.length,1);
+  assert.match(document.querySelector('[role="status"]').textContent,/Front/);
+  await act(()=>api.onPick(a));
+  assert.equal(data.length,2);
+  assert.equal(data[1].style,"pump");
+  assert.equal(data[1].panel,undefined);
+  await click("Mirror");
+  assert.equal(data[1].mirror,true);
+  await click("Move");
+  await act(()=>api.onPick(b));
+  assert.deepEqual(data[1].path,[b]);
+  await click("Remove");
+  assert.equal(data.length,1);
   assert.deepEqual(errors,[]);
 });

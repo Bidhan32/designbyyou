@@ -1,6 +1,7 @@
 import { extraTrims, buttonStamp, stitchStamp, zipperStroke } from "./TrimStyles.js";
 import { isCustomFabric } from "./CustomFabric.js";
 import { textiles, shading, paintTextile, paintShade } from "./TextileBrush.js";
+import { blendModes, paintDrape, paintMixer, samplesArtwork, shapedShade } from "./ShadingBrush.js";
 
 // Geometry is in document units. Store the path and style, never a bitmap per repeat.
 export const fashionBrushes = [
@@ -68,9 +69,15 @@ export function paintFashion(ctx, points, settings) {
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   if (preset.group !== "Trims") {
-    const paint = preset.group === "Fabrics" ? paintTextile : paintShade;
+    const amount=clamp(Number(spacing)||1,.25,3);
     try {
-      paint(ctx,points,id,color || preset.color,width,clamp(Number(spacing)||1,.25,3),tile);
+      if(preset.group==="Fabrics") return paintTextile(ctx,points,id,color || preset.color,width,amount,tile,settings.fabricAngle);
+      if(samplesArtwork(id)) return paintMixer(ctx,points,id,width,amount,settings.strength);
+      if(Object.hasOwn(blendModes,settings.blendMode) && settings.blendMode!=="source-over") {
+        ctx.globalCompositeOperation=settings.blendMode;
+      }
+      if(shapedShade(id)) return paintDrape(ctx,points,{...settings,color:color || preset.color},width,amount);
+      paintShade(ctx,points,id,color || preset.color,width,amount);
     } finally { ctx.restore(); }
     return;
   }

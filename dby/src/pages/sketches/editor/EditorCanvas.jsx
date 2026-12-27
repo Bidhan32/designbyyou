@@ -22,6 +22,7 @@ import React, {
 import { Circle, Group, Layer, Line, Rect, Stage } from "react-konva";
 
 import LayerRenderer from "../layers/LayerRenderer";
+import { needsBackdrop } from "../brushes/ShadingBrush";
 import ObjectRenderer from "../objects/ObjectRenderer";
 
 import { TEXT_EDIT_REQUEST_EVENT } from "../objects/TextObject";
@@ -603,6 +604,7 @@ function EditorCanvas(
 
     wheelZoom = true,
     touchGestures = true,
+    penOnly = false,
     clipToDocument = true,
 
     minimumHeight = 640,
@@ -625,6 +627,7 @@ function EditorCanvas(
 
     onSaveRequested = null,
     onToolShortcut = null,
+  onToolHint = null,
 
     onTextEditStart = null,
 
@@ -655,6 +658,8 @@ function EditorCanvas(
   const resizeFitTimerRef = useRef(null);
 
   const activeTouchPointersRef = useRef(new Map());
+  const penPointer = useRef(null);
+  const navigationTouches = useRef(new Set());
 
   const pinchGestureRef = useRef(null);
 
@@ -677,6 +682,7 @@ function EditorCanvas(
   const onTextEditEndRef = useRef(onTextEditEnd);
 
   const onErrorRef = useRef(onError);
+  const hintRef = useRef(onToolHint);
 
   /*=====================================================
     Local State
@@ -787,7 +793,9 @@ function EditorCanvas(
     onTextEditEndRef.current = onTextEditEnd;
 
     onErrorRef.current = onError;
+    hintRef.current = onToolHint;
   }, [
+    onToolHint,
     onReady,
     onPointerPositionChange,
     onTemporaryObjectChange,
@@ -978,6 +986,7 @@ function EditorCanvas(
           editorState: state,
 
           actions: state,
+          onToolHint: message => hintRef.current?.(message),
 
           store: useFashionEditorStore,
 
@@ -1866,20 +1875,12 @@ function EditorCanvas(
 
   const handlePointerMove = useCallback(
     (event) => {
-      if (isOrphanTouch(event)) return;
+      if (isOrphanTouch(event) || updateTouchGesture(event) || updatePan(event)) return;
       if (cursorFrame.current === null) {
         cursorFrame.current = requestAnimationFrame(() => {
           cursorFrame.current = null;
           publishPointerPosition();
         });
-      }
-
-      if (updateTouchGesture(event)) {
-        return;
-      }
-
-      if (updatePan(event)) {
-        return;
       }
 
       managerRef.current?.handlePointerMove(event);
@@ -1927,6 +1928,61 @@ function EditorCanvas(
     },
     [isOrphanTouch, cancelCursor, endTouchGesture, endPan],
   );
+
+  // Filter before Konva updates its pointer position or starts dragging a shape.
+  // A touch keeps its original role until it ends, even if the pen lifts first.
+  const routeInput = event => {
+    if (!event.target.closest?.(".konvajs-content")) return;
+    const {pointerType, pointerId, type, nativeEvent} = event;
+    const down = type === "pointerdown";
+    const finished = type === "pointerup" || type === "pointercancel";
+    if (pointerType === "pen") {
+      if (down) {
+        penPointer.current = pointerId;
+        if (activeTouchPointersRef.current.size) {
+          touchQueue.flush();
+          managerRef.current?.cancelInteraction("pen-takeover");
+          activeTouchPointersRef.current.clear();
+          navigationTouches.current.clear();
+          pinchGestureRef.current = null;
+          panSessionRef.current = null;
+          touchGestureActiveRef.current = false;
+          setIsPanning(false);
+          setIsTouchGesturing(false);
+          updateTemporaryObject(null);
+        }
+      } else if (finished && penPointer.current === pointerId) {
+        penPointer.current = null;
+      }
+      return;
+    }
+    if (pointerType !== "touch") return;
+    const tracked = activeTouchPointersRef.current.has(pointerId);
+    if (penPointer.current !== null || (!down && touchGestures && !tracked)) {
+      event.stopPropagation();
+      if (down) event.preventDefault();
+      return;
+    }
+    if (down && penOnly) navigationTouches.current.add(pointerId);
+    if (!navigationTouches.current.has(pointerId)) return;
+    event.stopPropagation();
+    const input = {evt:nativeEvent};
+    if (down) {
+      event.preventDefault();
+      beginTouchGesture(input);
+    } else if (finished) {
+      navigationTouches.current.delete(pointerId);
+      endTouchGesture(input, type === "pointerup" ? "end" : "cancel");
+    } else if (touchGestureActiveRef.current) {
+      updateTouchGesture(input);
+    }
+  };
+
+  const blockTouchTap = event => {
+    if ((penOnly || penPointer.current !== null) && event.target.closest?.(".konvajs-content")) {
+      event.stopPropagation();
+    }
+  };
 
   const handlePointerEnter = useCallback(
     (event) => {
@@ -2236,7 +2292,15 @@ function EditorCanvas(
       managerRef.current?.handleKeyUp(event);
     };
 
+    // Tools that don't capture input may finish outside the stage.
+    const releasePen = event => {
+      if (event.pointerId === penPointer.current) penPointer.current = null;
+    };
+    window.addEventListener("pointerup", releasePen);
+    window.addEventListener("pointercancel", releasePen);
     const handleWindowBlur = () => {
+      penPointer.current = null;
+      navigationTouches.current.clear();
       touchQueue.cancel();
       cancelCursor();
       if (brushRingRef.current) brushRingRef.current.hidden = true;
@@ -2277,6 +2341,8 @@ function EditorCanvas(
       window.removeEventListener("keyup", handleKeyUp);
 
       document.removeEventListener("visibilitychange", visibilityChanged);
+      window.removeEventListener("pointerup", releasePen);
+      window.removeEventListener("pointercancel", releasePen);
       window.removeEventListener("blur", handleWindowBlur);
     };
   }, [
@@ -2303,6 +2369,7 @@ function EditorCanvas(
     Temporary Layer
     =====================================================*/
 
+  const compositePreview = temporaryObjects.length>0 && (activeLayer?.clipTo || temporaryObjects.some(o=>needsBackdrop(o.fashion)));
   const temporaryLayer = useMemo(
     () => ({
       id: TEMPORARY_LAYER_ID,
@@ -2438,9 +2505,24 @@ function EditorCanvas(
         ...style,
       }}
       tabIndex={0}
-      onPointerCancelCapture={event => handlePointerCancel({evt:event.nativeEvent})}
+      onPointerDownCapture={routeInput}
+      onPointerMoveCapture={routeInput}
+      onPointerUpCapture={routeInput}
+      onTouchStartCapture={blockTouchTap}
+      onTouchMoveCapture={blockTouchTap}
+      onTouchEndCapture={blockTouchTap}
+      onPointerCancelCapture={event => {
+        routeInput(event);
+        if (!event.isPropagationStopped()) handlePointerCancel({evt:event.nativeEvent});
+      }}
       onLostPointerCapture={event => {
-        if (activeTouchPointersRef.current.has(event.pointerId)) {
+        if (navigationTouches.current.delete(event.pointerId)) {
+          endTouchGesture({evt:event.nativeEvent},"cancel");
+          return;
+        }
+        const lostPen = penPointer.current === event.pointerId;
+        if (lostPen) penPointer.current = null;
+        if (lostPen || activeTouchPointersRef.current.has(event.pointerId)) {
           handlePointerCancel({evt:event.nativeEvent});
         }
       }}
@@ -2537,6 +2619,7 @@ function EditorCanvas(
             scaleY={zoom}
           >
             <LayerRenderer
+              preview={compositePreview ? temporaryObjects : null}
               document={documentData}
               clipToDocument={clipToDocument}
               listening={!isPanning && !isTouchGesturing}
@@ -2588,7 +2671,7 @@ function EditorCanvas(
             ))}
 
             {editingPenAnchors && <PenAnchors zoom={zoom} />}
-            {temporaryObjects.map((object, index) => (
+            {!compositePreview && temporaryObjects.map((object, index) => (
               <ObjectRenderer
                 key={object.id || `temporary-object-${index}`}
                 object={object}

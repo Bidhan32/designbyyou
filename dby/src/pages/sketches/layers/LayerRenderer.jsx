@@ -9,6 +9,8 @@ Version 1.0
 
 import React, {
     memo,
+    useRef,
+    useLayoutEffect,
     useCallback,
     useMemo
 } from "react";
@@ -18,6 +20,7 @@ import {
 } from "react-konva";
 
 import ObjectRenderer from "../objects/ObjectRenderer";
+import {installLayerClip} from "./clipLayer.js";
 
 import { useFashionEditorStore } from "../useFashionEditorStore";
 
@@ -156,6 +159,7 @@ Logical Layer Group
 =========================================================*/
 
 function LogicalLayerGroup({
+    preview,
     layer,
     objects,
 
@@ -175,6 +179,9 @@ function LogicalLayerGroup({
     onObjectDelete = null,
     onObjectRenderError = null
 }) {
+    const groupRef=useRef(null);
+    useLayoutEffect(()=>installLayerClip(groupRef.current,layer?.clipTo,layer?.clipObjectId),
+        [layer?.clipTo,layer?.clipObjectId,layer?.visible]);
     const layerObjects =
         useMemo(
             () =>
@@ -337,6 +344,7 @@ function LogicalLayerGroup({
 
     return (
         <Group
+            ref={groupRef}
             id={layer.id}
             name={[
                 "fashion-editor-logical-layer",
@@ -435,6 +443,8 @@ function LogicalLayerGroup({
                     />
                 )
             )}
+            {preview?.map(object => <ObjectRenderer key={object.id} object={object}
+                layer={layer} transient listening={false} />)}
         </Group>
     );
 }
@@ -448,6 +458,7 @@ function areLogicalLayerPropsEqual(
     nextProps
 ) {
     if (
+        previousProps.preview !== nextProps.preview ||
         previousProps.layer !==
         nextProps.layer
     ) {
@@ -509,6 +520,7 @@ Layer Renderer Component
 =========================================================*/
 
 function LayerRenderer({
+    preview = null,
     layers: layersOverride = null,
     objects: objectsOverride = null,
     document: documentOverride = null,
@@ -686,6 +698,7 @@ function LayerRenderer({
             {renderableLayers.map(
                 layer => (
                     <MemoizedLogicalLayerGroup
+                        preview={layer.id===activeLayerId ? preview : null}
                         key={
                             layer.id
                         }
@@ -745,6 +758,7 @@ function areLayerRendererPropsEqual(
     nextProps
 ) {
     return (
+        previousProps.preview === nextProps.preview &&
         previousProps.layers ===
             nextProps.layers &&
         previousProps.objects ===

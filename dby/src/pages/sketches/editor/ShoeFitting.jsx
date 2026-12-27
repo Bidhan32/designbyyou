@@ -1,0 +1,137 @@
+import {useEffect,useRef,useState} from "react";
+import {accessories} from "./IllustrationAccessories.js";
+
+const choices=accessories.filter(item=>item.kind==="Shoes");
+const field="min-w-0 min-h-11 rounded-lg border border-line bg-surface px-2 text-sm";
+const button=field+" font-semibold aria-pressed:bg-action aria-pressed:text-on-action";
+const clamp=(value,min,max)=>Math.min(max,Math.max(min,value));
+const turn=value=>((value%360+540)%360)-180;
+
+export default function ShoeFitting({initial,editing,onBack,onClose,onInsert,busy,setBusy}){
+  const [settings,set]=useState(()=>({
+    id:initial.id,colour:initial.colour,accent:initial.accent || "#d4a65a",
+    yaw:Number.isFinite(initial.yaw)?turn(initial.yaw):36,
+    tilt:Number.isFinite(initial.tilt)?clamp(initial.tilt,-12,70):15,
+    sex:initial.sex==="male"?"male":"female",
+    side:["left","right"].includes(initial.side)?initial.side:"pair",
+    wear:initial.wear!==false,
+  }));
+  const [ready,enable]=useState(false);
+  const [error,fail]=useState("");
+  const canvas=useRef(null),preview=useRef(null),drag=useRef(null),latest=useRef(settings);
+  const pending=useRef(null);
+  function finishDrag(){
+    if(pending.current){
+      cancelAnimationFrame(pending.current.frame);
+      change(pending.current.view);
+      pending.current=null;
+    }
+    drag.current=null;
+  }
+  useEffect(()=>{
+    let closed=false;
+    import("./shoePreview.js").then(({shoePreview})=>{
+      if(closed)return;
+      const view=shoePreview(canvas.current,enable,fail);
+      preview.current=view;
+      view.update(latest.current);
+      enable(true);
+    }).catch(()=>{
+      if(!closed)fail("Could not open 3D. Check WebGL support or use the illustration option.");
+    });
+    return ()=>{closed=true;cancelAnimationFrame(pending.current?.frame);preview.current?.dispose();preview.current=null;};
+  },[]);
+  useEffect(()=>{
+    latest.current=settings;
+    preview.current?.update(settings);
+  },[settings]);
+  function change(patch){set(old=>({...old,...patch}));}
+  async function place(){
+    setBusy(true);
+    try{
+      const file=await preview.current.capture();
+      await onInsert(file,"",{...settings,footwear:true},settings.side==="pair"?.30:.25);
+      onClose();
+    }catch(err){fail(err.message);}
+    finally{setBusy(false);}
+  }
+  return <>
+    <header className="flex shrink-0 items-center justify-between border-b border-line p-2">
+      <h2 className="font-semibold">3D shoe fitting</h2>
+      <button type="button" disabled={busy} className={button} onClick={onClose}>Cancel</button>
+    </header>
+    <div className="min-h-0 overflow-y-auto overscroll-contain p-2">
+      <div className="grid grid-cols-1 gap-3 min-[510px]:grid-cols-2">
+        <div className="min-w-0 self-start min-[510px]:sticky min-[510px]:top-0">
+          <div className="relative rounded-xl bg-[#e8e3da]">
+            <canvas ref={canvas} aria-label="3D shoe preview" className="mx-auto block aspect-square w-full max-w-[min(31dvh,300px)] touch-none cursor-grab active:cursor-grabbing"
+              onPointerDown={event=>{
+                if(drag.current || busy)return;
+                event.currentTarget.setPointerCapture(event.pointerId);
+                drag.current={id:event.pointerId,x:event.clientX,y:event.clientY,yaw:settings.yaw,tilt:settings.tilt};
+              }}
+              onLostPointerCapture={finishDrag}
+              onPointerMove={event=>{
+                const start=drag.current;
+                if(!start || start.id!==event.pointerId)return;
+                const view={yaw:turn(Math.round(start.yaw+(start.x-event.clientX)*.9)),
+                  tilt:clamp(Math.round(start.tilt+(event.clientY-start.y)*.5),-12,70)};
+                if(pending.current)pending.current.view=view;
+                else pending.current={view,frame:requestAnimationFrame(()=>{
+                  change(pending.current.view);
+                  pending.current=null;
+                })};
+              }}/>
+            {!ready && !error && <p role="status" className="absolute inset-0 grid place-items-center text-sm text-black">Loading shoes…</p>}
+          </div>
+          <div className="mt-2 grid grid-cols-3 gap-1">{[["Front",0],["Side",90],["Back",180]].map(([name,yaw])=>
+            <button type="button" key={name} className={button} aria-pressed={settings.yaw===turn(yaw)}
+              onClick={()=>change({yaw:turn(yaw),tilt:8})}>{name}</button>)}</div>
+          <p className="mt-1 text-xs text-muted">Drag to rotate. Only the shoes are placed on the canvas.</p>
+        </div>
+        <fieldset disabled={busy} className="min-w-0 space-y-2 text-xs">
+          <label className="block">Shoe style
+            <select className={field+" block w-full"} value={settings.id} onChange={e=>{
+              const item=choices.find(a=>a.id===e.target.value);
+              change({id:item.id,colour:item.colour});
+            }}>{choices.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select>
+          </label>
+          <div className="grid grid-cols-3 gap-1">{["pair","left","right"].map(side=>
+            <button type="button" key={side} aria-pressed={settings.side===side} className={button+" capitalize"}
+              onClick={()=>change({side})}>{side}</button>)}</div>
+          <label className="block">Fitting view
+            <select className={field+" block w-full"} value={settings.wear?settings.sex:"off"}
+              onChange={e=>change(e.target.value==="off"?{wear:false}:{wear:true,sex:e.target.value})}>
+              <option value="female">Female mannequin</option><option value="male">Male mannequin</option>
+              <option value="off">Shoes only</option>
+            </select>
+          </label>
+          <div className="flex flex-wrap justify-between gap-1">
+            {[["colour","Upper"],["accent","Trim"]].map(([key,label])=>
+              <label key={key} className="flex items-center gap-1">{label}
+                <input type="color" className="h-11 w-12" value={settings[key]} onChange={e=>change({[key]:e.target.value})}/>
+              </label>)}
+          </div>
+          <details><summary className="cursor-pointer py-3 font-semibold">Fine-tune angle</summary>
+          <label className="block">Rotation {settings.yaw}°
+            <input type="range" min="-180" max="180" className="block h-10 w-full" value={settings.yaw} onChange={e=>change({yaw:+e.target.value})}/>
+          </label>
+          <label className="block">Tilt {settings.tilt}°
+            <input type="range" min="-12" max="70" className="block h-10 w-full" value={settings.tilt} onChange={e=>change({tilt:+e.target.value})}/>
+          </label>
+          </details>
+          <details className="text-muted"><summary className="cursor-pointer py-2">Mannequin credits</summary>
+            Lower legs adapted from <a className="underline" href="https://sketchfab.com/3d-models/human-malefemale-basemesh-rigged-96fa14a5a3f0413e98b605e3f65e447c" target="_blank" rel="noreferrer">Niclas’s rigged basemesh</a> under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer" className="underline">CC BY 4.0</a>.
+          </details>
+        </fieldset>
+      </div>
+    </div>
+    {error && <p role="alert" className="px-3 text-xs text-red-500">{error}</p>}
+    <div className="flex shrink-0 gap-2 border-t border-line p-2">
+      {!editing && <button type="button" disabled={busy} className={button} onClick={onBack}>Back</button>}
+      <button type="button" disabled={!ready || busy} className="min-h-11 flex-1 rounded-lg bg-action px-2 text-sm font-semibold text-on-action disabled:opacity-50" onClick={place}>
+        {busy?"Preparing…":editing?"Apply changes":"Place on canvas"}
+      </button>
+    </div>
+  </>;
+}

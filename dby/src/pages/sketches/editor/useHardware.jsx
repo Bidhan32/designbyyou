@@ -1,8 +1,9 @@
 import {useMemo,useState} from "react";
 import HardwareControls from "./HardwareControls";
-import {validHardware} from "./hardware3D";
-export function useHardware(key,enabled,data,save,guard) {
-  const [state,set]=useState(null);
+import {validHardware,canPlaceHardware} from "./hardware3D";
+export function useHardware(key,enabled,data,save,guard,initial=null) {
+  const [state,set]=useState(()=>initial && enabled && canPlaceHardware(validHardware(data),"accessory")
+    ? {key,pending:initial,source:data} : null);
   // Never resume a half-placed detail after switching garments or undoing.
   if(state && (state.key!==key || !enabled || (state.pending && state.source!==data))) {
     set(enabled && state.key===key ? {key,index:state.index} : null);
@@ -19,6 +20,10 @@ export function useHardware(key,enabled,data,save,guard) {
   }
   function pick(hit,trace) {
     if(!hit || !guard.current.consumeClick(hit.region)) return;
+    if(pending.panel && pending.panel!==hit.region){
+      set({...state,message:"Tap the selected panel ("+pending.panelLabel+") or cancel placement."});
+      return;
+    }
     const needsPath=["zip","seam"].includes(pending.kind);
     if(needsPath && !pending.path.length) {
       set({...state,pending:{...pending,path:[hit]},message:""});
@@ -31,7 +36,10 @@ export function useHardware(key,enabled,data,save,guard) {
     }
     const next=items.slice();
     const target=state.replace ?? items.length;
-    next[target]={...pending,path};
+    const detail={...pending,path};
+    delete detail.panel;
+    delete detail.panelLabel;
+    next[target]=detail;
     commit(next,target);
   }
   const marker=useMemo(()=>pending?.path.length

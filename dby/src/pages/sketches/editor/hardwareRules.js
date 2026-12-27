@@ -1,5 +1,8 @@
 // Keep in sync with server/services/hardwareRules.js for separate deployments.
-const cost={button:1,snap:1,zip:24,seam:6};
+const accessoryIds=new Set(("wrap pump flat boot sandal loafer platform high western trainer "+
+  "pendant strand drop hoop heart choker chandelier studgem beads cuff "+
+  "bow rose butterfly buckle daisy leaf ribbon crown diamond star").split(" "));
+const cost={button:1,snap:1,zip:24,seam:6,accessory:96};
 const budget=2048;
 function canPlaceHardware(items,kind) {
   return items.reduce((sum,item)=>sum+cost[item.kind],cost[kind])<=budget;
@@ -23,6 +26,12 @@ function normalizeDetail(item) {
   const size=Number.isFinite(item.size)?Math.max(.5,Math.min(2,item.size)):1;
   const open=Number.isFinite(item.open)?Math.max(0,Math.min(1,item.open)):0;
   const colour=typeof item.colour==="string" && /^#[a-f0-9]{6}$/i.test(item.colour)?item.colour:"#baa16a";
+  if(item.kind==="accessory"){
+    if(!accessoryIds.has(item.style) || path.length!==1)return null;
+    const accent=typeof item.accent==="string" && /^#[a-f0-9]{6}$/i.test(item.accent)?item.accent:"#d4a65a";
+    const angle=Number.isFinite(item.angle)?Math.max(-180,Math.min(180,item.angle)):0;
+    return {kind:item.kind,style:item.style,size,colour,accent,mirror:item.mirror===true,angle,path};
+  }
   return {kind:item.kind,size,open,colour,path};
 }
 

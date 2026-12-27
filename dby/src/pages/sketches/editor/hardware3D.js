@@ -1,5 +1,7 @@
 import {pinSurface,slitSegments,applyOpenings} from "./zipperOpening.js";
 import * as T from "three";
+import {accessoryMesh} from "./accessoryMesh.js";
+import {accessoryById} from "./IllustrationAccessories.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 export const hardwareTypes = {zip:"Zipper", snap:"Snap", button:"Button", seam:"Stitch row"};
@@ -126,6 +128,20 @@ export function buildHardware(root,regions,items,unit) {
       const local=inverse.clone().multiply(frame).multiply(helper.matrix);
       if(!batches.has(ink))batches.set(ink,[]);
       batches.get(ink).push(shape.clone().applyMatrix4(local));
+    }
+    if(item.kind==="accessory"){
+      const style=accessoryById(item.style);
+      const extent=unit*item.size*Math.max(.035,style.size);
+      const scale=extent/Math.max(style.w,style.h);
+      const normal=path[0].normal;
+      const right=vec().crossVectors(new T.Vector3(0,1,0),normal);
+      if(right.lengthSq()<.001)right.crossVectors(new T.Vector3(0,0,1),normal);
+      align(path[0],right.normalize());
+      const local=inverse.clone().multiply(frame)
+        .multiply(new T.Matrix4().makeRotationZ(-item.angle*Math.PI/180))
+        .scale(new T.Vector3(scale,scale,scale));
+      group.add(accessoryMesh(item,local));
+      continue;
     }
     const ink=item.colour, dark="#27252a";
     if(item.kind==="button" || item.kind==="snap") {

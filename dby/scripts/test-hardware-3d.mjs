@@ -5,6 +5,30 @@ import {readFile} from "node:fs/promises";
 import {GLTFLoader} from "three/examples/jsm/loaders/GLTFLoader.js";
 import {detailAtRay,openFabric,buildHardware,releaseHardware,pinHit,traceSurface,validHardware} from "../src/pages/sketches/editor/hardware3D.js";
 
+test("all accessory styles build solid geometry and survive API validation",async()=>{
+  const {accessories}=await import("../src/pages/sketches/editor/IllustrationAccessories.js");
+  const {default:api}=await import("../../server/services/hardwareRules.js");
+  const root=new THREE.Group();
+  const panel=new THREE.Mesh(new THREE.PlaneGeometry(2,2,4,4));
+  root.add(panel);
+  root.updateMatrixWorld(true);
+  const regions=new Map([["front",[panel]]]);
+  const path=[pin(regions,0,0)];
+  for(const style of accessories){
+    const item={kind:"accessory",style:style.id,colour:style.colour,accent:"#eedc91",path,mirror:true,size:1.2,angle:-24};
+    const project={objects:[{metadata:{hardware3D:[item]}}]};
+    assert.ok(api.validateProjectHardware(project),style.id);
+    assert.deepEqual(project.objects[0].metadata.hardware3D,validHardware([item]));
+    const group=buildHardware(root,regions,[item],2.65);
+    root.add(group);
+    const box=new THREE.Box3().setFromObject(group);
+    assert.ok(box.max.z-box.min.z>.001,style.id);
+    for(const attr of Object.values(group.children[0].geometry.attributes))assert.ok(attr.array.every(Number.isFinite),style.id);
+    releaseHardware(group);
+  }
+  assert.deepEqual(api.validHardware([{kind:"accessory",style:"unknown",path}]),[]);
+});
+
 function pin(regions,x,y) {
   const caster=new THREE.Raycaster(new THREE.Vector3(x,y,4),new THREE.Vector3(0,0,-1));
   return pinHit(caster.intersectObjects([...regions.values()].flat(),false)[0],regions,caster.ray);
@@ -67,6 +91,16 @@ for(const file of ["DBY_AGC_Jacket_12Regions.glb","DBY_Realistic_TShirt_8Regions
     assert.notEqual(regions.get(start.region)[start.mesh].geometry,original);
     restore();
     assert.equal(regions.get(start.region)[start.mesh].geometry,original);
+    const accessory={kind:"accessory",style:"daisy",path:[start],angle:30,mirror:true,colour:"#eeeeee"};
+    const layer=new THREE.Group();
+    root.add(layer);
+    const detail=buildHardware(root,regions,[accessory],2.65);
+    detail.detail=accessory;
+    layer.add(detail);
+    root.updateMatrixWorld(true);
+    const ray=new THREE.Ray(new THREE.Vector3(.1,.24,4),new THREE.Vector3(0,0,-1));
+    assert.equal(detailAtRay(layer,ray,6,[accessory]),0);
+    releaseHardware(detail);
     const hardware=buildHardware(root,regions,[{kind:"zip",path}],2.65);
     assert.equal(hardware.children.length,2);
     releaseHardware(hardware);

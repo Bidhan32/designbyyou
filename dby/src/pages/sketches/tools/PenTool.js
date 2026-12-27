@@ -1,5 +1,6 @@
 import { Transform } from "konva/lib/Util";
 import { defineTool } from "./ToolManager";
+import { closesLoop, finishOutline, outlineAssist, stabilize } from "./outlineAssist";
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const mix = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
@@ -118,7 +119,11 @@ function editAnchor(ctx, remove) {
   if (!hit) return;
   const { object, index, t } = hit;
   const nodes = [...object.penNodes];
-  if (remove) nodes.splice(index, 1);
+  if (remove && nodes.length > 3 && (index === 0 || index === nodes.length-1) && distance(nodes[0],nodes.at(-1)) === 0) {
+    nodes.shift();
+    nodes[nodes.length-1] = {...nodes[0]};
+  }
+  else if (remove) nodes.splice(index, 1);
   else if (!nodes[index-1].outgoing && !nodes[index].incoming) nodes.splice(index, 0, mix(nodes[index-1], nodes[index], t));
   else nodes.splice(index-1, 2, ...split(nodes[index-1], nodes[index], t));
   ctx.actions.updateObject(object.id, geometry(nodes), remove ? "Delete anchor point" : "Add anchor point");
@@ -154,6 +159,11 @@ export function createPenTool() {
     const anchor = nodes[index];
     nodes[index] = { ...move(anchor), incoming: anchor.incoming && move(anchor.incoming),
       outgoing: anchor.outgoing && move(anchor.outgoing) };
+    if ((index === 0 || index === nodes.length-1) && distance(object.penNodes[0],object.penNodes.at(-1)) === 0) {
+      const other = index === 0 ? nodes.length-1 : 0;
+      const p = nodes[other];
+      nodes[other] = {...move(p),incoming:p.incoming && move(p.incoming),outgoing:p.outgoing && move(p.outgoing)};
+    }
     return geometry(nodes);
   }
   function begin(ctx, mode) {
@@ -168,7 +178,12 @@ export function createPenTool() {
   }
   function finish(ctx) {
     if (draft?.nodes.length >= 2) {
-      const nodes = draft.mode === "curvature" ? smooth(draft.nodes) : simplify(draft.nodes, 0.8 / (ctx.viewport?.zoom || 1));
+      const zoom = ctx.viewport?.zoom || 1;
+      const assist = outlineAssist(ctx.state);
+      const curve = draft.mode === "curvature";
+      const raw = assist && !curve ? stabilize(draft.nodes, .65, zoom) : draft.nodes;
+      const path = assist ? finishOutline(raw,zoom) : raw;
+      const nodes = curve ? smooth(path) : simplify(path, 0.8 / zoom);
       ctx.actions.addObject({ ...draft.object, ...geometry(nodes) }, { label: "Draw pen path" });
     }
     clear(ctx);
@@ -187,6 +202,8 @@ export function createPenTool() {
       if (mode === "curvature" && draft.nodes.length >= 2 &&
           distance(ctx.point, draft.nodes.at(-1)) <= 6 / (ctx.viewport?.zoom || 1)) return finish(ctx);
       draft.nodes.push(ctx.point);
+      if (mode === "curvature" && draft.nodes.length >= 4 && outlineAssist(ctx.state) &&
+          closesLoop(draft.nodes,ctx.viewport?.zoom || 1)) return finish(ctx);
       preview(ctx, mode === "curvature" ? smooth(draft.nodes) : draft.nodes);
     },
     onPointerMove(ctx) {

@@ -1,11 +1,24 @@
+import { coutureTile } from "./CoutureTiles.js";
+
 // Small, deterministic repeats shared by the live brush, PNG export and pattern masks.
 export const textiles = [
   ["linen","Linen","#bc986d"], ["denim","Denim","#36577e"],
   ["cotton","Cotton","#598574"], ["silk","Silk","#15735e"],
   ["satin","Satin","#963f58"], ["velvet","Velvet","#552d55"],
   ["knit","Rib knit","#c58559"], ["leather","Leather","#694134"],
-  ["lace","Floral lace","#fff4da"], ["mesh","Sheer mesh","#354252"],
-].map(([id,name,color])=>({id,name,color,group:"Fabrics",size:96,spacing:1,opacity:1}));
+  ["tweed","Bouclé tweed","#967663"], ["metallic","Metallic lamé","#c09550"],
+  ["lace","Floral lace","#fff4da","Lace"], ["rosette","Rose lace","#b63456","Lace"],
+  ["bridal","Bridal lace","#fff8ed","Lace"], ["vine","Vine embroidery","#c39546","Lace"],
+  ["mesh","Sheer mesh","#354252","Sheer"], ["tulle","Fine tulle","#663951","Sheer"],
+  ["chiffon","Chiffon","#c67488","Sheer"], ["organza","Organza","#a182be","Sheer"],
+  ["sequin","Sequins","#cb9636","Jewels"], ["glitter","Glitter","#c28c46","Jewels"],
+  ["pearl-net","Pearl net","#f8ebd3","Jewels"], ["crystal","Rhinestones","#97b4d9","Jewels"],
+].map(([id,name,color,family="Cloth"])=>({id,name,color,family,group:"Fabrics",size:96,spacing:1,opacity:1}));
+
+export const fabricFamilies = [...new Set(textiles.map(t=>t.family))];
+export const fabricFamily = id => textiles.find(t=>t.id===id)?.family || "Cloth";
+export const isSheer = id => fabricFamily(id)!=="Cloth";
+export const repeatSize = id => id==="lace" ? 112 : fabricFamily(id)==="Lace" ? 156 : 92;
 
 export const shading = [
   ["shadow","Soft shadow","#131322",.5,110],
@@ -13,6 +26,11 @@ export const shading = [
   ["fold","Draped fold","#141629",.75,95],
   ["crease","Fine crease","#211728",.65,32],
   ["air","Airbrush","#c57b75",.48,135],
+  ["gloss","Satin gloss","#fff2cf",.72,86],
+  ["ridge","Curved fold","#351a31",.7,108],
+  ["pleat","Knife pleats","#23182e",.75,136],
+  ["smudge","Smudge","#846060",.72,72],
+  ["blur","Soft blur","#846060",.82,82],
 ].map(([id,name,color,opacity,size])=>({id,name,color,opacity,size,group:"Shading",spacing:1}));
 
 const tiles = new Map();
@@ -33,6 +51,21 @@ function weave(ctx,id,color) {
     const fuzz=noise(), warp=yarn[x], weft=yarn[y];
     let light=0;
     switch(id) {
+      case "chiffon":
+      case "organza": {
+        const crisp=id==="organza";
+        const glint=Math.pow(.5+.5*cos(u*2-v+.35*sin(v)),5);
+        light=(crisp?94:42)*glint+fuzz*21+warp*15+weft*10;
+        data[(y*side+x)*4+3]=(crisp?75:52)+glint*48+(x%4===0 || y%4===0 ? 26 : 0);
+        break;
+      }
+      case "metallic":
+        light=60*cos(2*u+sin(v))+fuzz*94+36*sin(32*v)+23*warp;
+        break;
+      case "tweed":
+        light=(x%24<5?35:0)+(y%32<6?24:0)+warp*58+weft*48+fuzz*68+
+          19*cos(32*u+sin(12*v))*sin(24*v)-12;
+        break;
       case "denim": {
         const ridge=(x+y*2)%8;
         light=(ridge<2 ? 44 : ridge===2 ? -23 : -7)+warp*22+fuzz*52;
@@ -137,6 +170,7 @@ export function textileTile(id,color,canvas) {
   tile.width=tile.height=side;
   const ctx=tile.getContext("2d");
   if(id==="lace" || id==="mesh") openwork(ctx,id,color);
+  else if(isSheer(id) && id!=="chiffon" && id!=="organza") coutureTile(ctx,id,color);
   else weave(ctx,id,color);
   if(tiles.size>=24) tiles.delete(tiles.keys().next().value);
   tiles.set(key,tile);
@@ -149,12 +183,13 @@ function path(ctx,points) {
   if(points.length===2) ctx.lineTo(points[0]+.01,points[1]);
 }
 
-export function paintTextile(ctx,points,id,color,width,scale,customTile) {
+export function paintTextile(ctx,points,id,color,width,scale,customTile,angle=0) {
   const tile=customTile || textileTile(id,color,ctx.canvas);
   const pattern=ctx.createPattern(tile,"repeat");
   // Establish the path first so only the weave scales, never the stroke.
   path(ctx,points);
-  const ratio=scale*(id==="lace"?112:92)/Math.max(tile.width,tile.height);
+  const ratio=scale*repeatSize(id)/Math.max(tile.width,tile.height);
+  if (Number.isFinite(angle) && angle) ctx.rotate(angle*Math.PI/180);
   ctx.scale(ratio,ratio);
   ctx.lineWidth=width/ratio;
   ctx.strokeStyle=pattern;

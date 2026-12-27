@@ -466,6 +466,24 @@ export function createDefaultDocument(
     };
 }
 
+// A removed base must never expose previously clipped paint.
+function normalizeLayerClips(layers) {
+    if (!layers.some(layer => layer.clipTo)) return layers;
+    const bases = new Map();
+    return layers.map(layer => {
+        if (!layer.clipTo) {
+            bases.set(layer.id,layer);
+            return layer;
+        }
+        const base = bases.get(layer.clipTo);
+        if (base && (!layer.clipObjectId || base.objectIds.includes(layer.clipObjectId))) {
+            bases.set(layer.id,layer);
+            return layer;
+        }
+        return {...layer,clipTo:null,clipObjectId:null,visible:false};
+    });
+}
+
 export function createDefaultLayer(
     overrides = {},
     index = 0
@@ -492,6 +510,10 @@ export function createDefaultLayer(
             Boolean(
                 overrides.locked
             ),
+        ...(typeof overrides.clipTo === "string" && overrides.clipTo && {
+            clipTo: overrides.clipTo,
+            clipObjectId: typeof overrides.clipObjectId === "string" ? overrides.clipObjectId : null
+        }),
 
         opacity:
             clamp(
@@ -1442,7 +1464,7 @@ export function normalizeProjectData(
         document:
             documentData,
 
-        layers,
+        layers: normalizeLayerClips(layers),
 
         objects,
 
@@ -1609,6 +1631,7 @@ function applyContentPatch(
 
     return {
         ...patch,
+        ...(patch.layers && {layers:normalizeLayerClips(patch.layers)}),
 
         document: {
             ...sourceDocument,
@@ -3428,7 +3451,9 @@ export const useFashionEditorStore =
                                                 ? {
                                                     ...item,
 
-                                                    objectIds: [
+                                                objectIds: options.below && item.objectIds.includes(options.below)
+                                                  ? item.objectIds.flatMap(id => id === options.below ? [normalizedObject.id, id] : [id])
+                                                  : [
                                                         ...item.objectIds,
                                                         normalizedObject.id
                                                     ],
@@ -4635,6 +4660,69 @@ export const useFashionEditorStore =
                         return true;
                     },
 
+                // Keep guide replacement and the drawing layer in one undo step.
+                setIllustrationFigure(image, settings) {
+                    commitContentChange(image ? "Set fashion figure" : "Remove fashion figure", state => {
+                        const objects = { ...state.objects };
+                        const old = Object.values(objects).find(item =>
+                            item.metadata?.croquis?.guideId === item.id);
+                        if (!old && !image) return null;
+                        let layers = [...state.layers];
+                        if (old) {
+                            delete objects[old.id];
+                            layers = layers.flatMap(layer => {
+                                if (!layer.objectIds.includes(old.id)) return [layer];
+                                const objectIds = layer.objectIds.filter(id => id !== old.id);
+                                return objectIds.length ? [{ ...layer, objectIds }] : [];
+                            });
+                        }
+                        const editable = layer => layer.visible && !layer.locked;
+                        let drawing = layers.find(layer => layer.id === state.activeLayerId && editable(layer))
+                            || layers.find(editable);
+                        if (!drawing) {
+                            drawing = createDefaultLayer({ name: "Illustration" });
+                            layers.push(drawing);
+                        }
+                        if (image) {
+                            const id = createId("image");
+                            const guide = createDefaultLayer({
+                                name: "Fashion figure", locked: true, objectIds: [id],
+                                opacity: settings.opacity
+                            });
+                            objects[id] = normalizeEditorObject({
+                                ...image, id, layerId: guide.id,
+                                metadata: { ...image.metadata, croquis: { ...settings, guideId: id } }
+                            }, guide.id);
+                            layers.unshift(guide);
+                        }
+                        return { objects, layers, activeLayerId: drawing.id, selectedObjectIds: [] };
+                    });
+                },
+
+                addClippedLayer(baseId,objectId=null) {
+                    const state=get();
+                    const base=getLayerById(state,baseId);
+                    if (!base || !base.visible || !base.opacity ||
+                        !base.objectIds.some(id => (!objectId || id===objectId) && state.objects[id]?.visible)) return null;
+                    return state.addLayer({
+                        name:"Clipped paint", index:state.layers.indexOf(base)+1,
+                        clipTo:baseId,clipObjectId:objectId
+                    });
+                },
+
+                setLayerClip(layerId,baseId,objectId=null) {
+                    const state=get();
+                    const layer=getLayerById(state,layerId);
+                    if (!layer || layer.locked) return false;
+                    if (baseId) {
+                        const base=getLayerById(state,baseId);
+                        if (!base || state.layers.indexOf(base)>=state.layers.indexOf(layer) ||
+                            (objectId && !base.objectIds.includes(objectId))) return false;
+                    }
+                    return state.updateLayer(layerId,{clipTo:baseId || null,clipObjectId:baseId ? objectId : null},
+                        baseId ? "Clip paint to base" : "Release clipping mask");
+                },
+
                 addLayer:
                     (
                         options = {}
@@ -4956,18 +5044,10 @@ export const useFashionEditorStore =
                             return false;
                         }
 
-                        commitContentChange(
-                            "Reorder layer",
-
-                            currentState => ({
-                                layers:
-                                    moveArrayItem(
-                                        currentState.layers,
-                                        currentIndex,
-                                        targetIndex
-                                    )
-                            })
-                        );
+                        const reordered = moveArrayItem(state.layers,currentIndex,targetIndex);
+                        const indices = new Map(reordered.map((item,index)=>[item.id,index]));
+                        if (reordered.some(item=>item.clipTo && indices.get(item.clipTo)>=indices.get(item.id))) return false;
+                        commitContentChange("Reorder layer", () => ({layers:reordered}));
 
                         return true;
                     },

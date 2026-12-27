@@ -24,12 +24,17 @@ import React, {
   useState,
 } from "react";
 
+import { getGarment3DConfig } from "../templates/GarmentTemplateRegistry";
+import {canPlaceHardware,validHardware} from "./hardwareRules";
 import { MousePointer2, PenTool as PenIcon, Pencil, Eraser, Hand, Paintbrush, Minus, Shapes, Shirt, PaintBucket, Type, Image as ImageIcon, Grid2X2, Maximize2, Minimize2, Scan, Undo2, Redo2, ArrowLeftRight, SlidersHorizontal, CircleDot, Plus, X } from "lucide-react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 
 import API from "/src/api/axios";
 
 import EditorCanvas from "./EditorCanvas";
+import { Eye, EyeOff, LockKeyhole, LockKeyholeOpen, CornerDownRight } from "lucide-react";
+import { outlineAssist } from "../tools/outlineAssist";
+import { samplesArtwork, shapedShade } from "../brushes/ShadingBrush";
 import useCloudAutosave from "./useCloudAutosave";
 import useDraftRecovery from "./useDraftRecovery";
 import { useAuth } from "../../../context/AuthContext.helpers.js";
@@ -104,6 +109,7 @@ const EditorShowcaseDialog = React.lazy(() => import("./EditorShowcaseDialog"));
 const EditorPreviewDialog = React.lazy(() => import("./EditorPreviewDialog"));
 const TrimsDialog = React.lazy(() => import("./TrimsDialog"));
 const MockupStudio = React.lazy(() => import("./MockupStudio"));
+const IllustrationLibrary = React.lazy(() => import("./IllustrationLibrary"));
 const DesignWorkspace = React.lazy(() => import("../../Creator/DesignWorkspace"));
 const FashionBrushDialog = React.lazy(() => import("./FashionBrushDialog"));
 const ImageFabricDialog = React.lazy(() => import("./ImageFabricDialog"));
@@ -1386,6 +1392,21 @@ function ToolButton({ tool, active, onClick }) {
   );
 }
 
+function OutlineControls() {
+  const enabled = useFashionEditorStore(outlineAssist);
+  const setFill = useFashionEditorStore(state => state.setFillSettings);
+  const setTool = useFashionEditorStore(state => state.setActiveTool);
+  return <div className="flex shrink-0 items-center gap-2 text-xs">
+    <button type="button" aria-pressed={enabled} title="Smooth strokes and join the ends when you finish near the start"
+      className="min-h-10 rounded-lg border border-line px-2 aria-pressed:bg-action aria-pressed:text-on-action"
+      onClick={()=>setFill({autoClose:!enabled})}>Auto-close {enabled?"on":"off"}</button>
+    <button type="button" onClick={()=>{setFill({mode:"solid",fillType:"solid",panelFabric:null});setTool(EDITOR_TOOLS.FILL);}}
+      className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-line px-2 hover:bg-subtle">
+      <PaintBucket size={15}/>Fill panel
+    </button>
+  </div>;
+}
+
 function PenControls() {
   const shape = useFashionEditorStore(state => state.shape);
   const setShape = useFashionEditorStore(state => state.setShapeSettings);
@@ -1398,6 +1419,7 @@ function PenControls() {
       <option value="freeform">Freeform Pen</option><option value="curvature">Curvature Pen</option>
       <option value="add">Add Anchor Point</option><option value="delete">Delete Anchor Point</option>
     </select>
+    {(mode==="freeform" || mode==="curvature") && <OutlineControls/>}
     {(mode === "freeform" || mode === "curvature") && <label>Width <input type="number" min="0.25" max="200" step="0.25"
       className="w-16 rounded border border-line bg-surface px-1" value={shape.strokeWidth}
       onChange={e => setShape({ strokeWidth: Math.max(0.25, Number(e.target.value)) })} /> px</label>}
@@ -1493,6 +1515,7 @@ function LayerNameField({ layer, renameLayer }) {
 
   return (
     <input
+      aria-label={"Rename "+layer.name}
       value={name}
       onChange={(event) => {
         setName(event.target.value);
@@ -1912,6 +1935,11 @@ function FashionEditor({ guest = false, designer = false }) {
 
   // View-only UI state. 2D artwork remains the saved source of truth.
   const [editorViewMode, setEditorViewMode] = useState("2d");
+  const [illustrating, setIllustrating] = useState(true);
+  const [figurePicker, setFigurePicker] = useState(false);
+  const figure = useMemo(() => Object.values(objects).find(item =>
+    item.metadata?.croquis?.guideId === item.id), [objects]);
+  const illustrationActive = illustrating && figure && editorViewMode === "2d";
 
   const [panelDrawerOpen, setPanelDrawerOpen] = useState(false);
   const locationGuide=useLocation().state?.editorGuide;
@@ -1928,6 +1956,7 @@ function FashionEditor({ guest = false, designer = false }) {
   };
 
   const [focusMode, setFocusMode] = useState(false);
+  const [penOnly, setPenOnly] = useState(false);
   const shortScreen = useMediaQuery("(min-width: 480px) and (max-height: 480px)");
   const [showOptions, setShowOptions] = useState(false);
   const cameraMemory = useRef(null);
@@ -1972,6 +2001,8 @@ function FashionEditor({ guest = false, designer = false }) {
   const [mockup,setMockup] = useState(null);
   const [studioFront,setStudioFront]=useState(null);
   const [trimsOpen,setTrimsOpen] = useState(false);
+  const [pinRequest,setPinRequest]=useState(null);
+  useEffect(()=>{if(editorViewMode==="2d")setPinRequest(null);},[editorViewMode]);
   const [fashionDialog, setFashionDialog] = useState(null);
   const [maskGarmentId, setMaskGarmentId] = useState(null);
 
@@ -4379,9 +4410,9 @@ function FashionEditor({ guest = false, designer = false }) {
         return;
       }
 
-      moveLayer(layerId, index + 1);
+      if (!moveLayer(layerId, index + 1)) showToast("Keep clipped paint above its base layer.","info");
     },
-    [layers, moveLayer],
+    [layers, moveLayer, showToast],
   );
 
   const handleMoveLayerDown = useCallback(
@@ -4392,9 +4423,9 @@ function FashionEditor({ guest = false, designer = false }) {
         return;
       }
 
-      moveLayer(layerId, index - 1);
+      if (!moveLayer(layerId, index - 1)) showToast("Keep clipped paint above its base layer.","info");
     },
-    [layers, moveLayer],
+    [layers, moveLayer, showToast],
   );
 
   const handleDeleteActiveLayer = useCallback(async () => {
@@ -4402,14 +4433,17 @@ function FashionEditor({ guest = false, designer = false }) {
       return;
     }
 
-    const confirmed = await confirmAction({ title:"Delete this layer?", label:"Delete layer", description:`Remove "${activeLayer.name}" and all objects inside it?` });
+    const linked=layers.some(item=>item.clipTo===activeLayer.id);
+    const confirmed = await confirmAction({ title:"Delete this layer?", label:"Delete layer",
+      description:`Remove "${activeLayer.name}" and all objects inside it?` +
+        (linked ? " Clipped layers will be unlinked and hidden. Their artwork will be kept." : "") });
 
     if (!confirmed) {
       return;
     }
 
     deleteLayer(activeLayer.id);
-  }, [activeLayer, layers.length, deleteLayer, confirmAction]);
+  }, [activeLayer, layers, deleteLayer, confirmAction]);
 
   const handleBrushPresetChange = useCallback(
     (presetId) => {
@@ -4430,7 +4464,7 @@ function FashionEditor({ guest = false, designer = false }) {
         return;
       }
 
-      setFillSettings({ color: colour, fillType: "solid" });
+      setFillSettings({ color: colour, fillType: "solid", mode: "solid" });
 
       setPrimaryColor(colour);
     },
@@ -4929,6 +4963,7 @@ function FashionEditor({ guest = false, designer = false }) {
 
               metadata: {
                 ...(currentObject.metadata || {}),
+                illustrationAccessory: operation?.illustrationAccessory || null,
                 paintStudio: operation?.mockup || null,
                 fabricMask: operation?.fabricMask || null,
 
@@ -4947,10 +4982,10 @@ function FashionEditor({ guest = false, designer = false }) {
 
               updatedAt: new Date().toISOString(),
             },
-            operation?.mockup ? "Edit paint layers" : operation ? "Apply image fabric" : "Replace image",
+            operation?.illustrationAccessory ? "Edit accessory" : operation?.mockup ? "Edit paint layers" : operation ? "Apply image fabric" : "Replace image",
           );
 
-          showToast(operation?.mockup ? "Artwork applied." : operation ? "Fabric applied." : "Image replaced.");
+          showToast(operation?.illustrationAccessory ? "Accessory updated." : operation?.mockup ? "Artwork applied." : operation ? "Fabric applied." : "Image replaced.");
 
           return;
         }
@@ -7354,7 +7389,9 @@ function FashionEditor({ guest = false, designer = false }) {
       } : {},
     });
   }
-  function applyFashionBrush({id, name, color, size, spacing, opacity, straight, hardware, slider, weight}, fabric) {
+  function applyFashionBrush({id, name, color, size, spacing, opacity, straight, hardware, slider, weight, fabricAngle=0,
+    blendMode="source-over", flip=false, light=id==="gloss"?"#ffffff":"#fff4dc", taper=.55,
+    lightPosition=1, strength=.5}, fabric, panel=false) {
     if (fabric) {
       const state = useFashionEditorStore.getState();
       if (!state.document.fabricBrushes?.some(item=>item.id===id)) {
@@ -7369,6 +7406,13 @@ function FashionEditor({ guest = false, designer = false }) {
       color = colours.primary;
     }
     const fashion = {id, name, spacing, straight};
+    if (samplesArtwork(id)) {
+      color=colours.primary;
+      fashion.strength=strength;
+    }
+    else if (fashionPreset(id)?.group==="Shading") fashion.blendMode=blendMode;
+    if (shapedShade(id)) Object.assign(fashion,{light,flip,taper,lightPosition});
+    if (fashionPreset(id)?.group==="Fabrics") fashion.fabricAngle=fabricAngle;
     if (id.startsWith("zip-")) {
       if (hardware) fashion.hardware = hardware;
       if (slider != null && id !== "zip-two") fashion.slider = slider;
@@ -7386,7 +7430,14 @@ function FashionEditor({ guest = false, designer = false }) {
         ...createBrushSettingsFromPreset("technical-pen", {color}),
         fashion, color, size, opacity, minimumSize:3, maximumSize:fashionPreset(id).group==="Trims" ? 100 : 300,
       });
-      handleEditorToolSelection(EDITOR_TOOLS.BRUSH);
+      if (panel) {
+        setFillSettings({mode:"solid",fillType:"solid",color,opacity,panelFabric:{id,name,spacing,fabricAngle}});
+        handleEditorToolSelection(EDITOR_TOOLS.FILL);
+        showToast("Tap inside a closed drawing to fill it with "+name+".");
+      } else {
+        setFillSettings({panelFabric:null});
+        handleEditorToolSelection(EDITOR_TOOLS.BRUSH);
+      }
     }
     setFashionDialog(null);
   }
@@ -7406,6 +7457,16 @@ function FashionEditor({ guest = false, designer = false }) {
     Right Panel Content
     =====================================================*/
 
+  const maskTarget=selectedObjects.length===1 && selectedObjects[0].layerId===activeLayerId
+    && selectedObjects[0].visible!==false ? selectedObjects[0] : null;
+  function createClippedPaint(objectId=null) {
+    const id=useFashionEditorStore.getState().addClippedLayer(activeLayerId,objectId);
+    if(!id) return showToast("Choose a visible base layer with artwork first.","info");
+    setPanelDrawerOpen(false);
+    if (![EDITOR_TOOLS.PENCIL,EDITOR_TOOLS.PEN,EDITOR_TOOLS.BRUSH].includes(activeTool))
+      handleEditorToolSelection(EDITOR_TOOLS.PENCIL);
+    showToast("Clipping is on. Paint stays inside the visible base.");
+  }
   const rightPanelContent = (
     <>
       <div className="sticky top-0 z-10 flex h-12 shrink-0 items-center border-b border-line bg-surface">
@@ -7474,30 +7535,59 @@ function FashionEditor({ guest = false, designer = false }) {
               }
             >
               <div className="space-y-2">
+                {activeLayer && <div className="space-y-1 pb-2">
+                  {activeLayer.clipTo && <button type="button" disabled={activeLayer.locked}
+                    className="min-h-11 w-full rounded-lg border border-line text-xs font-semibold text-action disabled:opacity-50"
+                    onClick={()=>useFashionEditorStore.getState().setLayerClip(activeLayer.id,null)}>Release clipping mask</button>}
+                  <button type="button" className="min-h-11 w-full rounded-lg border border-line px-2 text-xs font-semibold text-action hover:bg-subtle"
+                    onClick={()=>createClippedPaint()}>+ Clip paint to layer</button>
+                  {maskTarget && <button type="button" className="min-h-11 w-full rounded-lg bg-action px-2 text-xs font-semibold text-on-action"
+                    onClick={()=>createClippedPaint(maskTarget.id)}>+ Clip to selected {maskTarget.metadata?.panelFill?"panel":"object"}</button>}
+                  <p className="text-xs text-muted">Paint inside visible pixels. Stack masks to narrow the area, or select one filled panel.</p>
+                  {layers.indexOf(activeLayer)>0 &&
+                    <label className="block pt-1 text-xs">Clip current layer to
+                      <select className="mt-1 h-11 w-full rounded-lg border border-line bg-surface px-2"
+                        disabled={activeLayer.locked} value={activeLayer.clipObjectId ? "__object" : activeLayer.clipTo || ""}
+                        onChange={event=>useFashionEditorStore.getState().setLayerClip(activeLayer.id,event.target.value)}>
+                        <option value="">No mask</option>
+                        {activeLayer.clipObjectId && <option value="__object" disabled>Selected object</option>}
+                        {layers.slice(0,layers.indexOf(activeLayer)).reverse().map(item=>
+                          <option key={item.id} value={item.id}>{item.name}{item.visible?"":" (hidden)"}</option>)}
+                      </select>
+                    </label>}
+                </div>}
                 {displayedLayers.map((layer) => {
                   const actualIndex = layers.findIndex(
                     (item) => item.id === layer.id,
                   );
 
                   const active = layer.id === activeLayerId;
+                  const base=layer.clipTo && layers.find(item=>item.id===layer.clipTo);
 
                   return (
                     <div
                       key={layer.id}
+                      data-layer-id={layer.id}
                       onClick={() => {
                         setActiveLayer(layer.id);
                       }}
                       className={[
                         "cursor-pointer rounded-md border p-2 transition",
                         active
-                          ? "border-line bg-subtle"
+                          ? "border-action bg-subtle"
                           : "border-line bg-surface hover:border-line",
                       ].join(" ")}
                     >
-                      <div className="flex items-center gap-2">
+                      {base && <div className="flex items-center gap-1 text-xs text-action">
+                        <CornerDownRight size={14}/><span className="min-w-0 break-words">
+                          Clipped to {layer.clipObjectId ? objects[layer.clipObjectId]?.name || "object" : base.name}
+                          {(!base.visible || !base.opacity || (layer.clipObjectId && !objects[layer.clipObjectId]?.visible)) && " (hidden)"}
+                        </span></div>}
+                      <div className="flex items-center gap-1 [&_button]:size-11">
                         <button
                           type="button"
                           title={layer.visible ? "Hide layer" : "Show layer"}
+                          aria-label={(layer.visible ? "Hide " : "Show ")+layer.name}
                           onClick={(event) => {
                             event.stopPropagation();
 
@@ -7505,7 +7595,7 @@ function FashionEditor({ guest = false, designer = false }) {
                           }}
                           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-subtle text-xs text-muted hover:bg-subtle"
                         >
-                          {layer.visible ? "◉" : "○"}
+                          {layer.visible ? <Eye size={17}/> : <EyeOff size={17}/>}
                         </button>
 
                         <LayerNameField
@@ -7516,6 +7606,7 @@ function FashionEditor({ guest = false, designer = false }) {
                         <button
                           type="button"
                           title={layer.locked ? "Unlock layer" : "Lock layer"}
+                          aria-label={(layer.locked ? "Unlock " : "Lock ")+layer.name}
                           onClick={(event) => {
                             event.stopPropagation();
 
@@ -7523,7 +7614,7 @@ function FashionEditor({ guest = false, designer = false }) {
                           }}
                           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-subtle text-xs text-muted hover:bg-subtle"
                         >
-                          {layer.locked ? "■" : "□"}
+                          {layer.locked ? <LockKeyhole size={17}/> : <LockKeyholeOpen size={17}/>}
                         </button>
                       </div>
 
@@ -7537,7 +7628,7 @@ function FashionEditor({ guest = false, designer = false }) {
                       </div>
 
                       {active && (
-                        <div className="mt-3 grid grid-cols-4 gap-1.5">
+                        <div className="mt-3 grid grid-cols-4 gap-1.5 [&_button]:min-h-11 [&_button]:text-xs">
                           <button
                             type="button"
                             disabled={actualIndex >= layers.length - 1}
@@ -7649,6 +7740,8 @@ function FashionEditor({ guest = false, designer = false }) {
             {activeTool === EDITOR_TOOLS.PENCIL && (
               <PanelSection title="Pencil">
                 <div className="space-y-5">
+                  <OutlineControls/>
+                  <p className="text-xs text-muted">With Auto-close on, finish near the starting point to join the ends. Use Fill panel to colour inside.</p>
                   <SliderField
                     label="Size"
                     value={brush.size}
@@ -8352,6 +8445,11 @@ function FashionEditor({ guest = false, designer = false }) {
             {activeTool === EDITOR_TOOLS.FILL && (
               <PanelSection title="Fill Tool">
                 <div className="space-y-5">
+                  <button type="button" aria-pressed={fill.mode==="none"}
+                    className="min-h-11 w-full rounded-md border border-line text-sm aria-pressed:bg-action aria-pressed:text-on-action"
+                    onClick={()=>setFillSettings({mode:fill.mode==="none"?"solid":"none"})}>
+                    Clear fill {fill.mode==="none"?"on":"off"}
+                  </button>
                   <label className="block">
                     <span className="mb-2 block text-xs font-medium text-muted">
                       Fill colour
@@ -8436,9 +8534,8 @@ function FashionEditor({ guest = false, designer = false }) {
                     </p>
 
                     <p className="mt-1 text-[10px] leading-relaxed text-muted">
-                      Click a closed shape to apply this colour. Hold Alt while
-                      clicking to remove its fill. Locked or hidden objects are
-                      not changed.
+                      Tap a shape or a panel enclosed by Pencil, Pen or Line on the active layer.
+                      Choose Clear fill or hold Alt to remove colour. Refill after reshaping an outline.
                     </p>
                   </div>
 
@@ -11851,11 +11948,25 @@ function FashionEditor({ guest = false, designer = false }) {
 
         <div className="hidden h-5 w-px shrink-0 bg-subtle sm:block" />
 
+        <button type="button" aria-pressed={penOnly}
+          title="Pen only prevents finger drawing. Use two fingers to pan and zoom."
+          onClick={()=>{
+            setPenOnly(!penOnly);
+            showToast(penOnly ? "Finger drawing enabled." : "Pen only. Use two fingers to pan and zoom.","info");
+          }}
+          className="inline-flex shrink-0 items-center gap-1 rounded-md border border-line px-2 text-xs font-semibold aria-pressed:bg-action aria-pressed:text-on-action">
+          <PenIcon size={15} aria-hidden="true"/> Pen only{penOnly ? " on" : ""}
+        </button>
         {activeTool === EDITOR_TOOLS.BRUSH && <button type="button" onClick={()=>openFashionBrushes()}
           className="shrink-0 rounded-lg px-2 text-xs font-semibold text-action">
           {fashionBrush ? fashionBrush.name+" · Adjust" : "Fashion brushes"}</button>}
         {selectedStroke && <button type="button" onClick={()=>openFashionBrushes(selectedStroke)}
           className="shrink-0 rounded-lg px-2 text-xs font-semibold text-action">Edit stroke</button>}
+        {selectedImageObject?.metadata?.illustrationAccessory && !selectedImageLocked &&
+          <button type="button" className="shrink-0 min-h-10 rounded-lg px-2 text-xs font-semibold text-action"
+            onClick={()=>setTrimsOpen({accessory:selectedImageObject.metadata.illustrationAccessory,objectId:selectedImageObject.id})}>
+            Edit accessory
+          </button>}
         {selectedImageObject && !selectedImageLocked &&
           <button type="button" className="shrink-0 rounded-lg px-2 text-xs font-semibold text-action"
             onClick={openImageStudio}>
@@ -11911,6 +12022,7 @@ function FashionEditor({ guest = false, designer = false }) {
 
         {activeTool === EDITOR_TOOLS.PENCIL && (
           <>
+            <OutlineControls/>
             <label className="flex shrink-0 items-center gap-2 text-xs text-muted">
               Size
               <input
@@ -12229,6 +12341,16 @@ function FashionEditor({ guest = false, designer = false }) {
 
         {activeTool === EDITOR_TOOLS.FILL && (
           <>
+            {fill.panelFabric && <button type="button" onClick={()=>setFillSettings({panelFabric:null,mode:"solid"})}
+              className="min-h-10 shrink-0 rounded-md border border-line px-2 text-xs text-action">
+              {fill.panelFabric.name} · Switch to solid
+            </button>}
+            <button type="button" className="min-h-10 shrink-0 rounded-md border border-line px-2 text-xs aria-pressed:bg-action aria-pressed:text-on-action"
+              aria-pressed={fill.mode==="none"} onClick={()=>setFillSettings({mode:fill.mode==="none"?"solid":"none"})}>
+              Clear fill{fill.mode==="none"?" on":""}
+            </button>
+            <button type="button" className="min-h-10 shrink-0 rounded-md border border-line px-2 text-xs"
+              onClick={()=>handleEditorToolSelection(EDITOR_TOOLS.PENCIL)}>Draw</button>
             <label className="flex shrink-0 items-center gap-2 text-xs text-muted">
               Colour
               <input
@@ -12262,7 +12384,7 @@ function FashionEditor({ guest = false, designer = false }) {
             </label>
 
             <span className="hidden shrink-0 rounded-md border border-line bg-surface px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-muted md:inline-flex">
-              Click shape to fill
+              Tap inside a closed panel
             </span>
 
             <span className="hidden shrink-0 rounded-md border border-line bg-surface px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-muted xl:inline-flex">
@@ -12714,7 +12836,7 @@ function FashionEditor({ guest = false, designer = false }) {
         {/* 2D / 3D workspace. Keep the 2D canvas mounted beneath 3D so
             cloud saves, artwork capture and existing tools remain intact. */}
         <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-subtle">
-          <div className="flex h-12 shrink-0 items-center justify-between gap-1 border-b border-line bg-surface px-1 sm:px-3 [&_button]:min-h-11">
+          <div className="flex h-12 shrink-0 items-center justify-between gap-1 overflow-x-auto border-b border-line bg-surface px-1 sm:px-3 [&_button]:min-h-11">
             {focusMode ? <div className="flex gap-1">
               <HeaderButton onClick={undoWithTip} disabled={!canUndo} title="Undo" className="w-11 px-0"><Undo2 size={16}/></HeaderButton>
               <HeaderButton onClick={redo} disabled={!canRedo} title="Redo" className="w-11 px-0"><Redo2 size={16}/></HeaderButton>
@@ -12726,7 +12848,7 @@ function FashionEditor({ guest = false, designer = false }) {
             ) : editorViewMode === "2d" ? (
               <button type="button" onClick={openToolProperties}
                 className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-semibold hover:bg-subtle">
-                <SlidersHorizontal size={16} aria-hidden="true" /> Tool settings
+                <SlidersHorizontal size={16} aria-hidden="true" /><span className="max-[379px]:sr-only">Tool settings</span>
               </button>
             ) : <span className="text-xs text-muted">Garment studio</span>}
             <div
@@ -12736,15 +12858,21 @@ function FashionEditor({ guest = false, designer = false }) {
             >
               <button
                 type="button"
-                aria-pressed={editorViewMode === "2d"}
-                onClick={() => setEditorViewMode("2d")}
+                aria-pressed={editorViewMode === "2d" && !illustrationActive}
+                onClick={() => { setIllustrating(false); setEditorViewMode("2d"); }}
                 className={`rounded-md px-3 py-1 text-xs font-semibold transition ${
-                  editorViewMode === "2d"
+                  editorViewMode === "2d" && !illustrationActive
                     ? "bg-action text-on-action"
                     : "text-muted hover:bg-subtle"
                 }`}
               >
                 2D<span className="hidden sm:inline"> canvas</span>
+              </button>
+              <button type="button" aria-haspopup="dialog" aria-label="Fashion Illustration"
+                disabled={projectLoading} aria-pressed={!!illustrationActive}
+                onClick={() => setFigurePicker(true)}
+                className="rounded-md px-1 text-xs font-semibold text-muted hover:bg-subtle aria-pressed:bg-action aria-pressed:text-on-action sm:px-3">
+                Illustration
               </button>
               <button
                 type="button"
@@ -12775,8 +12903,10 @@ function FashionEditor({ guest = false, designer = false }) {
               className="h-full w-full"
               minimumHeight={0}
               autoFit={editorViewMode === "2d"}
+              penOnly={penOnly}
               onPointerPositionChange={setPointerInformation}
               onToolShortcut={handleToolShortcut}
+              onToolHint={message => showToast(message,"info")}
               onSaveRequested={handleSaveProject}
               onError={(error) => {
                 console.error(error);
@@ -12809,6 +12939,7 @@ function FashionEditor({ guest = false, designer = false }) {
                     onArtworkChange={handle3DArtworkChange}
                     onArtworkUpload={handle3DArtworkUpload}
                     onPaintStudio={openImageStudio}
+                    initialAccessory={pinRequest && pinRequest.objectId===selectedImageObject?.id ? pinRequest.detail : null}
                     hardware={selectedImageObject?.metadata?.hardware3D}
                     onHardwareChange={hardware3D=>{
                       const item=useFashionEditorStore.getState().objects[selectedImageObject?.id];
@@ -13025,6 +13156,17 @@ function FashionEditor({ guest = false, designer = false }) {
       )}
 
       <React.Suspense fallback={toolFallback}>
+      {figurePicker && !projectLoading && <IllustrationLibrary guide={figure}
+        onClose={() => setFigurePicker(false)}
+        onDone={() => {
+          setFigurePicker(false);
+          setIllustrating(true);
+          setEditorViewMode("2d");
+          setPanelDrawerOpen(false);
+          handleEditorToolSelection(EDITOR_TOOLS.PENCIL);
+          window.requestAnimationFrame(fitCanvas);
+          showToast("Draw over your figure. Hide it in Layers or tap Illustration to change it.");
+        }}/>}
       {!designer && studioFront && <DesignWorkspace {...studioFront} launched={!studioFront.closed}
         onDismiss={()=>setStudioFront(old=>({...old,closed:true}))}/>}
       {mockup && <MockupStudio {...mockup} manualOnly={designer} onClose={()=>setMockup(null)} onApply={async (file,state,panels)=>{
@@ -13061,16 +13203,33 @@ function FashionEditor({ guest = false, designer = false }) {
         }}
         regions={selectedClothingArtworkEditable && !selectedImageLocked ? selectedClothingArtworkRegions : []}
         onClose={()=>setTrimsOpen(false)}
-        onInsert={async (file,region)=>{
+        canPin={Boolean(selectedClothingTemplate && getGarment3DConfig(selectedClothingTemplate.id)?.url)}
+        onInsert={async (file,region,accessory,size)=>{
+          if (region && accessory) {
+            const panel=selectedClothingArtworkRegions.find(p=>p.id===region);
+            if (!panel || !selectedImageObject || selectedImageLocked) throw new Error("Choose an unlocked garment panel.");
+            if (!canPlaceHardware(validHardware(selectedImageObject.metadata?.hardware3D),"accessory"))
+              throw new Error("Remove a 3D detail before adding another accessory.");
+            const {id,colour,accent,mirror}=accessory;
+            setPinRequest({objectId:selectedImageObject.id,detail:{kind:"accessory",style:id,colour,accent,mirror,
+              panel:region,panelLabel:panel.label,angle:0,size:1,path:[]}});
+            setEditorViewMode("3d");
+            return;
+          }
+          if (trimsOpen.objectId && accessory) {
+            return importImageFile(file,{mode:"replace",objectId:trimsOpen.objectId,illustrationAccessory:accessory});
+          }
           if (region) {
             if (!await handle3DArtworkUpload(region,"image",file)) throw new Error("Choose an unlocked garment panel.");
           } else {
             if (!activeLayer || activeLayer.locked || activeLayer.visible===false) throw new Error("Choose a visible, unlocked layer.");
             const width = selectedImageObject?.width || documentData.width;
             const height = selectedImageObject?.height || documentData.height;
+            const edge = accessory ? Math.max(24,(figure?.height || documentData.height)*size) : null;
             await importImageFile(file,{mode:"place",placement:{
-              placementWidth: Math.max(24,width*.16),
-              placementHeight: Math.max(24,height*.56),
+              ...(accessory && {illustrationAccessory:accessory}),
+              placementWidth: edge || Math.max(24,width*.16),
+              placementHeight: edge || Math.max(24,height*.56),
             }});
           }
         }}/>}

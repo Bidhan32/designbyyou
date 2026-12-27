@@ -163,9 +163,23 @@ test("fashion repeats follow arc length, rotate at corners and handle a tap", as
     for (const points of [[50,50],[30,40,90,60,200,30]]) {
       ctx.clearRect(0,0,240,100);
       paintFashion(ctx,points,preset);
-      assert.ok(ctx.getImageData(0,0,240,100).data.some(n=>n),preset.id);
+      const painted=ctx.getImageData(0,0,240,100).data.some(n=>n);
+      assert.equal(painted,!["smudge","blur"].includes(preset.id),preset.id);
     }
   }
+});
+
+test("fabric angle rotates the repeat without moving the brush footprint", async () => {
+  const {createCanvas}=await import("canvas");
+  function draw(fabricAngle) {
+    const ctx=createCanvas(270,160).getContext("2d");
+    paintFashion(ctx,[40,70,200,70],{...textiles.find(t=>t.id==="tweed"),size:58,fabricAngle});
+    return ctx.getImageData(0,0,270,160).data;
+  }
+  const aligned=draw(0),rotated=draw(45);
+  assert.notDeepEqual(aligned,rotated);
+  assert.deepEqual(rotated,draw(45));
+  for(let i=3;i<aligned.length;i+=4) assert.equal(aligned[i]>127,rotated[i]>127);
 });
 
 test("uploaded fabric retains colour, transparency, aspect and repeat alignment", async () => {
@@ -256,9 +270,12 @@ test("fabric repeats, lace openings and sheer mesh survive masked image export",
   try {
     for(const item of textiles) {
       const tile=textileTile(item.id,item.color,out);
-      const open=item.id==="lace" || item.id==="mesh";
+      const open=["lace","mesh","tulle","rosette","vine","bridal","glitter","crystal","sequin","pearl-net"].includes(item.id);
       const pixels=tile.getContext("2d").getImageData(0,0,192,192).data;
       assert.equal(pixels.some((n,i)=>i%4===3 && n===0),open,item.id);
+      if(["organza","chiffon"].includes(item.id)) {
+        assert.ok(pixels.every((v,i)=>i%4!==3 || (v>0 && v<255)),item.id);
+      }
       const settings={tile,opacity:100,shade:false,scale:100,angle:0,x:0,y:0};
       drawFabric(out,image,[{type:"outline",points:[[0,0],[.5,0],[.5,1],[0,1]]}],settings);
       assert.deepEqual(ctx.getImageData(97,0,95,192).data,base.getImageData(97,0,95,192).data);
@@ -279,6 +296,72 @@ test("fabric repeats, lace openings and sheer mesh survive masked image export",
     if(original===undefined) delete globalThis.document; else globalThis.document=original;
     if(matrix===undefined) delete globalThis.DOMMatrix; else globalThis.DOMMatrix=matrix;
   }
+});
+
+test("smudge carries existing colour, blur softens edges and neither leaks outside a stroke",async()=>{
+  const {createCanvas}=await import("canvas");
+  for(const zoom of [.5,1,2]) for(const id of ["smudge","blur"]) {
+    const ctx=createCanvas(240*zoom,120*zoom).getContext("2d");
+    ctx.scale(zoom,zoom);
+    ctx.translate(10,5);
+    ctx.fillStyle="#ff0000";ctx.fillRect(0,0,100,100);
+    ctx.fillStyle="#0000ff";ctx.fillRect(100,0,100,100);
+    const pixel=(x,y)=>ctx.getImageData((x+10)*zoom,(y+5)*zoom,1,1).data;
+    paintFashion(ctx,[40,50,150,50],{id,size:60,spacing:1});
+    assert.ok(pixel(id==="smudge"?110:100,50)[0]>0,id);
+    assert.equal(pixel(110,5)[0],0);
+    assert.equal(ctx.globalCompositeOperation,"source-over");
+    assert.equal(ctx.getTransform().a,zoom);
+    assert.equal(ctx.globalAlpha,1);
+  }
+});
+
+test("fold direction, taper and shading blends affect pixels without changing the backdrop outside",async()=>{
+  const {createCanvas}=await import("canvas");
+  const ctx=createCanvas(260,100).getContext("2d");
+  const ink=(x,y)=>ctx.getImageData(x,y,1,1).data[0];
+  for(const flip of [true,false]){
+    ctx.fillStyle="#888888";ctx.fillRect(0,0,260,100);
+    paintFashion(ctx,[10,50,250,50],{id:"ridge",flip,size:80,taper:1});
+    assert.equal(ink(130,39)>ink(130,61),!flip);
+    assert.equal(ink(11,39),136);
+  }
+  for (const blendMode of ["multiply","screen"]) {
+    ctx.fillStyle="#888888";ctx.fillRect(0,0,260,100);
+    paintFashion(ctx,[10,50,250,50],{id:"air",color:"#999999",blendMode,size:50});
+    assert.equal(ink(130,50)>136,blendMode==="screen");
+    assert.equal(ink(130,1),136);
+  }
+});
+
+test("shading controls are independent and repeated strokes render consistently",async()=>{
+  const {createCanvas}=await import("canvas");
+  const ctx=createCanvas(220,100).getContext("2d");
+  const points=[20,50,80,35,145,58,200,50];
+  function draw(id,options={}) {
+    ctx.globalAlpha=1;
+    ctx.fillStyle="#bd2647";ctx.fillRect(0,0,110,100);
+    ctx.fillStyle="#253451";ctx.fillRect(110,0,110,100);
+    ctx.globalAlpha=options.opacity ?? .7;
+    paintFashion(ctx,points,{id,size:70,...options});
+    return ctx.getImageData(0,0,220,100).data;
+  }
+  for(const id of ["smudge","blur"]) {
+    const low=draw(id,{strength:.15});
+    assert.notDeepEqual(low,draw(id,{strength:.9}));
+    assert.notDeepEqual(low,draw(id,{strength:.15,opacity:.2}));
+    assert.notDeepEqual(low,draw(id,{strength:.15,spacing:2}));
+    assert.deepEqual(low,draw(id,{strength:.15}));
+  }
+  for(const id of ["gloss","ridge","pleat"]) {
+    const normal=draw(id);
+    for(const options of [{lightPosition:.2},{flip:true},{light:"#12efff"},{taper:.9},{spacing:.4}])
+      assert.notDeepEqual(normal,draw(id,options));
+    assert.deepEqual(normal,draw(id));
+  }
+  const modes=["source-over","screen","multiply","overlay","soft-light"];
+  const samples=modes.map(blendMode=>draw("air",{blendMode}));
+  for(let i=0;i<modes.length;i++) for(let j=0;j<i;j++) assert.notDeepEqual(samples[i],samples[j]);
 });
 
 test("shading fades at the edges and reversing a fold reverses the highlight", async () => {

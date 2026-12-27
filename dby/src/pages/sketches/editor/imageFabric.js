@@ -1,3 +1,5 @@
+import { isSheer } from "../brushes/TextileBrush.js";
+
 // Paths are normalized to the original image so a responsive preview and export share one mask.
 function surface(w,h) {
   const canvas=document.createElement("canvas");
@@ -106,7 +108,7 @@ function composite(ctx,image,{marks,settings},buffers,w,h,preview,index) {
     maskCtx.drawImage(layer,0,0);
     // Openwork already exposes the original between threads. Full multiply
     // would dye pale threads the base colour and make them disappear.
-    const sheer=settings.fabric?.id==="lace" || settings.fabric?.id==="mesh";
+    const sheer=isSheer(settings.fabric?.id);
     paint.globalAlpha=sheer ? .22 : 1;
     paint.drawImage(image,0,0,w,h);
     paint.globalAlpha=1;

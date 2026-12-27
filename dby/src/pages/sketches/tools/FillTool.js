@@ -7,6 +7,7 @@ Version 1.0
 */
 
 import { defineTool } from "./ToolManager";
+import { fillPanel } from "./panelFill";
 import { EDITOR_TOOLS, OBJECT_TYPES } from "../useFashionEditorStore";
 
 const DEFAULT_FILL_COLOUR = "#111111";
@@ -531,8 +532,19 @@ export function createFillTool(options = {}) {
                 objectId
             ];
 
+        if (canFillObject(object) && state.fill?.panelFabric && resolveFillMode(state,context,options)!=="none") {
+            context.onToolHint?.("Use Pattern Mask for preset shapes, or tap inside a Pencil, Pen or Line panel.");
+            return true;
+        }
         if (!canFillObject(object)) {
-            return false;
+            const point = context.point || context.documentPoint;
+            if (!state?.layers || !isFinitePoint(point)) return false;
+            safelyPreventDefault(event);
+            safelyStopPropagation(event);
+            const hint = fillPanel(state, point, resolveFillColour(state,options),
+                resolveFillOpacity(state,options), resolveFillMode(state,context,options)==="none");
+            if (hint) context.onToolHint?.(hint);
+            return true;
         }
 
         const layer =

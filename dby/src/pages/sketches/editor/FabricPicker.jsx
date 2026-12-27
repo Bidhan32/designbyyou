@@ -1,10 +1,11 @@
-import { useMemo } from "react";
-import { textiles, textileTile } from "../brushes/TextileBrush";
+import { useMemo, useState } from "react";
+import { textiles, textileTile, fabricFamilies, fabricFamily, isSheer } from "../brushes/TextileBrush";
 
 export default function FabricPicker({ selected, onChoose }) {
-  const samples = useMemo(() => textiles.map(item => ({
+  const [family,setFamily]=useState(()=>fabricFamily(selected?.id));
+  const samples = useMemo(() => textiles.filter(item=>item.family===family).map(item => ({
     ...item, preview: textileTile(item.id,item.color).toDataURL(),
-  })), []);
+  })), [family]);
   function choose(id,color) {
     onChoose({id,color},textileTile(id,color));
   }
@@ -16,6 +17,11 @@ export default function FabricPicker({ selected, onChoose }) {
           onChange={event=>choose(selected.id,event.target.value)}/>
       </label>}
     </div>
+    <div className="grid grid-cols-4 gap-1" role="group" aria-label="Fabric type">
+      {fabricFamilies.map(label=><button key={label} type="button" aria-pressed={family===label}
+        className="min-h-11 rounded-md text-xs font-semibold aria-pressed:bg-action aria-pressed:text-on-action"
+        onClick={()=>setFamily(label)}>{label}</button>)}
+    </div>
     <div className="grid grid-cols-3 gap-1.5">
       {samples.map(item=><button key={item.id} type="button" aria-pressed={selected?.id===item.id}
         onClick={()=>choose(item.id,item.color)}
@@ -24,7 +30,7 @@ export default function FabricPicker({ selected, onChoose }) {
         {item.name}
       </button>)}
     </div>
-    {(selected?.id==="mesh" || selected?.id==="lace") &&
-      <p className="text-xs text-muted">The base design shows through the spaces between threads.</p>}
+    {isSheer(selected?.id) &&
+      <p className="text-xs text-muted">The base design shows through this fabric.</p>}
   </div>;
 }

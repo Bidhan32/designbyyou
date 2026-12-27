@@ -6,6 +6,7 @@ Version 1.1 — Symmetry Integrated
 =========================================================
 */
 
+import { finishOutline, outlineAssist, stabilize } from "./outlineAssist";
 import {
     defineTool,
     POINTER_BUTTONS
@@ -953,12 +954,29 @@ function getMinimumPointDistance(
     );
 }
 
+// Pointer samples are in CSS pixels. Reuse the event's screen position and
+// viewport transform so a batch needs no extra canvas layout reads.
+function penSamples(context) {
+    const event = context.nativeEvent;
+    if (context.pointerType !== "pen" || !event?.getCoalescedEvents ||
+        !context.toDocumentPoint || !context.screenPoint) return [];
+    try {
+        const samples = event.getCoalescedEvents().slice(-32);
+        const last = samples.at(-1);
+        if (last && last.clientX === event.clientX && last.clientY === event.clientY) samples.pop();
+        return samples;
+    } catch {
+        return [];
+    }
+}
+
 function appendPoint(
     points,
     nextPoint,
     minimumDistance,
     maximumPoints,
-    force = false
+    force = false,
+    owned = false
 ) {
     if (
         !isFinitePoint(
@@ -1007,10 +1025,9 @@ function appendPoint(
         return points;
     }
 
-    return [
-        ...points,
-        nextPoint
-    ];
+    const result = owned ? points : points.slice();
+    result.push(nextPoint);
+    return result;
 }
 
 /*=========================================================
@@ -1619,7 +1636,7 @@ function finalizeStrokePoints(
 
     const simplified =
         simplifyPencilPoints(
-            rawPoints,
+            session.assist ? stabilize(rawPoints, session.brush.smoothing, session.zoom) : rawPoints,
             tolerance
         );
 
@@ -1636,7 +1653,7 @@ function finalizeStrokePoints(
             : [];
     }
 
-    return simplified;
+    return session.assist ? finishOutline(simplified, session.zoom) : simplified;
 }
 
 /*=========================================================
@@ -2060,6 +2077,9 @@ function createPencilSession({
 }) {
     return {
         strokeId,
+
+        assist: outlineAssist(context.state),
+        zoom: context.viewport?.zoom || 1,
 
         layerId,
 
@@ -2570,50 +2590,31 @@ export function createPencilTool(
                         context
                     );
 
-                const previousPoint =
-                    session.points[
-                        session.points.length -
-                        1
-                    ];
-
-                const nextPoint =
-                    createSamplePoint(
-                        context,
-                        session.brush,
-                        documentData,
-                        options,
-                        previousPoint,
-                        session.symmetry
-                    );
-
-                if (
-                    !nextPoint
-                ) {
-                    return null;
+                let nextPoints = session.points;
+                const minimum = getMinimumPointDistance(session.brush, options);
+                // Copy only on the first accepted sample, then publish once.
+                function appendSample(input) {
+                    const point = createSamplePoint(input, session.brush, documentData,
+                        options, nextPoints.at(-1), session.symmetry);
+                    if (!point) return;
+                    nextPoints = session.straightLine ? [session.points[0], point] :
+                        appendPoint(nextPoints, point, minimum, options.maximumPoints, false,
+                            nextPoints !== session.points);
                 }
-
-                let nextPoints;
-
-                if (
-                    session.straightLine
-                ) {
-                    nextPoints = [
-                        session.points[0],
-                        nextPoint
-                    ];
-                } else {
-                    nextPoints =
-                        appendPoint(
-                            session.points,
-                            nextPoint,
-                            getMinimumPointDistance(
-                                session.brush,
-                                options
-                            ),
-                            options.maximumPoints
-                        );
+                if (!session.straightLine) {
+                    const event = context.nativeEvent;
+                    for (const sample of penSamples(context)) {
+                        const point = context.toDocumentPoint({
+                            x: context.screenPoint.x + sample.clientX - event.clientX,
+                            y: context.screenPoint.y + sample.clientY - event.clientY,
+                        });
+                        if (isFinitePoint(point)) appendSample({
+                            point, pointerType:"pen", pressure:sample.pressure,
+                            tiltX:sample.tiltX, tiltY:sample.tiltY, twist:sample.twist,
+                        });
+                    }
                 }
-
+                appendSample(context);
                 if (
                     nextPoints ===
                     session.points

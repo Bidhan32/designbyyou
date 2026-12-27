@@ -646,7 +646,7 @@ export function GarmentFrontSnapshot({ shape, hardware, modelUrl, templateId, co
 export default function Garment3DViewer({
   templateId = "tshirt", colours = {}, artwork = {}, artworkLayers = {},
   onColourChange = null, onMultiRegionColourChange = null,
-  onArtworkChange = null, onArtworkUpload = null, onMultiRegionArtworkApply = null, onPaintStudio = null, shape = null, onShapeChange = null, hardware = null, onHardwareChange = null,
+  onArtworkChange = null, onArtworkUpload = null, onMultiRegionArtworkApply = null, onPaintStudio = null, shape = null, onShapeChange = null, hardware = null, initialAccessory = null, onHardwareChange = null,
   onArtworkTransfer = null, onManageArtwork = null, garmentObjectId = "",
   canTryOn = false, disabled = false, onUndo, onRedo, canUndo = false, canRedo = false,
   cameraMemory = null, modelUrl = null, className = "", onError = null, onExit = null, onLearn = null, onOpenCreativeTool = null,
@@ -1272,7 +1272,7 @@ export default function Garment3DViewer({
   const [radius,setRadius]=useState(.18);
   const historyBusy = busy || cleanupBusy || placementSaving || placementMode || transformMode;
   const sculpt=brushKey===garmentKey && editable && !historyBusy && !!onShapeChange;
-  const details=useHardware(garmentKey,editable && !historyBusy && !sculpt && !!onHardwareChange,hardware,onHardwareChange,regionClickGuardRef);
+  const details=useHardware(garmentKey,editable && !historyBusy && !sculpt && !!onHardwareChange,hardware,onHardwareChange,regionClickGuardRef,initialAccessory);
   // Autosave and parent rerenders should not cancel an active touch.
   const shapeCallback=useRef(onShapeChange);
   useEffect(()=>{shapeCallback.current=onShapeChange;},[onShapeChange]);
