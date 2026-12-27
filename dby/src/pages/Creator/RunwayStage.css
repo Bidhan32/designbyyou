@@ -115,6 +115,8 @@
 .rw-stage[data-studio="Photo only"] { --backdrop:var(--floor); --stage-ink:var(--ink); }
 .rw-stage[data-studio="Photo only"] :is(.rw-set,.rw-output)::before,
 .rw-stage[data-studio="Photo only"] :is(.rw-set,.rw-output)::after { display:none; }
+/* Fully clipped portraits don't need a full-size shadow pass. */
+.rw-stage[data-webgl=true] .rw-before[data-covered=true] img,
 .rw-stage[data-studio="Photo only"] img { filter:none; }
 .rw-studios { max-width:155px; }
 @media (min-width:1101px) {

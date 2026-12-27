@@ -1,0 +1,10 @@
+/* Local covers hide each shadow at the end of the scroll range. */
+.editor-options {
+  background:
+    linear-gradient(to right, var(--ui-surface) 45%, transparent) left center / 24px 100% local no-repeat,
+    linear-gradient(to left, var(--ui-surface) 45%, transparent) right center / 24px 100% local no-repeat,
+    linear-gradient(to right, color-mix(in srgb, var(--ui-ink) 19%, transparent), transparent) left center / 10px 100% scroll no-repeat,
+    linear-gradient(to left, color-mix(in srgb, var(--ui-ink) 19%, transparent), transparent) right center / 10px 100% scroll no-repeat;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-muted) transparent;
+}

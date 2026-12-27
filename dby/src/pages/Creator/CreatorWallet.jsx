@@ -177,15 +177,15 @@ function createCardElementOptions(theme) {
   return {
     style: {
       base: {
-        color: isDark ? "#ffffff" : "#0f172a",
+        color: isDark ? "#f5f4f0" : "#19191b",
         fontSize: "16px",
         fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
 
         "::placeholder": {
-          color: isDark ? "#737373" : "#94a3b8",
+          color: isDark ? "#b9bec6" : "#555b65",
         },
 
-        iconColor: "#D4AF37",
+        iconColor: isDark ? "#d6b66d" : "#79591f",
       },
 
       invalid: {
@@ -2012,7 +2012,7 @@ function CreatorWalletCore({ stripe, elements, stripeElementsEnabled }) {
                   ].map(offer => {
                     const details = membershipCardDetails[offer.plan];
                     return (
-                    <article key={offer.plan} className={`flex flex-col rounded-xl border border-line border-t-4 bg-surface p-6 sm:p-8 ${offer.plan === "pro" ? "border-t-[#547566]" : offer.plan === "free" ? "border-t-slate-400" : "border-t-[#b0966e]"}`}>
+                    <article key={offer.plan} className={`flex flex-col rounded-xl border border-line border-t-4 bg-surface p-6 sm:p-8 ${offer.plan === "pro" ? "border-t-action" : offer.plan === "free" ? "border-t-slate-400" : "border-t-[#b0966e]"}`}>
                       <div>
                         <h3 className="font-serif text-3xl">{getSubscriptionPlanLabel(offer.plan)}</h3>
                         {details && <p className="mt-2 text-sm leading-6 text-muted">{details.description}</p>}

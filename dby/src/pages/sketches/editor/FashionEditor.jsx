@@ -1,3 +1,5 @@
+import "./CanvasToolbar.css";
+import MoreCanvasTools from "./MoreCanvasTools";
 import GuideTip from "../../../components/GuideTip";
 import {nextAttempt,useGuidePreferences} from "../../../components/guidePreferences";
 import { validateGuestProject } from "./guestProject";
@@ -22,7 +24,7 @@ import React, {
   useState,
 } from "react";
 
-import { MousePointer2, PenTool as PenIcon, Pencil, Eraser, Hand, Paintbrush, Minus, Shapes, Shirt, PaintBucket, Type, Image as ImageIcon, Grid2X2, Maximize2, Minimize2, Scan, Undo2, Redo2, ArrowLeftRight, SlidersHorizontal, X } from "lucide-react";
+import { MousePointer2, PenTool as PenIcon, Pencil, Eraser, Hand, Paintbrush, Minus, Shapes, Shirt, PaintBucket, Type, Image as ImageIcon, Grid2X2, Maximize2, Minimize2, Scan, Undo2, Redo2, ArrowLeftRight, SlidersHorizontal, CircleDot, Plus, X } from "lucide-react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 
 import API from "/src/api/axios";
@@ -563,13 +565,15 @@ const EDITOR_AI_TOOLS = [["virtual-try-on", "Virtual Try-On"], ["sketch-to-image
 const MOBILE_PRIMARY_TOOLS = [
   { id: EDITOR_TOOLS.SELECT, label: "Select" },
   { id: EDITOR_TOOLS.PENCIL, label: "Draw" },
-  { id: EDITOR_TOOLS.PAN, label: "Pan" },
   { id: EDITOR_TOOLS.CLOTHING, label: "Garment" },
-  { id: EDITOR_TOOLS.PATTERN_MASK, label: "Pattern Mask" },
 ];
-const MOBILE_EXTRA_TOOLS = TOOL_DEFINITIONS.filter(tool =>
-  !MOBILE_PRIMARY_TOOLS.some(primary => primary.id === tool.id)
-);
+
+const toolGroup = (name,ids)=>({name,tools:TOOL_DEFINITIONS.filter(tool=>ids.includes(tool.id))});
+const EXTRA_GROUPS = [
+  toolGroup("Canvas",[EDITOR_TOOLS.PAN]),
+  toolGroup("Draw and edit",[EDITOR_TOOLS.PEN,EDITOR_TOOLS.BRUSH,EDITOR_TOOLS.ERASER,EDITOR_TOOLS.LINE,EDITOR_TOOLS.SHAPE,EDITOR_TOOLS.FILL]),
+  toolGroup("Add to design",[EDITOR_TOOLS.IMAGE,EDITOR_TOOLS.TEXT,EDITOR_TOOLS.PATTERN]),
+];
 
 const SYMMETRY_MODE_OPTIONS = Object.freeze([
   {
@@ -1673,6 +1677,7 @@ function FashionEditor({ guest = false, designer = false }) {
 
   const skipNextRouteLoadRef = useRef(null);
 
+  const hasToolRail = useMediaQuery("(min-width: 48rem)");
   const isDesktopPanel = useMediaQuery("(min-width: 1280px)");
 
   /*=====================================================
@@ -7242,6 +7247,7 @@ function FashionEditor({ guest = false, designer = false }) {
   }, [resetSymmetrySettingsAction]);
 
   const openToolProperties = useCallback(() => {
+    if(isDesktopPanel)setFocusMode(false);
     setUiState({
       rightPanelTab: "properties",
 
@@ -7256,6 +7262,7 @@ function FashionEditor({ guest = false, designer = false }) {
   // Open the layer manager directly, even when the Properties tab
   // was most recently used for symmetry or brush settings.
   const openLayersPanel = useCallback(() => {
+    if(isDesktopPanel)setFocusMode(false);
     setMobileMenuOpen(false);
     setUiState({
       rightPanelTab: "layers",
@@ -11706,6 +11713,8 @@ function FashionEditor({ guest = false, designer = false }) {
               aria-label="Fashion Editor file menu"
               className="fixed right-2 top-[calc(3.5rem+6px)] z-[90] max-h-[calc(100dvh-4.5rem)] w-[min(20rem,calc(100vw-1rem))] overflow-y-auto overscroll-contain rounded-md border border-line bg-surface p-2 shadow-lg [&_button]:min-h-11"
             >
+              <button type="button" data-guide="projects" onClick={handleOpenProjects} disabled={projectLoading || projectSaving}
+                className="flex min-h-9 w-full items-center rounded-md px-3 text-left text-sm hover:bg-subtle lg:hidden">My projects</button>
               <button type="button" className="w-full rounded-md px-3 text-left text-sm font-semibold text-action hover:bg-subtle" onClick={openGuide}>Interactive guides</button>
               {editorViewMode==="2d" && <button type="button" data-guide="upload" disabled={imageImporting || !activeLayer || activeLayer.locked || activeLayer.visible===false}
                 onClick={()=>{setMobileMenuOpen(false);handleChooseImage("place");}} className="w-full rounded-md px-3 text-left text-sm hover:bg-subtle">Add image</button>}
@@ -11715,6 +11724,7 @@ function FashionEditor({ guest = false, designer = false }) {
                   <li>Choose Garment, pick a template, then tap the canvas to place it.</li>
                   <li>Select the garment and open Pattern Mask. Choose a region, draw an outline or cover the whole garment.</li>
                   <li>Choose a fabric, adjust its size and rotation, then tap Apply fabric.</li>
+                  <li>Tap Accessories for individual details. Use Brushes to draw a row of stitches or a zipper.</li>
                   <li>Use two fingers to zoom and pan. Choose Fit to bring the full design back into view.</li>
                   <li>Use 3D for supported garments. Save to My Projects before sharing.</li>
                 </ol>
@@ -11724,8 +11734,6 @@ function FashionEditor({ guest = false, designer = false }) {
                 <button type="button" className="min-h-11 w-full px-3 text-left text-sm font-bold" data-guide="workspace" onClick={()=>openDesignWorkspace()}>Design workspace</button>
                 {EDITOR_AI_TOOLS.map(([key, label]) => <button key={key} type="button" disabled={projectLoading || projectSaving} onClick={() => { setMobileMenuOpen(false); handleOpenCreativeTool(key); }} className="w-full rounded-md px-3 text-left text-sm hover:bg-subtle">{label}</button>)}
               </div>}
-              <button type="button" data-guide="projects" onClick={handleOpenProjects} disabled={projectLoading || projectSaving}
-                className="flex min-h-9 w-full items-center rounded-md px-3 text-left text-sm hover:bg-subtle lg:hidden">My projects</button>
               <button
                 type="button"
                 disabled={projectLoading}
@@ -11835,12 +11843,13 @@ function FashionEditor({ guest = false, designer = false }) {
 
       {/* Tool options */}
 
-      {!focusMode && editorViewMode === "2d" && (!shortScreen || showOptions) && <div role="region" aria-label="Tool options" className="flex h-12 shrink-0 items-center gap-3 overflow-x-auto [&_button]:min-h-11 overscroll-x-contain border-b border-line bg-surface px-3 sm:gap-4 sm:px-4">
-        <div className="shrink-0 text-[10px] font-bold uppercase tracking-[0.18em] text-muted">
+      {!focusMode && editorViewMode === "2d" && (!shortScreen || showOptions) && <div className="flex h-12 shrink-0 items-center border-b border-line bg-surface [&_button]:min-h-11">
+        <div role="region" aria-label="Tool options" tabIndex={0} className="editor-options flex h-full min-w-0 flex-1 items-center gap-3 overflow-x-auto overscroll-x-contain px-2 sm:gap-4 sm:px-4">
+        <div className="hidden shrink-0 text-[10px] font-bold uppercase tracking-[0.18em] text-muted sm:block">
           {activeToolDefinition?.label || activeTool}
         </div>
 
-        <div className="h-5 w-px shrink-0 bg-subtle" />
+        <div className="hidden h-5 w-px shrink-0 bg-subtle sm:block" />
 
         {activeTool === EDITOR_TOOLS.BRUSH && <button type="button" onClick={()=>openFashionBrushes()}
           className="shrink-0 rounded-lg px-2 text-xs font-semibold text-action">
@@ -12623,36 +12632,13 @@ function FashionEditor({ guest = false, designer = false }) {
           </span>
         )}
 
-        <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
-          <HeaderButton
-            onClick={toggleGrid}
-            active={ui.showGrid}
-            title="Toggle grid"
-            display="hidden sm:inline-flex"
-          >
-            Grid
-          </HeaderButton>
-
-          <HeaderButton
-            onClick={() => zoomOut()}
-            title="Zoom out"
-            className="w-9 px-0"
-          >
-            −
-          </HeaderButton>
-
-          <span className="min-w-11 text-center text-xs font-semibold text-muted">
-            {zoomPercentage}%
-          </span>
-
-          <HeaderButton
-            onClick={() => zoomIn()}
-            title="Zoom in"
-            className="w-9 px-0"
-          >
-            +
-          </HeaderButton>
-
+        </div>
+        <div role="group" aria-label="Canvas view" className="flex shrink-0 items-center gap-0.5 border-l border-line px-1 sm:gap-2">
+          <button type="button" onClick={toggleGrid} aria-pressed={ui.showGrid} title="Toggle grid"
+            className="hidden min-w-11 rounded-md border border-line text-xs font-semibold aria-pressed:bg-action aria-pressed:text-on-action md:block">Grid</button>
+          <HeaderButton onClick={() => zoomOut()} title="Zoom out" className="w-11"><Minus size={16}/></HeaderButton>
+          <span className="min-w-10 text-center text-xs font-semibold text-muted">{zoomPercentage}%</span>
+          <HeaderButton onClick={() => zoomIn()} title="Zoom in" className="w-11"><Plus size={16}/></HeaderButton>
         </div>
       </div>}
 
@@ -12664,7 +12650,7 @@ function FashionEditor({ guest = false, designer = false }) {
         {!focusMode && editorViewMode === "2d" && ui.leftPanelOpen !== false && (
           <aside aria-label="Drawing tools" className="hidden w-36 shrink-0 flex-col items-center gap-0.5 overflow-x-hidden overflow-y-auto border-r border-line bg-surface p-1.5 md:flex">
             <button type="button" className="min-h-11 w-full shrink-0 rounded-md bg-action text-xs font-semibold text-on-action" data-guide="brushes" onClick={()=>openFashionBrushes()}>Fashion brushes</button>
-            <button type="button" className="min-h-10 w-full shrink-0 rounded-md border border-line bg-subtle text-xs font-semibold" onClick={()=>setTrimsOpen(true)}>Accessories</button>
+            <button type="button" className="min-h-10 w-full shrink-0 rounded-md border border-line bg-subtle text-xs font-semibold" data-guide="accessories" aria-haspopup="dialog" onClick={()=>setTrimsOpen(true)}>Accessories</button>
             {TOOL_DEFINITIONS.map((tool) => (
               <ToolButton
                 key={tool.id}
@@ -12860,29 +12846,31 @@ function FashionEditor({ guest = false, designer = false }) {
         )}
       </main>
 
-      {/* Mobile bottom toolbar */}
-
-      {editorViewMode !== "3d" && <nav aria-label="Canvas tools" className="shrink-0 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden">
-        <div className="grid grid-cols-4 min-[520px]:grid-cols-8 gap-0.5 p-1 text-xs font-semibold leading-tight [&_button]:min-w-0">
-          {MOBILE_PRIMARY_TOOLS.map(tool => (
-            <button key={tool.id} type="button" data-tool={tool.id} aria-pressed={activeTool === tool.id}
-              onClick={() => handleEditorToolSelection(tool.id)}
-              className="min-h-11 rounded-md text-muted hover:bg-subtle aria-pressed:bg-action aria-pressed:text-on-action"
-              title={tool.id === EDITOR_TOOLS.PAN ? "Drag to move the canvas. Pinch to zoom." : tool.label}>
-              {tool.label}
+      {/* Shared compact toolbar for phones and distraction-free drawing. */}
+      {editorViewMode === "2d" && (focusMode || !hasToolRail || ui.leftPanelOpen===false) &&
+        <nav aria-label="Canvas tools" className="@container shrink-0 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)]">
+          <div className="mx-auto grid max-w-4xl grid-cols-4 gap-0.5 p-1 text-xs font-semibold leading-tight @min-[520px]:grid-cols-8 [&_button]:min-w-0">
+            {MOBILE_PRIMARY_TOOLS.map(tool => (
+              <button key={tool.id} type="button" data-tool={tool.id} aria-pressed={activeTool === tool.id}
+                onClick={() => handleEditorToolSelection(tool.id)}
+                className="min-h-11 rounded-md text-muted hover:bg-subtle aria-pressed:bg-action aria-pressed:text-on-action">
+                {tool.label}
+              </button>
+            ))}
+            <button type="button" data-guide="accessories" aria-haspopup="dialog" onClick={()=>setTrimsOpen(true)}
+              className="flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-md bg-subtle text-[11px] text-action @min-[520px]:text-[10px] @min-[660px]:text-xs">
+              <CircleDot size={16} aria-hidden="true"/>Accessories
             </button>
-          ))}
-          <button type="button" data-guide="brushes" aria-label="Fashion brushes and accessories" aria-haspopup="dialog"
-            onClick={()=>openFashionBrushes()} className="min-h-11 rounded-md text-action hover:bg-subtle">Brushes</button>
-          <button type="button" data-guide="layers" onClick={openLayersPanel} className="min-h-11 rounded-md text-muted hover:bg-subtle">Layers</button>
-          <select aria-label="More drawing tools" value={MOBILE_EXTRA_TOOLS.some(tool => tool.id === activeTool) ? activeTool : ""}
-            onChange={event => handleEditorToolSelection(event.target.value)}
-            className="min-h-11 min-w-0 rounded-md border border-line bg-surface text-[11px] text-ink">
-            <option value="" disabled>More</option>
-            {MOBILE_EXTRA_TOOLS.map(tool => <option key={tool.id} value={tool.id} disabled={!tool.enabled}>{tool.label}</option>)}
-          </select>
-        </div>
-      </nav>}
+            <button type="button" data-guide="brushes" aria-label="Fashion brushes" aria-haspopup="dialog"
+              onClick={()=>openFashionBrushes()} className="min-h-11 rounded-md text-action hover:bg-subtle">Brushes</button>
+            <button type="button" data-tool={EDITOR_TOOLS.PATTERN_MASK} aria-pressed={activeTool===EDITOR_TOOLS.PATTERN_MASK}
+              onClick={()=>handleEditorToolSelection(EDITOR_TOOLS.PATTERN_MASK)}
+              className="min-h-11 rounded-md text-muted hover:bg-subtle aria-pressed:bg-action aria-pressed:text-on-action">Pattern Mask</button>
+            <button type="button" data-guide="layers" onClick={openLayersPanel} className="min-h-11 rounded-md text-muted hover:bg-subtle">Layers</button>
+            <MoreCanvasTools groups={EXTRA_GROUPS} activeTool={activeTool} onChoose={handleEditorToolSelection}
+              onSettings={openToolProperties} grid={ui.showGrid} toggleGrid={toggleGrid}/>
+          </div>
+        </nav>}
 
       {/* Status bar */}
 

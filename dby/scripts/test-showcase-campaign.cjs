@@ -22,6 +22,22 @@ async function run() {
       assert.ok(scene.children.some(item=>item.isMesh));
     }
   }
+  // Non-integer refresh ratios must not round a 60 fps target down to 45 or 48.
+  for(const hz of [60,90,120,144,165]){
+    const clock=renderBudget(false);
+    let frames=0;
+    for(let i=0;i<hz*10;i++)if(clock.due(i*1000/hz))frames++;
+    assert.equal(frames,600,"cadence at "+hz+" Hz");
+    assert.equal(clock.due(60000),true);
+    assert.equal(clock.due(60001),false,"no burst after returning to the tab");
+    clock.reset();
+    assert.equal(clock.due(60002),true);
+  }
+  const phone=renderBudget(true);
+  for(let i=0;i<105;i++)phone.sample(16);
+  assert.equal(phone.interval,1000/60);
+  for(let i=0;i<105;i++)phone.sample(34);
+  assert.equal(phone.interval,1000/30);
   const budget=renderBudget(false);
   assert.equal(budget.scale,1);
   budget.sample(120);
@@ -44,6 +60,7 @@ async function run() {
     }
   }
   const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost", pretendToBeVisual:true });
+  dom.window.WebGL2RenderingContext=class {};
   global.window = dom.window;
   global.document = dom.window.document;
   global.cancelAnimationFrame = window.cancelAnimationFrame.bind(window);
@@ -72,9 +89,11 @@ async function run() {
     loader: { ".css": "empty" },
     plugins: [{name: "campaign-fixtures", setup(build) {
       build.onResolve({filter: /\.\/runwayMask$/},()=>({path:"runwayMask",external:true}));
+      build.onResolve({filter: /\.\/runwayScene$/},()=>({path:"runwayScene",namespace:"fixture"}));
       build.onResolve({filter: /api\/axios$|\.\/CreatorVirtualTryOn$|\.\/garmentFile$/}, args => ({path: args.path, namespace: "fixture"}));
       build.onLoad({filter: /.*/, namespace: "fixture"}, args => ({
-        contents: args.path.endsWith("axios") ? "export default globalThis.campaignApi" :
+        contents: args.path==="runwayScene" ? "export function mountStudio(canvas){return {attach(host){host.appendChild(canvas)},destroy(){canvas.remove()}}}" :
+          args.path.endsWith("axios") ? "export default globalThis.campaignApi" :
           args.path.endsWith("garmentFile") ? "export default async url => ({name: url})" :
           "export default function Fitting({initialGarment}) { return initialGarment.name }"
       }));
@@ -204,7 +223,10 @@ async function run() {
   assert.equal(choices[0].getAttribute("aria-pressed"),"false");
   await click('.rw-section details button[aria-pressed="false"]');
   await click('.rw-section details button[aria-label^="Move "][aria-label$=" later"]');
+  const inlineCanvas=document.querySelector(".rw-mirror > .rw-stage canvas");
+  assert.ok(inlineCanvas);
   await click(".rw-show-heading button");
+  assert.equal(dialog.querySelector("canvas"),inlineCanvas);
   assert.equal(dialog.querySelector(".rw-studios").value,"Paris Fashion Week");
   assert.equal(document.querySelector(".rw-stage").dataset.paused,"true");
   await React.act(async()=>dialog.querySelector(".rw-slide img").dispatchEvent(new window.Event("load")));
@@ -220,6 +242,7 @@ async function run() {
   assert.equal(dialog.querySelector(".rw-slide img").src,images[0]);
   await React.act(async()=>dialog.dispatchEvent(new window.Event("close")));
   assert.equal(dialog.querySelector(".rw-slide"),null);
+  assert.equal(document.querySelector(".rw-mirror > .rw-stage canvas"),inlineCanvas);
   assert.equal(document.querySelector(".rw-stage").dataset.paused,"false");
   assert.equal(document.querySelector(".rw-output img").src,images[0]);
   assert.equal(paid.length,1);

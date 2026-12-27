@@ -5,6 +5,14 @@ import useModalFocus from "../../../components/useModalFocus";
 import {imageFile} from "./imageFabric";
 
 const kinds=["Button","Stud","Zipper","Chain","Lacing","Stitch"];
+const symbols={
+  Button:<><circle cx="12" cy="12" r="9"/><path d="M9 9h.5m5 0h.5M9 15h.5m5 0h.5"/></>,
+  Stud:<><path d="m12 3 9 9-9 9-9-9Z"/><path d="m12 8 4 4-4 4-4-4Z"/></>,
+  Zipper:<path d="M7 2v20M17 2v20M7 12h5m0 3h5M7 18h5m0 3h5M10 3h4l1 6H9Z"/>,
+  Chain:<path d="m10 8 4-4a4.25 4.25 0 0 1 6 6l-4 4M8 10l-4 4a4.25 4.25 0 0 0 6 6l4-4M8 16l8-8"/>,
+  Lacing:<path d="M4 2v20M20 2v20M7 4l10 8-10 8M17 4 7 12l10 8"/>,
+  Stitch:<path d="M2 9h4m4 0h4m4 0h4M6 15h4m4 0h4"/>,
+};
 const defaultCounts={Button:1,Stud:6,Zipper:12,Chain:14,Lacing:6,Stitch:8};
 const styles = {
   Button: fashionBrushes.filter(item=>item.group==="Trims" && trimFamily(item.id)==="Buttons" && item.id!=="button"),
@@ -142,20 +150,24 @@ export default function TrimsDialog({regions,onClose,onInsert,onBrushes,initial}
     }catch(err){setError(err.message);}
     finally{setBusy(false);}
   }
-  return <div className="fixed inset-0 z-[200] grid place-items-center bg-black/60 p-2">
-    <section role="dialog" aria-modal="true" aria-label="Accessories and trims" ref={dialog} tabIndex={-1} className="flex max-h-[96dvh] w-full max-w-xl flex-col rounded-xl bg-surface text-ink">
-      <header className="flex items-center justify-between border-b border-line p-2"><h2 className="font-semibold">Accessories &amp; trims</h2><button type="button" disabled={busy} className={control} onClick={onClose}>Cancel</button></header>
-      <div className="min-h-0 overflow-y-auto p-3">
-        {onBrushes && <button type="button" disabled={busy} onClick={()=>onBrushes(style ? {
-            ...style, color:colour, hardware, slider, weight, spacing:density,
-          } : null)}
-          className="mb-3 min-h-11 w-full rounded-lg bg-subtle text-sm font-semibold text-action">Draw along a path · Fashion brushes</button>}
-        <div data-guide="trim-types" className="flex flex-wrap gap-1">{kinds.map(label=><button type="button" className={control} key={label} aria-pressed={label===kind} onClick={()=>{if(kind===label)return;setKind(label);selectStyle(label==="Stitch"?styles.Stitch[0]:null);setCount(defaultCounts[label]);}}>{label}</button>)}</div>
-        <div className="mt-3 grid grid-cols-[32%_minmax(0,1fr)] gap-3">
-          <div className="sticky top-0 grid min-h-36 self-start place-items-center rounded-md bg-subtle p-2"><canvas ref={canvas} className="max-h-[40dvh] max-w-full" aria-label="Trim preview"/></div>
+  return <div className="fixed inset-0 z-[200] grid grid-cols-1 place-items-center bg-black/60 px-[max(.5rem,env(safe-area-inset-left),env(safe-area-inset-right))] pt-[max(.5rem,env(safe-area-inset-top))] pb-[max(.5rem,env(safe-area-inset-bottom))] grid-rows-[minmax(0,1fr)]">
+    <section role="dialog" aria-modal="true" aria-label="Accessories and trims" ref={dialog} tabIndex={-1} className="flex max-h-full w-full max-w-xl flex-col rounded-xl bg-surface text-ink">
+      <header className="flex shrink-0 items-center justify-between border-b border-line p-2"><h2 className="font-semibold">Accessories &amp; trims</h2><button type="button" disabled={busy} className={control} onClick={onClose}>Cancel</button></header>
+      <div className="min-h-0 overflow-y-auto overscroll-contain p-3">
+        <div data-guide="trim-types" role="group" aria-label="Accessory type" className="grid grid-cols-3 gap-1 min-[510px]:grid-cols-6">{kinds.map(label=><button type="button" className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-lg border border-line text-xs font-semibold aria-pressed:bg-action aria-pressed:text-on-action" key={label} aria-pressed={label===kind} onClick={()=>{if(kind===label)return;setKind(label);selectStyle(label==="Stitch"?styles.Stitch[0]:null);setCount(defaultCounts[label]);}}>
+            <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{symbols[label]}</svg>
+            {label}
+          </button>)}</div>
+        {!!regions.length && <label className="mt-3 block text-sm">Place on<select aria-label="Place on" value={region} onChange={e=>setRegion(e.target.value)} className={control+" mt-1 w-full bg-surface"}>
+          <option value="">Canvas · movable layer</option>
+          {regions.map(item=><option key={item.id} value={item.id}>{item.label} · garment artwork</option>)}
+        </select></label>}
+        <p className="mt-2 text-xs text-muted">{region?"Adjust this surface artwork in garment controls.":"Tap the canvas to place. Use Select to move, resize or rotate the group."}</p>
+        <div className="mt-3 grid grid-cols-[36%_minmax(0,1fr)] gap-3">
+          <div className="sticky top-0 grid min-w-0 min-h-36 self-start place-items-center rounded-md bg-subtle p-2"><canvas ref={canvas} className="h-auto max-h-[40dvh] w-full object-contain" aria-label="Trim preview"/></div>
           <fieldset disabled={busy} className="min-w-0 space-y-3 text-sm">
             {styles[kind] && <label className="block">Style
-              <select className={control+" mt-1 w-full bg-surface"} value={style?.id || ""}
+              <select aria-label="Accessory style" className={control+" mt-1 w-full bg-surface"} value={style?.id || ""}
                 onChange={e=>selectStyle(styles[kind].find(item=>item.id===e.target.value) || null)}>
                 {kind!=="Stitch" && <option value="">Classic {kind.toLowerCase()}</option>}
                 {styles[kind].map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
@@ -180,14 +192,13 @@ export default function TrimsDialog({regions,onClose,onInsert,onBrushes,initial}
               count>1 && !["Zipper","Stitch"].includes(kind) && <label className="block">Spacing<input className="block h-9 w-full" type="range" min="72" max="144" value={spacing} onChange={e=>setSpacing(+e.target.value)}/></label>}
           </fieldset>
         </div>
-        {!!regions.length && <label className="mt-3 block text-sm">Place on<select value={region} onChange={e=>setRegion(e.target.value)} className={control+" mt-1 w-full bg-surface"}>
-          <option value="">Canvas · movable layer</option>
-          {regions.map(item=><option key={item.id} value={item.id}>{item.label} · garment artwork</option>)}
-        </select></label>}
-        <p className="mt-2 text-xs text-muted">{region?"Adjust this surface artwork in garment controls.":"Tap the canvas to place. Use Select to move, resize or rotate the group."}</p>
+        {onBrushes && <button type="button" disabled={busy} onClick={()=>onBrushes(style ? {
+            ...style, color:colour, hardware, slider, weight, spacing:density,
+          } : null)}
+          className="mt-3 min-h-11 w-full rounded-lg bg-subtle text-sm font-semibold text-action">Draw along a path · Fashion brushes</button>}
       </div>
       {error && <p className="px-3 text-sm text-red-600" role="alert">{error}</p>}
-      <button type="button" className={control+" m-2 bg-action text-on-action"} disabled={busy} data-guide="trim-place" onClick={insert}>{busy?"Preparing…":region?"Add to garment":"Place on canvas"}</button>
+      <button type="button" className={control+" m-2 shrink-0 bg-action text-on-action"} disabled={busy} data-guide="trim-place" onClick={insert}>{busy?"Preparing…":region?"Add to garment":"Place on canvas"}</button>
     </section>
   </div>;
 }

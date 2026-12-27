@@ -1849,7 +1849,7 @@ function DesignerLoadingScreen() {
     >
       <div className="relative flex h-16 w-16 items-center justify-center">
         <div
-          className="absolute inset-0 animate-spin rounded-full border border-line border-t-[#D4AF37]"
+          className="absolute inset-0 animate-spin rounded-full border border-line border-t-action"
         />
 
         <Loader2

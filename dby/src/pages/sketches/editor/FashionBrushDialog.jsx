@@ -148,8 +148,9 @@ export default function FashionBrushDialog({ initial, fabrics = [], editing, onA
           {family && <div role="group" aria-label="Trim type" className="grid grid-cols-4 gap-1 px-2 pb-1">
             {["Zippers","Stitches","Buttons","Details"].map(label=>
               <button key={label} type="button" aria-pressed={family===label} onClick={()=>selectFamily(label)}
-                className="min-h-10 rounded-md text-xs font-medium aria-pressed:bg-surface aria-pressed:text-action aria-pressed:shadow">{label}</button>)}
+                className="min-h-11 rounded-md text-xs font-medium aria-pressed:bg-surface aria-pressed:text-action aria-pressed:shadow">{label}</button>)}
           </div>}
+          {items.length>2 && <p className="shrink-0 px-3 text-[11px] text-muted min-[520px]:hidden">Swipe for more styles <span aria-hidden="true">&rarr;</span></p>}
           <div data-guide="presets" ref={list} role="group" aria-label={group+" brushes"} className="relative flex min-h-0 max-[519px]:shrink-0 snap-x gap-2 overflow-x-auto overscroll-contain p-2 pt-1 min-[520px]:grid min-[520px]:max-h-[55dvh] min-[520px]:grid-cols-2 sm:grid-cols-3 min-[520px]:content-start min-[520px]:overflow-y-auto">
           {items.map(item => <button type="button" key={item.id} aria-pressed={value.id===item.id}
             onClick={()=>change(item)}

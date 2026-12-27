@@ -111,6 +111,6 @@ export default function PackGenerator({pack,images,figures,run,apply,cancel}){
 }
 
 export function GenerateButton({open}){
-  return <button type="button" className="min-h-11 rounded-lg bg-[#115d4e] px-4 text-sm font-semibold text-white" onClick={open}>
+  return <button type="button" className="min-h-11 rounded-lg bg-action px-4 text-sm font-semibold text-on-action" onClick={open}>
     <Sparkles size={16} className="mr-2 inline"/>Generate complete tech pack</button>;
 }

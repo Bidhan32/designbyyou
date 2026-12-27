@@ -1,3 +1,4 @@
+import { useTheme } from "../../../context/ThemeContext.helpers.js";
 import BookingPayPal from "../../../components/BookingPayPal";
 import { CheckoutSummary } from "../../../components/BookingPriceLines";
 import useDraftAppointment, { refreshProjectFee } from "../../../components/useDraftAppointment";
@@ -71,6 +72,7 @@ export default function FashionEditorBookingModal({
   previewDataUrl = "",
   onComplete,
 }) {
+  const theme = useTheme()?.theme ?? "light";
   const [designers, setDesigners] = useState([]);
   const [loadingDesigners, setLoadingDesigners] = useState(false);
   const [designerId, setDesignerId] = useState("");
@@ -161,7 +163,7 @@ export default function FashionEditorBookingModal({
         const stripe = Stripe(PUBLISHABLE_KEY);
         const elements = stripe.elements({
           clientSecret,
-          appearance: { theme: "night", variables: { colorPrimary: "#a78bfa" } },
+          appearance: { theme: theme === "dark" ? "night" : "stripe", variables: { colorPrimary: theme === "dark" ? "#d6b66d" : "#79591f" } },
         });
         paymentElement = elements.create("payment", { layout: "tabs" });
         paymentElement.on("ready", () => { if (!cancelled) setPaymentReady(true); });

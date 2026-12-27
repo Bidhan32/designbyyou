@@ -18,15 +18,19 @@ export default function WardrobeRail({ filter, selected, count, children }) {
     const rail = ref.current;
     const desktop = window.matchMedia?.("(min-width: 761px)");
     if (!desktop || !count) return;
-    function measure() {
-      if (!desktop.matches) return;
-      const size = metrics(rail);
-      if (!size) return;
-      const { first, visible } = size;
+    let frame,geometry;
+    function updateRange(){
+      frame=undefined;
+      if(!geometry)return;
+      const {step,visible}=geometry;
+      const first=Math.max(0,Math.round(rail.scrollLeft/step));
       setRange(old => old.first === first && old.visible === visible ? old : { first, visible });
     }
+    function scroll(){
+      if(geometry && frame===undefined)frame=window.requestAnimationFrame(updateRange);
+    }
     function reveal() {
-      if (!desktop.matches) return;
+      if (!desktop.matches){geometry=null;return;}
       const active = rail.querySelector('button[aria-pressed="true"]');
       const size = metrics(rail);
       if (active && size) {
@@ -35,18 +39,21 @@ export default function WardrobeRail({ filter, selected, count, children }) {
           rail.scrollBy({ left: position - (rail.clientWidth - active.offsetWidth) / 2 });
         }
       }
-      measure();
+      if(frame!==undefined)window.cancelAnimationFrame(frame);
+      geometry=size;
+      updateRange();
     }
     const observer = window.ResizeObserver && new window.ResizeObserver(reveal);
     if (observer) observer.observe(rail);
     else window.addEventListener("resize", reveal);
-    rail.addEventListener("scroll", measure, { passive: true });
+    rail.addEventListener("scroll", scroll, { passive: true });
     desktop.addEventListener("change", reveal);
     reveal();
     return () => {
       if (observer) observer.disconnect();
       else window.removeEventListener("resize", reveal);
-      rail.removeEventListener("scroll", measure);
+      rail.removeEventListener("scroll", scroll);
+      if(frame!==undefined)window.cancelAnimationFrame(frame);
       desktop.removeEventListener("change", reveal);
     };
   }, [count, selected, filter]);

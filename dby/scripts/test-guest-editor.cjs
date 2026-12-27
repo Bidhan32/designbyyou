@@ -109,11 +109,26 @@ test("guest controls require login, then restore the editable design without a g
     window.Element.prototype.getBoundingClientRect=originalBounds;
     window.Element.prototype.scrollIntoView=originalScroll;
     const mobileBar = document.querySelector('nav[aria-label="Canvas tools"]');
-    const pan = [...mobileBar.querySelectorAll("button")].find(button => button.textContent === "Pan");
+    const more=mobileBar.querySelector('[data-guide="more-tools"]');
+    const accessories=mobileBar.querySelector('[data-guide="accessories"]');
+    assert.equal(accessories.textContent,"Accessories");
+    assert.equal(accessories.getAttribute("aria-haspopup"),"dialog");
+    await act(async()=>more.click());
+    const menu=mobileBar.querySelector('[role="dialog"]');
+    const grid=[...menu.querySelectorAll("button")].find(button=>button.textContent==="Grid");
+    const previousGrid=store.getState().ui.showGrid;
+    await act(async()=>grid.click());
+    assert.equal(store.getState().ui.showGrid,!previousGrid);
+    const pan=[...menu.querySelectorAll("button")].find(button=>button.textContent==="Pan");
     await act(async()=>pan.click());
-    assert.equal(pan.getAttribute("aria-pressed"),"true");
+    assert.equal(more.getAttribute("aria-expanded"),"false");
+    assert.match(more.textContent,/Pan/);
     await act(async()=>[...mobileBar.querySelectorAll("button")].find(b=>b.textContent==="Draw").click());
-    assert.equal(pan.getAttribute("aria-pressed"),"false");
+    assert.doesNotMatch(more.textContent,/Pan/);
+    assert.ok(document.querySelector('[aria-label="Canvas view"] [title="Zoom in"]'));
+    await click("Focus mode");
+    assert.ok(document.querySelector('nav [data-guide="accessories"]'));
+    await click("Exit focus mode");
     await act(async()=>{
       store.getState().setDocumentName("Guest jacket");
       store.getState().addObject({id:"seam",type:"line",points:[12,24,64,90],stroke:"#333333",strokeWidth:4});
@@ -145,6 +160,7 @@ test("guest controls require login, then restore the editable design without a g
     global.allowSave=true;
     global.editorUser={id:"creator-1",role:"creator"};
     await mount(false);
+    assert.ok(document.querySelector('nav [data-guide="accessories"]'));
     await click("Learn Fashion Editor");
     assert.match(document.querySelector(".dby-help").textContent,/Preview with AI/);
     await help("Exit guide");
@@ -160,6 +176,7 @@ test("guest controls require login, then restore the editable design without a g
     global.requests=[];
     await act(async()=>root.render(h(BrowserRouter,null,h(Editor,{designer:true,key:"designer"}))));
     await click("Learn Fashion Editor");
+    assert.ok(document.querySelector('nav [data-guide="accessories"]'));
     const topics=document.querySelector(".dby-help").textContent;
     assert.match(topics,/Save and reopen/);
     assert.doesNotMatch(topics,/Preview with AI|Book a Designer|Keep your work/);

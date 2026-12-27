@@ -1,18 +1,37 @@
-import { FilesetResolver, ImageSegmenter } from "@mediapipe/tasks-vision";
+// Vite bundles this as a classic worker so MediaPipe can load its local WASM glue via importScripts.
+import MaskWorker from "./runwayMask.worker.js?worker";
 
-// Vite serves the installed runtime locally, including its matching WASM binaries.
-const files=import.meta.glob("../../../node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_*.*",
-  {eager:true,query:"?url",import:"default"});
-let pending, idle;
-async function createSegmenter(){
-  const suffix=await FilesetResolver.isSimdSupported()?"internal":"nosimd_internal";
-  const asset=ext=>Object.entries(files).find(([key])=>key.endsWith("vision_wasm_"+suffix+ext))?.[1];
-  return ImageSegmenter.createFromOptions({wasmLoaderPath:asset(".js"),wasmBinaryPath:asset(".wasm")},{
-    // Google MediaPipe selfie segmenter, float16, version 1
-    // https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/1/selfie_segmenter.tflite
-    baseOptions:{modelAssetPath:"/images/runway/selfie_segmenter.tflite"},
-    runningMode:"IMAGE", outputCategoryMask:false, outputConfidenceMasks:true
-  });
+let worker, idle, queue=Promise.resolve(), unsupported=false;
+
+function stop(){
+  clearTimeout(idle);
+  worker?.terminate();
+  worker=null;
+}
+
+async function offThread(source,width,height,signal){
+  if(signal.aborted || unsupported)return;
+  let timeout;
+  const image=await createImageBitmap(source,{resizeWidth:width,resizeHeight:height});
+  try{
+    if(signal.aborted)return;
+    clearTimeout(idle);
+    worker??=new MaskWorker();
+    return await new Promise((resolve,reject)=>{
+      timeout=setTimeout(reject,20000);
+      worker.onmessage=({data})=>data.failed?reject():resolve(data.url);
+      worker.onerror=reject;
+      worker.onmessageerror=reject;
+      worker.postMessage(image,[image]);
+    });
+  }finally{
+    image.close();
+    clearTimeout(timeout);
+    if(worker){
+      worker.onmessage=worker.onerror=worker.onmessageerror=null;
+      idle=setTimeout(stop,60000);
+    }
+  }
 }
 
 export async function portraitMask(img,signal){
@@ -27,33 +46,22 @@ export async function portraitMask(img,signal){
     if(signal.aborted)return;
     const source=bitmap || img;
     const scale=Math.min(1,720/Math.max(source.naturalHeight || source.height,source.naturalWidth || source.width));
-    const canvas=document.createElement("canvas");
-    canvas.width=Math.max(1,Math.round((source.naturalWidth || source.width)*scale));
-    canvas.height=Math.max(1,Math.round((source.naturalHeight || source.height)*scale));
-    const ctx=canvas.getContext("2d");
-    ctx.drawImage(source,0,0,canvas.width,canvas.height);
-    if(ctx.getImageData(0,0,1,1).data[3]<10)return;
-    pending??=createSegmenter().catch(error=>{pending=null;throw error;});
-    const segmenter=await pending;
-    clearTimeout(idle);
-    idle=setTimeout(()=>{segmenter.close();pending=null;},60000);
+    const width=Math.max(1,Math.round((source.naturalWidth || source.width)*scale));
+    const height=Math.max(1,Math.round((source.naturalHeight || source.height)*scale));
+    if(!unsupported && window.Worker && window.OffscreenCanvas && window.createImageBitmap){
+      const task=queue.then(()=>offThread(source,width,height,signal));
+      queue=task.catch(()=>{unsupported=true;stop();});
+      try{
+        const result=await task;
+        if(!unsupported)return result;
+      }catch{ /* Retry locally if this browser cannot run the segmenter in a worker. */ }
+    }
     if(signal.aborted)return;
-    let mask;
-    segmenter.segment(canvas,({confidenceMasks})=>{
-      const foreground=confidenceMasks[0];
-      const pixels=foreground.getAsFloat32Array();
-      const alpha=ctx.createImageData(foreground.width,foreground.height);
-      let count=0;
-      for(let i=0;i<pixels.length;i++){
-        if(pixels[i]>.5)count++;
-        alpha.data[4*i+3]=255*(pixels[i]-.22)/.48;
-      }
-      if(count<pixels.length*.035 || count>pixels.length*.95)return;
-      canvas.width=foreground.width;
-      canvas.height=foreground.height;
-      ctx.putImageData(alpha,0,0);
-      mask=canvas.toDataURL();
-    });
-    return mask;
+    const {segmentPortrait}=await import("./runwaySegment");
+    if(signal.aborted)return;
+    const canvas=document.createElement("canvas");
+    canvas.width=width;
+    canvas.height=height;
+    return segmentPortrait(canvas,source,signal);
   }finally{bitmap?.close();}
 }

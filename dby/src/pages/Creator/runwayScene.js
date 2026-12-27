@@ -88,6 +88,15 @@ export function buildStudio(studio,reflect){
       color:night?0x777786:0xb8ac9f,clipBias:.001});
     mirror.rotation.x=-Math.PI/2;
     mirror.position.z=night ? 0.6:0;
+    // Reuse the polished floor between updates. The camera and lights drift slowly.
+    const reflectFrame=mirror.onBeforeRender;
+    let lastReflection=-Infinity;
+    mirror.onBeforeRender=function(...args){
+      const now=performance.now();
+      if(now-lastReflection < (this.userData.interval ?? 1000/30)-.75)return;
+      lastReflection=now;
+      reflectFrame.apply(this,args);
+    };
     scene.add(mirror);
   }else mesh(top,plinth,0,0,night ? 0.6:0).rotation.x=-Math.PI/2;
   if(warm){
@@ -118,7 +127,7 @@ export function buildStudio(studio,reflect){
   const key=new T.DirectionalLight(0xfff9f2,night ? 0.4:1.2);
   key.position.set(-3,5,3);
   scene.add(key);
-  return {scene,lamps};
+  return {scene,lamps,mirror:scene.children.find(item=>item.isReflector)};
 }
 
 function dispose(scene){
@@ -131,15 +140,24 @@ function dispose(scene){
 
 // Respond to sustained frame pressure, ignoring a single slow shader compilation.
 export function renderBudget(compact){
-  let samples=0, elapsed=0, level=compact?1:0;
+  let samples=0, elapsed=0, level=compact?1:0, fast=false, nextFrame=null;
   return {
     get scale(){return [1,.8,.62][level];},
-    get interval(){return level===2 || compact ? 1000/30 : 1000/60;},
+    get interval(){return level===2 || (compact && !fast) ? 1000/30 : 1000/60;},
+    reset(){nextFrame=null;samples=elapsed=0;},
+    due(now){
+      if(nextFrame!==null && now+.75<nextFrame)return false;
+      // Preserve fractional refresh periods (90/144 Hz), but never catch up after a stall.
+      const interval=this.interval;
+      nextFrame=(nextFrame===null || now-nextFrame>=interval ? now : nextFrame)+interval;
+      return true;
+    },
     sample(ms){
       if(ms<=0 || ms>150)return false;
       samples++;elapsed+=ms;
       if(elapsed<1600)return false;
       const average=elapsed/samples, before=level;
+      if(compact)fast=average<18 || (fast && average<=21);
       if(average>23 && level<2)level++;
       else if(average<18 && level>(compact?1:0))level--;
       samples=elapsed=0;
@@ -155,15 +173,15 @@ export function mountStudio(canvas,onReady){
   const camera=new T.PerspectiveCamera(31,1,.05,40);
   const motion=window.matchMedia("(prefers-reduced-motion: reduce)");
   const reflect=!compact && renderer.extensions.has("EXT_color_buffer_float");
-  const stage=canvas.parentElement;
+  let stage;
   // Only the three built-in environments can enter this per-canvas cache.
   const rooms=new Map();
   let frame,last,previous,visible=true,stopped=false,time=0,ready=false;
-  let width,height,base,studio,nextFrame=0;
+  let width,height,base,studio,comparing;
   function stop(){
     cancelAnimationFrame(frame);
     frame=last=previous=undefined;
-    nextFrame=0;
+    budget.reset();
   }
   function lost(){
     stopped=true;
@@ -182,14 +200,14 @@ export function mountStudio(canvas,onReady){
     if(!motion.matches)frame=requestAnimationFrame(draw);
     if(previous!==undefined && budget.sample(now-previous))resolution();
     previous=now;
-    if(now+.75<nextFrame)return;
-    nextFrame=Math.max(now,nextFrame || now)+budget.interval;
+    if(!budget.due(now))return;
     if(last!==undefined)time+=Math.min(now-last,100)/1000;
     last=now;
     const t=motion.matches?0:time;
     try{
       if(!rooms.has(studio))rooms.set(studio,buildStudio(studio,reflect));
-      const {scene,lamps}=rooms.get(studio);
+      const {scene,lamps,mirror}=rooms.get(studio);
+      if(mirror)mirror.userData.interval=budget.interval>20?1000/15:1000/30;
       frameCamera(camera,width,height,base,.07*Math.sin(t*.38));
       lamps.forEach((lamp,i)=>{lamp.target.position.x=(i?1:-1)*(.48+.36*Math.sin(t*.66));});
       renderer.render(scene,camera);
@@ -198,30 +216,44 @@ export function mountStudio(canvas,onReady){
   }
   function resize(){
     stop();
+    if(!stage)return;
     studio=stage.dataset.studio;
     if(stopped || !visible || document.hidden || stage.dataset.paused==="true" || studio==="Photo only")return;
     width=canvas.clientWidth;height=canvas.clientHeight;
     if(!width || !height)return;
+    comparing=!!stage.querySelector(".rw-options label");
     base=parseFloat(getComputedStyle(stage).getPropertyValue("--base")) || 76;
     resolution();
     frame=requestAnimationFrame(draw);
   }
   const size=new ResizeObserver(resize);
-  size.observe(canvas);
-  const changes=new MutationObserver(resize);
-  changes.observe(stage,{childList:true,subtree:true,attributes:true,attributeFilter:["data-paused","data-studio"]});
+  const changes=new MutationObserver(records=>{
+    // Switching slides or updating progress text doesn't change the camera baseline.
+    if(records.some(r=>r.type==="attributes") ||
+      !!stage.querySelector(".rw-options label")!==comparing)resize();
+  });
   const observer=new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;resize();});
-  observer.observe(canvas);
+  function attach(host){
+    stop();
+    size.disconnect();changes.disconnect();observer.disconnect();
+    stage=host.closest(".rw-stage");
+    host.appendChild(canvas);
+    visible=true;
+    changes.observe(stage,{childList:true,subtree:true,attributes:true,attributeFilter:["data-paused","data-studio"]});
+    size.observe(canvas);
+    observer.observe(canvas);
+    resize();
+  }
   canvas.addEventListener("webglcontextlost",lost);
   document.addEventListener("visibilitychange",resize);
   motion.addEventListener("change",resize);
-  resize();
-  return ()=>{
+  function destroy(){
     stopped=true;stop();size.disconnect();observer.disconnect();changes.disconnect();
     canvas.removeEventListener("webglcontextlost",lost);
     document.removeEventListener("visibilitychange",resize);
     motion.removeEventListener("change",resize);
     for(const {scene} of rooms.values())dispose(scene);
-    renderer.dispose();
-  };
+    renderer.dispose();canvas.remove();
+  }
+  return {attach,destroy};
 }

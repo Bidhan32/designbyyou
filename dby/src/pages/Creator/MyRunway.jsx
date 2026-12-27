@@ -20,6 +20,7 @@ import PrivateImage from "./PrivateImage";
 import usePrivateImage from "./usePrivateImage";
 import "./MyRunway.css";
 import RunwayStage from "./RunwayStage";
+import { useRunwayStudio } from "./useRunwayStudio";
 import WardrobeRail from "./WardrobeRail";
 
 const root = "/creators/runway";
@@ -419,7 +420,8 @@ export default function MyRunway() {
   }
   const [maskCache]=useState(()=>new Map());
   const portrait=usePrivateImage(photo?root+"/photos/"+photo.id+"/file":null,photo?.url);
-  const stageProps={maskCache,photo,portrait,current,ready:photosLoaded,waiting,message:fitMessage,studio,setStudio};
+  const backdrop=useRunwayStudio();
+  const stageProps={backdrop,maskCache,photo,portrait,current,ready:photosLoaded,waiting,message:fitMessage,studio,setStudio};
 
   return <section className="my-runway" aria-label="Private fitting room">
     <div className="runway-layout">

@@ -51,19 +51,6 @@ function Portrait({src,...props}){
   return <img decoding="async" {...props} ref={image} src={src} style={style}/>;
 }
 
-function StudioBackdrop({onReady}){
-  const canvas=useRef(null);
-  useEffect(()=>{
-    if(!window.WebGL2RenderingContext)return;
-    let stopped=false,dispose;
-    import("./runwayScene").then(({mountStudio})=>{
-      if(!stopped)dispose=mountStudio(canvas.current,onReady);
-    }).catch(()=>{if(!stopped)onReady(false);});
-    return ()=>{stopped=true;dispose?.();};
-  },[onReady]);
-  return <canvas ref={canvas} className="rw-world" aria-hidden="true"/>;
-}
-
 function ZoomView({children}){
   const viewport=useRef(null);
   const points=useRef(new Map());
@@ -143,7 +130,7 @@ function Fitting({photo,portrait,current,ready}){
   const inStudio=useContext(StudioEnabled);
   return <>
     <ZoomView>
-      <div className="rw-before" style={inStudio && current && !holding ? {clipPath:"inset(0 "+(100-(split??0))+"% 0 0)"}:undefined}>
+      <div className="rw-before" data-covered={!!current && !holding && !comparing} style={inStudio && current && !holding ? {clipPath:"inset(0 "+(100-(split??0))+"% 0 0)"}:undefined}>
         {ready && (!photo || portrait) && <Portrait src={photo?portrait:"/images/runway/navy-tee.webp"}
           draggable={false} alt={photo?"Original fitting photo":"Sample runway model"}/>}
       </div>
@@ -176,6 +163,7 @@ function FashionShow({slides}){
   const [playing,setPlaying]=useState(true);
   const [hidden,setHidden]=useState(document.hidden);
   const [loaded,setLoaded]=useState(()=>new Set());
+  const upcoming=useRef(null);
   const [missed,setMissed]=useState(null);
   const [failed,setFailed]=useState(false);
   useEffect(()=>{
@@ -198,8 +186,10 @@ function FashionShow({slides}){
   const next=(index+1)%total;
   const url=slides[index].image_url;
   const ready=loaded.has(url);
-  const preload=playing && !hidden && ready && missed!==slides[next].image_url && !window.navigator.connection?.saveData;
-  function loadedImage(src){
+  const preload=total>1 && playing && !hidden && ready && missed!==slides[next].image_url && !window.navigator.connection?.saveData;
+  async function loadedImage(src,node){
+    try{await node.decode?.();}catch{ /* A successful load is usable even if decode is unsupported. */ }
+    if(!node.isConnected)return;
     setLoaded(old=>old.has(src)?old:new Set([...old,src]));
   }
   function step(direction){
@@ -208,14 +198,20 @@ function FashionShow({slides}){
   }
   useEffect(()=>{
     if(!playing || failed || hidden || !ready)return;
-    const timer=setTimeout(()=>setIndex(i=>(i+1)%total),4500);
-    return ()=>clearTimeout(timer);
-  },[playing,index,total,failed,hidden,ready]);
+    let cancelled=false;
+    const timer=setTimeout(async()=>{
+      // Hold the visible look if the preloaded image is still decoding.
+      const image=upcoming.current?.querySelector("img");
+      try{await image?.decode?.();}catch{ /* Keep the normal image error and retry controls. */ }
+      if(!cancelled)setIndex(next);
+    },4500);
+    return ()=>{cancelled=true;clearTimeout(timer);};
+  },[playing,index,next,failed,hidden,ready]);
   return <>
     {(preload?[index,next]:[index]).map(i=>
-      <div className="rw-slide" key={slides[i].id} aria-hidden={i!==index}>
+      <div className="rw-slide" key={slides[i].id} ref={i!==index ? upcoming : null} aria-hidden={i!==index}>
         <Portrait src={slides[i].image_url} alt={"Saved look "+(i+1)}
-          onLoad={()=>loadedImage(slides[i].image_url)}
+          onLoad={e=>loadedImage(slides[i].image_url,e.currentTarget)}
           onError={()=>{if(i===index){setFailed(true);setPlaying(false);}else setMissed(slides[i].image_url);}}/>
       </div>
     )}
@@ -229,12 +225,11 @@ function FashionShow({slides}){
   </>;
 }
 
-export default function RunwayStage({maskCache,studio,setStudio,paused=false,slides,photo,portrait,current,waiting,message,ready}){
-  const [active,setActive]=useState(false);
-  const enabled=active && studio!=="Photo only";
+export default function RunwayStage({backdrop,maskCache,studio,setStudio,paused=false,slides,photo,portrait,current,waiting,message,ready}){
+  const enabled=backdrop.active && studio!=="Photo only";
   return <div className="rw-stage" data-paused={paused} data-webgl={enabled} data-studio={studio} data-waiting={waiting} data-show={!!slides}>
     <div className="rw-set" aria-hidden="true"/>
-    <StudioBackdrop onReady={setActive}/>
+    <div ref={paused ? null : backdrop.bind} className="rw-world" aria-hidden="true"/>
     <MaskCache.Provider value={maskCache}>
     <StudioEnabled.Provider value={enabled}>
     {slides ? <FashionShow slides={slides}/> :

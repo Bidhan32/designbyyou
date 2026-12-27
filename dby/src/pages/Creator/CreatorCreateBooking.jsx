@@ -1,3 +1,4 @@
+import { useTheme } from "../../context/ThemeContext.helpers.js";
 import BookingPriceLines, { CheckoutSummary } from "../../components/BookingPriceLines";
 import useDraftAppointment, { refreshProjectFee } from "../../components/useDraftAppointment";
 import AppointmentPicker from "../../components/AppointmentPicker";
@@ -135,31 +136,31 @@ function cardErrorMessage(error) {
 Stripe Card Styling
 =========================================================*/
 
-const CARD_ELEMENT_OPTIONS = {
+const cardOptionsForTheme = (isDark) => ({
   hidePostalCode: false,
 
   style: {
     base: {
       fontSize: "16px",
 
-      color: "#f8fafc",
+      color: isDark ? "#f5f4f0" : "#19191b",
 
       fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
 
       "::placeholder": {
-        color: "#64748b",
+        color: isDark ? "#b9bec6" : "#555b65",
       },
 
-      iconColor: "#D4AF37",
+      iconColor: isDark ? "#d6b66d" : "#79591f",
     },
 
     invalid: {
-      color: "#fb7185",
+      color: isDark ? "#fb7185" : "#be123c",
 
-      iconColor: "#fb7185",
+      iconColor: isDark ? "#fb7185" : "#be123c",
     },
   },
-};
+});
 
 /*=========================================================
 General Helpers
@@ -439,6 +440,8 @@ function CheckoutForm({
   onSlotConflict,
   setProcessing,
 }) {
+  const theme = useTheme()?.theme ?? "light";
+  const cardOptions = useMemo(() => cardOptionsForTheme(theme === "dark"), [theme]);
   const stripe = useStripe();
 
   const elements = useElements();
@@ -540,7 +543,7 @@ function CheckoutForm({
         <div
           className="rounded-md border border-line bg-surface p-2 sm:p-4 transition focus-within:border-line focus-within:ring-4 focus-within:ring-action dark:bg-canvas"
         >
-          <CardElement options={CARD_ELEMENT_OPTIONS} />
+          <CardElement options={cardOptions} />
         </div>
       </div>
 

@@ -45,7 +45,9 @@ test("shared trim controls preview, apply and insert new styles", async t => {
   let inserted,returned;
   await act(async()=>root.render(h(Accessories,{initial:current,onBrushes:settings=>returned=settings,regions:[{id:"front",label:"Front"}],onClose(){},
     onInsert(file,region){inserted={file,region};}})));
-  assert.equal(document.querySelector("select").value,"zip-half");
+  assert.equal(document.querySelector('[aria-label="Accessory style"]').value,"zip-half");
+  assert.equal(document.querySelector('[aria-label="Place on"]').value,"");
+  assert.equal(document.querySelectorAll('[aria-label="Accessory type"] button').length,6);
   await click("Draw along a path");
   assert.equal(returned.id,"zip-half");
   assert.equal(returned.slider,.5);

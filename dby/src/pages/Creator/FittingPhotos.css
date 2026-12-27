@@ -6,9 +6,9 @@
   --ps-rule: var(--rule, var(--ui-line));
   --ps-paper: var(--paper, var(--ui-canvas, #fff));
   --ps-floor: var(--floor, var(--ui-subtle, #eee));
-  --ps-accent: var(--accent, var(--ui-action, #a82a66));
-  --ps-brass: var(--brass, #b98a45);
-  --ps-glow: var(--glow, rgba(168, 42, 102, .3));
+  --ps-accent: var(--accent, var(--ui-action, #79591f));
+  --ps-brass: var(--brass, var(--ui-silver));
+  --ps-glow: var(--glow, color-mix(in srgb, var(--ui-action) 30%, transparent));
 }
 .my-runway .photo-studio { max-width: none; padding: 0; }
 .photo-studio .studio-heading h1, .photo-studio .studio-heading h2 { letter-spacing: -.05em; }
@@ -28,7 +28,7 @@
 .pg-frame { position: relative; display: block; }
 .photo-studio .pg-frame img { height: clamp(210px, 28vw, 340px); }
 .pg-line { position: absolute; left: 6%; right: 6%; border-top: 1px dashed var(--ps-accent); transform-origin: left; font-style: normal; }
-.pg-line b { position: absolute; right: 0; top: -9px; padding: 1px 8px; border-radius: 9px; font: 600 .62rem/1.5 system-ui, sans-serif; letter-spacing: .1em; text-transform: uppercase; color: #fff; background: var(--ps-accent); }
+.pg-line b { position: absolute; right: 0; top: -9px; padding: 1px 8px; border-radius: 9px; font: 600 .62rem/1.5 system-ui, sans-serif; letter-spacing: .1em; text-transform: uppercase; color: var(--ui-on-action); background: var(--ps-accent); }
 .pg-head { top: 4%; } .pg-feet { bottom: 3%; }
 
 /* Five slots */
@@ -49,14 +49,14 @@
   font: 600 .64rem/1.5 system-ui, sans-serif; color: var(--ps-ink); background: color-mix(in srgb, var(--ps-paper) 88%, transparent);
   -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
 }
-.ps-slot[data-kind=saved] .ps-badge { color: #fff; background: linear-gradient(135deg, var(--ps-brass), var(--ps-accent)); }
+.ps-slot[data-kind=saved] .ps-badge { color: var(--ui-on-action); background: linear-gradient(135deg, var(--ps-brass), var(--ps-accent)); }
 .ps-slot[data-state=error] .ps-badge { color: #fff; background: #d94a52; }
 .ps-x {
   position: absolute; right: 5px; top: 5px; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; border: 0; cursor: pointer;
   color: var(--ps-ink); background: color-mix(in srgb, var(--ps-paper) 88%, transparent); transition: transform .2s, background .2s, color .2s;
 }
 .ps-x::after { content: ""; position: absolute; inset: -8px; } /* 46px tap target */
-.ps-x:hover { background: var(--ps-accent); color: #fff; transform: rotate(90deg); }
+.ps-x:hover { background: var(--ps-accent); color: var(--ui-on-action); transform: rotate(90deg); }
 .ps-x:focus-visible, .ps-confirm button:focus-visible, .photo-studio [role=alert] button:focus-visible { outline: 2px solid var(--ps-accent); outline-offset: 2px; }
 .ps-x:disabled { opacity: .4; cursor: default; }
 .ps-confirm {
@@ -85,8 +85,8 @@
 .ps-progress { height: 4px; border-radius: 4px; background: var(--ps-rule); overflow: hidden; }
 .ps-progress i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--ps-brass), var(--ps-accent)); transition: width .6s cubic-bezier(.2, .8, .2, 1); }
 .photo-studio .ps-save {
-  position: relative; overflow: hidden; border: 0; border-radius: 999px; color: #fff; cursor: pointer;
-  background: linear-gradient(120deg, var(--ps-accent), color-mix(in srgb, var(--ps-accent) 55%, #7a4bd0));
+  position: relative; overflow: hidden; border: 0; border-radius: 999px; color: var(--ui-on-action); cursor: pointer;
+  background: linear-gradient(120deg, var(--ps-accent), color-mix(in srgb, var(--ps-accent) 55%, var(--ui-action-hover)));
   box-shadow: 0 10px 24px -12px var(--ps-glow); transition: transform .25s cubic-bezier(.2, .8, .2, 1), box-shadow .25s, opacity .25s;
 }
 .photo-studio .ps-save:not(:disabled):hover { transform: translateY(-2px); box-shadow: 0 16px 30px -12px var(--ps-glow); }
