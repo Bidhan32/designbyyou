@@ -89,6 +89,17 @@ async function run() {
   assert.equal(document.querySelector('.category-tile[href="/creator/designs?category=dress"] img').getAttribute("src"),"/images/categories/dress.webp");
   assert.equal(document.querySelectorAll(".category-tile").length,3);
   assert.equal(document.querySelector("h1").textContent,"My Runway");
+  const copy = selector => document.querySelector(selector)?.textContent.trim();
+  assert.equal(copy(".runway-intro .runway-label"), "Wear your identity");
+  assert.equal(copy(".runway-intro a[href='/creator/fashion-editor']"), "Design Without Limit");
+  assert.deepEqual(Array.from(document.querySelectorAll(".my-runway .rw-brand-line"), p=>p.textContent), [
+    "The world’s most personal fashion brand.",
+    "The wear that speaks your language.",
+  ]);
+  assert.equal(copy(".rw-section h2:has(+ .rw-caption)"), "From concept to couture");
+  assert.equal(copy(".rw-caption:has(+ .rw-tools)"), "Your signature. Your style. Your story.");
+  assert.equal(copy(".rw-tools + .rw-brand-line"), "The wear that speaks your language.");
+  assert.equal(copy(".runway-layout > .rw-closing:last-child"), "Your imagination, our craftsmanship.");
   assert.ok(document.querySelector('a[href="/creator/designs"]'));
   assert.equal(document.querySelector('nav[aria-label="Showcase actions"] a[href="/creator/tools"]').textContent, "AI tools");
   assert.ok(document.querySelector('a[href="/creator/fashion-editor"]'));

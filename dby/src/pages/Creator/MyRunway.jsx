@@ -531,6 +531,7 @@ export default function MyRunway() {
             <img src={item.image_url} loading="lazy" alt={"Reopen saved look "+(i+1)}/>
           </button>)}</div>
         </section>}
+        <p className="rw-brand-line">The world’s most personal fashion brand.</p>
         <Discover/>
       </>}
     </div>
@@ -558,11 +559,13 @@ function Discover(){
     </section>}
     <section className="rw-section">
       <h2>From concept to <em>couture</em></h2>
+      <p className="rw-caption">Your signature. Your style. Your story.</p>
       <div className="rw-tools">{featuredTools.map(tool=>
         <Link key={tool.slug} to={"/creator/tools/"+tool.slug}>
           <img src={"/images/creator-tools/mobile/"+tool.image+".webp"} loading="lazy" alt=""/>
           <span><strong>{tool.name}</strong>{tool.action} <ArrowUpRight size={15}/></span>
         </Link>)}</div>
+      <p className="rw-brand-line">The wear that speaks your language.</p>
     </section>
     {!!designers?.length && <section className="rw-section">
       <div className="rw-line"><h2>Featured <em>designers</em></h2><Link to="/creator/directory">Directory <ArrowUpRight size={16}/></Link></div>
@@ -572,5 +575,6 @@ function Discover(){
           {d.designer_name} <ArrowUpRight size={15}/>
         </Link>)}</div>
     </section>}
+    <p className="rw-closing">Your imagination, our craftsmanship.</p>
   </>;
 }
