@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import API from "../api/axios";
-import PackAttachment from "./PackAttachment";
+import PackReview from "./PackReview";
 
 export default function BookingDesignAttachment({ bookingId }) {
   return <Attachment key={bookingId} bookingId={bookingId} />;
@@ -33,8 +33,8 @@ function Attachment({ bookingId }) {
   };
   return <>{snapshot.tool_references?.map((reference, index) => <section key={index} className="mt-5 rounded-md border border-line p-4">
     <h3 className="font-semibold">{reference.tool} reference</h3>
-    {reference.pack && <PackAttachment reference={reference}/>}
-    <div className="mt-2 flex flex-wrap gap-3">{reference.images.map(image => <figure key={image.label}>
+    {reference.pack && <PackReview bookingId={bookingId} original={reference}/>}
+    <div className="mt-2 flex flex-wrap gap-3">{reference.images.filter(image=>!reference.pack||image.label==="Uploaded reference").map(image => <figure key={image.label}>
       <img src={image.src} alt={reference.tool + " " + image.label} className="max-h-96 max-w-full rounded object-contain" />
       <figcaption className="text-xs text-muted">{image.label}</figcaption>
     </figure>)}</div>

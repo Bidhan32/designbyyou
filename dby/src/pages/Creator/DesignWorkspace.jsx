@@ -1,3 +1,4 @@
+import {usePackDraft} from "./usePackDraft";
 import SaveImage from "../../components/SaveImage";
 import CampaignCasting from "./CampaignCasting";
 import {useState,useEffect,useRef} from "react";
@@ -11,6 +12,7 @@ import {previewableImage} from "../../components/generationImage";
 import {fashionPreviewForm} from "../../components/fashionPreview";
 import CreatorCreditBalance from "../../components/CreatorCreditBalance";
 import {scenes,poses,campaignPrompt,newPack,viewForm} from "./studioDesign";
+import {seedMaterials} from "./packPages";
 import TechnicalPack from "./TechnicalPack";
 import "./DesignWorkspace.css";
 
@@ -25,10 +27,10 @@ export default function DesignWorkspace(props){
   return <Studio key={storageKey} {...props} storageKey={storageKey}/>;
 }
 
-function Studio({front,side,back,sketch,fabric,storageKey,viewId,launched,onDismiss,rearGuide}){
+function Studio({front,side,back,sketch,fabric,materialSource,storageKey,viewId,launched,onDismiss,rearGuide}){
   const [opened,setOpen]=useState(false);
   const open=onDismiss?launched:opened;
-  const close=()=>{setOpen(false);onDismiss?.();};
+  const close=()=>{if(!draft.canClose())return;setOpen(false);onDismiss?.();};
   const [tab,choose]=useState(tabs[0]);
   // Remember the private job ID in this tab, never signed image links or pixels.
   const viewKey=storageKey+":views";
@@ -53,7 +55,7 @@ function Studio({front,side,back,sketch,fabric,storageKey,viewId,launched,onDism
   const [brief,setBrief]=useState("");
   const [ratio,setRatio]=useState("3:4");
   const [gallery,setGallery]=useState([]);
-  const [flats,setFlats]=useState({});
+  const [flats,setFlats]=useState(()=>materialSource?.images||{});
   const attachments=useRef({});
   useEffect(()=>{attachments.current=flats;},[flats]);
   useEffect(()=>()=>{Object.values(attachments.current).filter(Boolean).forEach(url=>URL.revokeObjectURL(url));},[]);
@@ -62,15 +64,24 @@ function Studio({front,side,back,sketch,fabric,storageKey,viewId,launched,onDism
   const [error,setError]=useState("");
   const [pollError,setPollError]=useState("");
   const [pack,update]=useState(()=>{
-    try{return JSON.parse(localStorage.getItem(storageKey))||newPack(fabric);}
-    catch{return newPack(fabric);}
+    try{return JSON.parse(localStorage.getItem(storageKey))||seedMaterials(newPack(fabric),materialSource);}
+    catch{return seedMaterials(newPack(fabric),materialSource);}
   });
+  const draft=usePackDraft(storageKey+":recovery",pack,update,cloud,flats,includeLook);
+  const [bound,bind]=useState({});
   const key=useRef(null),lock=useRef(false);
   const panel=useModalFocus(open,close,!busy&&!castingBusy);
   const scroll=useRef(null);
   const waiting=active(job);
   const jobId=job?.id;
   const images={Front:front,Side:job?.views?.side?.image_url||side,Back:job?.views?.back?.image_url||back||rearGuide,Sketch:sketch};
+  const live={...images,"Campaign reference":gallery[selected]?.src};
+  function changePack(next){
+    const views=new Set([...next.pages?.filter(p=>p.pins?.length).map(p=>p.view)||[],
+      ...next.sizing?.arrows.map(a=>a?.view)||[]]);
+    bind(old=>Object.fromEntries(Object.keys(live).filter(k=>views.has(k)&&!!(old[k]||live[k])).map(k=>[k,old[k]||live[k]])));
+    update(next);
+  }
   const look=gallery[selected];
   useEffect(()=>{
     if(!waiting)return;
@@ -147,7 +158,7 @@ function Studio({front,side,back,sketch,fabric,storageKey,viewId,launched,onDism
     </button>}
     {open && createPortal(<div className="fixed inset-0 z-[220] grid place-items-center bg-black/60 sm:p-3">
       <section role="dialog" aria-modal="true" aria-label="Design workspace" tabIndex={-1} ref={panel}
-        className="dby-studio flex h-dvh w-full min-w-0 max-w-6xl flex-col overflow-hidden bg-surface text-ink sm:h-[94dvh] sm:rounded-2xl">
+        className={`dby-studio flex h-dvh w-full min-w-0 ${tab===tabs[2]?"max-w-[1500px]":"max-w-6xl"} flex-col overflow-hidden bg-surface text-ink sm:h-[94dvh] sm:rounded-2xl`}>
         <header className="flex shrink-0 items-center justify-between border-b border-line px-4 py-2">
           <div><p className="text-[10px] font-bold uppercase tracking-[.2em] text-muted">DesignByYou</p>
             <h2 className="font-serif text-xl">{pack.style||"Design workspace"}</h2></div>
@@ -212,7 +223,15 @@ function Studio({front,side,back,sketch,fabric,storageKey,viewId,launched,onDism
               <button type="button" disabled={castingBusy||!readyToShoot} className="studio-primary" onClick={()=>run("Generating campaign",campaign)}>Generate campaign image</button>
             </fieldset>
           </div>}
-          {tab===tabs[2] && <TechnicalPack onBusy={setCastingBusy} {...{pack,update,storageKey,images,look,flats,setFlats,cloud,setCloud,includeLook,include}}/>}
+          {tab===tabs[2] && <>
+            {draft.notice}
+            {Object.keys(bound).some(k=>bound[k]!==live[k])&&<p role="status">Annotated images are pinned to the original view. Remove their markers and arrows to use the new view.</p>}
+            <TechnicalPack materialSource={materialSource} onBusy={setCastingBusy} update={changePack}
+              images={{...images,...Object.fromEntries(Object.entries(bound).filter(([key])=>key!=="Campaign reference"))}}
+              look={bound["Campaign reference"]?{src:bound["Campaign reference"]}:look}
+              setCloud={record=>{draft.saved(record);setCloud(record);}}
+              {...{pack,storageKey,flats,setFlats,cloud,includeLook,include}}/>
+          </>}
         </div>
         {(error||busy) && <p className="shrink-0 border-t border-line p-3 text-sm" role={error?"alert":"status"}>{error||busy+"…"}</p>}
       </section>

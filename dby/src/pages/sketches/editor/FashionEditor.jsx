@@ -36,6 +36,7 @@ import GarmentPatternControls from "./GarmentPatternControls";
 import {splitBoard} from "./paintSelection";
 import { assertProjectSize } from "./fabricStorage";
 import { replaceMasks } from "./garmentMaskLayers";
+import { editorMaterials } from "../../Creator/editorPackMaterials";
 import { isCustomFabric } from "../brushes/CustomFabric";
 import { fashionPreset } from "../brushes/StampBrush";
 import { cleanGarmentRegionStack } from "./GarmentArtworkCleanup";
@@ -4073,7 +4074,8 @@ function FashionEditor({ guest = false, designer = false }) {
       const revision=useFashionEditorStore.getState().revision;
       const template=image && (selectedClothingTemplate || CLOTHING_TEMPLATES.find(t=>t.id===image.metadata?.paintStudio?.templateId));
       const views=template?await splitBoard(front,createClothingTemplateSvg(template)):{front};
-      setStudioFront({...views,designId:["editor",documentData.id,image?.id||"canvas",revision].join("-")});
+      const materialSource=editorMaterials(objects,layers,documentData.fabricBrushes,image);
+      setStudioFront({...views,materialSource,designId:["editor",documentData.id,image?.id||"canvas",revision].join("-")});
       setMobileMenuOpen(false);
     }catch{showToast("Wait for the design to load and try again.","error");}
   }

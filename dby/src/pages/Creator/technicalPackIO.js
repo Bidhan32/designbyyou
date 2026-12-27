@@ -25,21 +25,20 @@ export async function propose(action,images){
     if(images[key])form.append(key.toLowerCase(),await convertHandoff(images[key]),key+".png");
   }
   const {data}=await API.post(endpoint+"/ai/"+action,form,{timeout:150000});
-  if(data.suggestions)return {specs:data.suggestions};
+  if(data.suggestions){
+    const {sections,...specs}=data.suggestions;
+    return {specs,sections};
+  }
   if(!data.url)throw new Error("The drawings were unavailable.");
   const sheet=new Image();
   sheet.crossOrigin="anonymous";
   sheet.src=data.url;
   await sheet.decode();
+  const {suggestCut,cropDrawings}=await import("./drawingCrop");
   const canvas=document.createElement("canvas");
-  canvas.width=Math.floor(sheet.naturalWidth/2);
-  canvas.height=sheet.naturalHeight;
-  const drawings={};
-  for(const [i,key] of extraViews.slice(0,2).entries()){
-    const ctx=canvas.getContext("2d");
-    ctx.clearRect(0,0,canvas.width,canvas.height);
-    ctx.drawImage(sheet,-i*canvas.width,0);
-    drawings[key]=canvas.toDataURL("image/png");
-  }
-  return {drawings};
+  canvas.width=240;canvas.height=160;
+  const ctx=canvas.getContext("2d");
+  ctx.drawImage(sheet,0,0,240,160);
+  const cut=suggestCut(ctx.getImageData(0,0,240,160).data,240,160);
+  return {sheet,...cut,drawings:cropDrawings(sheet,cut.percent)};
 }

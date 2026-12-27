@@ -36,14 +36,42 @@ router.get("/",handle(async(req,res)=>{
   const {rows}=await db.query("SELECT id,revision,updated_at,document->'pack'->>'style' AS style,document->'pack'->>'code' AS code FROM creator_technical_packs WHERE owner_id=$1 ORDER BY updated_at DESC",[req.user.id]);
   res.json(rows);
 }));
+router.get("/:id/history",handle(async(req,res)=>{
+  const {rows}=await db.query(`SELECT h.revision,h.saved_at,h.document->'pack'->>'style' AS style
+    FROM technical_pack_history h JOIN creator_technical_packs p ON p.id=h.pack_id
+    WHERE p.id=$1 AND p.owner_id=$2 ORDER BY h.revision DESC`,[req.params.id,req.user.id]);
+  res.json(rows);
+}));
+router.param("revision",(_req,res,next,value)=>
+  /^[1-9][0-9]{0,9}$/.test(value)&&Number(value)<=2147483647?next():res.sendStatus(404));
+// Restore the archived pixels directly. The existing pack and its revision stay unchanged.
+router.post("/:id/history/:revision/restore",handle(async(req,res)=>{
+  const {rows}=await db.query(`INSERT INTO creator_technical_packs(owner_id,document)
+    SELECT p.owner_id,h.document FROM technical_pack_history h
+    JOIN creator_technical_packs p ON p.id=h.pack_id
+    WHERE p.id=$1 AND p.owner_id=$2 AND h.revision=$3
+    RETURNING id,revision`,[req.params.id,req.user.id,req.params.revision]);
+  return rows.length?res.status(201).json(rows[0]):res.sendStatus(404);
+}));
+router.get("/:id/history/:revision",handle(async(req,res)=>{
+  const rev=Number(req.params.revision);
+  const {rows}=await db.query(`SELECT h.revision,h.document FROM technical_pack_history h
+    JOIN creator_technical_packs p ON p.id=h.pack_id WHERE p.id=$1 AND p.owner_id=$2 AND h.revision=$3`,[req.params.id,req.user.id,rev]);
+  return rows.length?res.json(rows[0]):res.sendStatus(404);
+}));
 router.get("/:id",handle(async(req,res)=>{
   const {rows}=await db.query("SELECT id,revision,document FROM creator_technical_packs WHERE id=$1 AND owner_id=$2",[req.params.id,req.user.id]);
   return rows.length?res.json(rows[0]):res.sendStatus(404);
 }));
 router.post("/",handle(async(req,res)=>{
   const {id,revision,document}=req.body||{};
-  if(document?.tool!=="Technical pack" || (id && (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)||!Number.isSafeInteger(revision))))
+  if(document?.tool!=="Technical pack" || (id!==undefined && (typeof id!=="string"||!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)||!Number.isSafeInteger(revision)||revision<1||revision>2147483647)))
     return res.status(400).json({message:"Invalid technical pack."});
+  // Avoid reprocessing images for a stale save. The UPDATE below also protects concurrent edits.
+  if(id){
+    const current=await db.query("SELECT 1 FROM creator_technical_packs WHERE id=$1 AND owner_id=$2 AND revision=$3",[id,req.user.id,revision]);
+    if(!current.rowCount)return res.status(409).json({message:"This pack changed or was deleted. Save as a copy to keep these edits."});
+  }
   const clean=await sanitizeReference(document,{allowUpload:true});
   if(!clean || clean.images.some(image=>image.label==="Uploaded reference"))
     return res.status(400).json({message:"Check the technical pack fields and attached images."});

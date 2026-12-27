@@ -98,11 +98,16 @@ async function tracking(pool,id,user,role,body) {
     const participant=booking.creator_id===user?"creator":"designer";
     if (role && role!==participant) fail(403,"Only the assigned participant can post this update.");
     const events=await history(client,id);
+    const packReview=finished.includes(booking.status)&&!booking.scheduled_at&&!booking.needs_appointment
+      ?await require("./packReview").approval(client,id):null;
     if (role) {
       const kind=body?.kind;
       const last=events.at(-1);
       if (body?.version!==(last?.id || "0")) fail(409,"Tracking changed. Review the latest activity and try again.");
       if (!actionsFor(booking,events,role).includes(kind)) fail(409,"This update is unavailable at the current stage.");
+      if(kind==="manufacturing_requested" && packReview &&
+        (packReview.action!=="approve" || body.packRevision!==packReview.revision))
+        fail(409,"Review and approve the current technical pack before requesting manufacturing.");
       const note=role==="designer" || ["manufacturing_requested","reply","delay"].includes(kind)
         ? field(body.note,500,["reply","delay"].includes(kind)) : null;
       const prior=dates(events);
@@ -118,7 +123,10 @@ async function tracking(pool,id,user,role,body) {
       events.push(saved);
     }
     await client.query("COMMIT");
-    return {events,dates:dates(events),actions:actionsFor(booking,events,participant),version:events.at(-1)?.id || "0"};
+    const actions=actionsFor(booking,events,participant);
+    const pendingPack=packReview&&packReview.action!=="approve"&&actions.includes("manufacturing_requested");
+    return {events,dates:dates(events),packReview,pendingPack:!!pendingPack,
+      actions:pendingPack?actions.filter(a=>a!=="manufacturing_requested"):actions,version:events.at(-1)?.id || "0"};
   } catch(error) {
     await client.query("ROLLBACK").catch(()=>{});
     throw error;

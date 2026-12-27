@@ -44,9 +44,12 @@ export function Activity({id,status,designer,setBooking,admin=false,onUpdated}) 
   useEffect(()=>{
     if(saving)return;
     refresh();
+    const pending=sequence;
+    const onReview=event=>{if(event.detail===id)refresh();};
+    window.addEventListener("dby:pack-reviewed",onReview);
     const poll=setInterval(()=>{if(!document.hidden)refresh();},60000);
-    return ()=>{clearInterval(poll);sequence.current++;};
-  },[refresh,status,saving]);
+    return ()=>{window.removeEventListener("dby:pack-reviewed",onReview);clearInterval(poll);pending.current++;};
+  },[refresh,status,saving,id]);
   const events=data?.events || [];
   const actions=data?.actions || [];
   const kind=actions.includes(selection)?selection:actions[0];
@@ -77,7 +80,7 @@ export function Activity({id,status,designer,setBooking,admin=false,onUpdated}) 
         catch {setError("Choose a readable JPEG, PNG or WebP photo.");return;}
       } else delete values.photo;
       const response=await API.post(admin?path+"/follow-up":designer?path:path+"/creator",
-        {...values,kind:action,version:data.version});
+        {...values,kind:action,version:data.version,packRevision:data.packReview?.revision});
       if(admin)onUpdated?.();
       else setData(response.data.data);
       form.reset();
@@ -89,13 +92,15 @@ export function Activity({id,status,designer,setBooking,admin=false,onUpdated}) 
       setSaving(false);
     }
   }
-  if(data && !events.length && !actions.length && !error)return null;
+  if(data && !data.pendingPack && !events.length && !actions.length && !error)return null;
   return <section aria-label="Booking tracking" className="mb-7 min-w-0 space-y-4 rounded-lg border border-line bg-surface p-4 text-ink sm:p-5">
     <div className="flex items-center justify-between gap-2">
       <h2 className="flex items-center gap-2 text-lg font-semibold"><Package size={20}/>Project tracking</h2>
       <button type="button" className="flex min-h-11 items-center gap-2 text-xs font-semibold text-action"
         disabled={saving} onClick={()=>{setError("");refresh();}}><RefreshCw size={14}/>Refresh</button>
     </div>
+    {data?.pendingPack&&<p className="text-sm">Manufacturing requires designer review and creator approval of technical pack revision {data.packReview.revision}. Open the attached pack to review it.</p>}
+    {data?.packReview?.action==="approve"&&<p className="text-sm">Approved technical pack · revision {data.packReview.revision}</p>}
     {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
     {!data && !error && <p role="status">Loading activity…</p>}
     {stage && labels[stage] && <div className="text-sm" aria-live="polite">

@@ -3,6 +3,8 @@ const db = require("../config/db");
 const sendEmail = require("../utils/sendMail");
 
 const updates = new Map(Object.entries({
+  pack_share:"New technical pack revision", pack_changes:"Technical pack changes requested",
+  pack_ready:"Technical pack ready for approval", pack_approve:"Technical pack approved",
   prototype_submitted:"Prototype ready for review", prototype_revision:"Prototype changes requested",
   prototype_approved:"Prototype approved", final_revision:"Final changes requested",
   files_submitted:"Final files ready for review", completed:"Design approved",
@@ -34,7 +36,7 @@ async function deliverNext() {
       FROM bookings b JOIN users c ON c.id=b.creator_id JOIN users d ON d.id=b.designer_id
       LEFT JOIN designer_hours h ON h.designer_id=d.id WHERE b.id=$1`,[item.booking_id]);
     const trackingTitle = item.event.startsWith("tracking:") && updates.get(item.event.split(":")[2]);
-    if (trackingTitle && b?.request_sent_at && !b.scheduled_at) {
+    if (trackingTitle && b?.request_sent_at && (!b.scheduled_at || item.event.split(":")[2]?.startsWith("pack_"))) {
       // Only fixed labels go into mail. Notes and shipment details stay behind sign-in.
       const url = new URL("/"+item.recipient+"/bookings/"+item.booking_id,
         process.env.FRONTEND_URL || process.env.CLIENT_URL || "https://dby.studio").href;

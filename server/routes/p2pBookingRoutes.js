@@ -544,6 +544,10 @@ router.post("/verify-escrow", protect, checkoutVerifyLimiter, p2pController.veri
 
 // Phase 5.1A: private Editor snapshot; controller enforces exact booking participants.
 router.put("/:id/try-on-reference", ...newCreatorBookingAccess, bookingReferenceLimiter, p2pController.saveBookingTryOnReference);
+const packReview=require("../services/packReview");
+router.get("/:id/pack-review",protect,packReview.handler());
+router.post("/:id/pack-review/creator",...creatorAccess,bookingTrackingLimiter,packReview.handler("creator"));
+router.post("/:id/pack-review/designer",...approvedDesignerAccess,bookingTrackingLimiter,packReview.handler("designer"));
 router.get("/:id/design-snapshot", protect, p2pController.getBookingDesignSnapshot);
 
 router.get("/:id/whatsapp-contact", protect, p2pController.getWhatsAppContact);
