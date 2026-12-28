@@ -11,7 +11,7 @@ export function ShowcaseCategories() {
   return <DesignCategories discovery={discovery} gallery="/creator/designs" />;
 }
 
-export default function DesignCategories({ discovery, gallery, selection, onSelect }) {
+export default function DesignCategories({ discovery, gallery, selection, onSelect, intro }) {
   const { terms, failed, retry } = discovery;
   const categories = terms?.categories;
   const [expanded, setExpanded] = useState(false);
@@ -50,6 +50,7 @@ export default function DesignCategories({ discovery, gallery, selection, onSele
   if (!categories.length) return null;
 
   return <nav className="design-categories" aria-label="Design categories">
+    {intro && <p className="rw-brand-line">{intro}</p>}
     <div className="category-heading">
       <h2>Explore by <em>category</em></h2>
       <div className="category-controls">

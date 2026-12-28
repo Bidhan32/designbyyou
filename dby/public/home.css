@@ -166,3 +166,15 @@ footer { border-top: 1px solid var(--ui-line); font-size: 12px; flex-wrap: wrap;
 #home-tour button:last-child { background:var(--ui-ink); color:var(--ui-canvas); border-radius:10px; }
 .home-guide-focus { outline:3px solid var(--ui-action); outline-offset:4px; }
 #home-pointer { position:fixed; z-index:501; font-size:26px; font-weight:bold; line-height:1; pointer-events:none; color:var(--ui-action); }
+
+#trial-actions:not([hidden]) { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(124px,100%),1fr)); gap:8px; }
+#trial-login, #trial-actions button { border:1px solid var(--ui-line); border-radius:8px; background:var(--ui-canvas); color:inherit; min-height:46px; padding:8px; font:inherit; font-size:14px; cursor:pointer; }
+#trial-actions button:hover, #trial-actions button:focus-visible { border-color:currentColor; }
+.tool-copy .button:disabled { cursor:progress; opacity:.75; }
+.tools-section .trial-ready { background:var(--ui-canvas); aspect-ratio:4/3; }
+.tools-section .trial-ready img { object-fit:contain; }
+#trial-preview { background:var(--ui-canvas); color:var(--ui-ink); border:1px solid var(--ui-line); border-radius:12px; padding:12px; max-width:94vw; }
+#trial-preview::backdrop { background:#000c; }
+#trial-preview form { text-align:right; margin-bottom:8px; }
+#trial-preview button { cursor:pointer; min-height:44px; }
+#trial-preview img { display:block; max-width:82vw; max-height:72vh; max-height:72dvh; object-fit:contain; }

@@ -130,6 +130,18 @@
   });
 
   document.querySelectorAll('form[data-trial]').forEach(form => {
+    const textTool = form.dataset.trial === "text-to-image";
+    const signIn = () => {
+      selected = form;
+      dialog.querySelector("h3").textContent = textTool ? "Continue with a creator account" : "Sign in to generate your design";
+      dialog.querySelector("p").textContent = textTool
+        ? "Sign in to use creator tools and book designers. Only your prompt carries over. Generating a new image uses credits."
+        : "Continue with a creator account. You can review your prompt before using credits.";
+      dialog.querySelector('[role=alert]').hidden = true;
+      dialog.querySelectorAll('a').forEach(link => { link.search = ''; });
+      dialog.showModal();
+    };
+    const generate = textTool && typeof guestImageTrial === "function" ? guestImageTrial(form,signIn) : signIn;
     form.addEventListener('submit', event => {
       event.preventDefault();
       try {
@@ -139,10 +151,7 @@
           return;
         }
       } catch { /* Show the login choices if the session is unavailable. */ }
-      selected = form;
-      dialog.querySelector('[role=alert]').hidden = true;
-      dialog.querySelectorAll('a').forEach(link => { link.search = ''; });
-      dialog.showModal();
+      generate();
     });
   });
 })();
@@ -155,7 +164,7 @@
   const steps=[
     ['#tools a[href="/try/fashion-editor"]',"Open Fashion Editor to draw as a guest. Tap the question mark inside for tool guides. Sign in to save your work."],
     ["#sketch-to-image","Describe the details to preserve in a sketch. Sign in before generating."],
-    ["#text-to-image","Try a description of the garment, material and colours. Generate opens sign-in for guests."],
+    ["#text-to-image","Try a description of the garment, material and colours. Guests can generate one preview here without signing in."],
     ['#journey a[href="/register"]',"Create an account to save projects. Creators can also book designers and use AI tools."],
     [".header-actions .signin","Already registered? Sign in and look for Help in your workspace."]
   ].map(([selector,text])=>[document.querySelector(selector),text]).filter(([el])=>el);

@@ -79,6 +79,7 @@ async function run() {
       {slug:"formal-style",name:"Formal style",design_count:2},
       {slug:"dress",name:"Dress",design_count:0},
     ]}}};
+    if (url.endsWith("/top-designers")) return {data:{data:[{designer_id:"1",designer_name:"Test"}]}};
     if (url.endsWith("/runway/photos")) return {data: modelPhotos};
     if (url.endsWith("/runway/weekly")) return {data:personalLooks.map(look=>({...look,photo_id:modelPhotos[0]?.id}))};
     return { data: { data: url === "/showcase-hero" ? hero : [] } };
@@ -110,15 +111,15 @@ async function run() {
   assert.equal(document.querySelector("h1").textContent,"My Runway");
   const copy = selector => document.querySelector(selector)?.textContent.trim();
   assert.equal(copy(".runway-intro .runway-label"), "Wear your identity");
-  assert.equal(copy(".runway-intro a[href='/creator/fashion-editor']"), "Design Without Limit");
+  assert.equal(copy(".runway-intro a[href='/creator/fashion-editor']"), "Design Without Limits");
   assert.deepEqual(Array.from(document.querySelectorAll(".my-runway .rw-brand-line"), p=>p.textContent), [
     "The world’s most personal fashion brand.",
     "The wear that speaks your language.",
   ]);
   assert.equal(copy(".rw-section h2:has(+ .rw-caption)"), "From concept to couture");
   assert.equal(copy(".rw-caption:has(+ .rw-tools)"), "Your signature. Your style. Your story.");
-  assert.equal(copy(".rw-tools + .rw-brand-line"), "The wear that speaks your language.");
-  assert.equal(copy(".runway-layout > .rw-closing:last-child"), "Your imagination, our craftsmanship.");
+  assert.equal(copy(".design-categories .rw-brand-line:has(+ .category-heading)"), "The wear that speaks your language.");
+  assert.equal(copy(".rw-closing:has(+ .rw-line)"), "Your imagination, our craftsmanship.");
   assert.ok(document.querySelector('a[href="/creator/designs"]'));
   assert.equal(document.querySelector('nav[aria-label="Showcase actions"] a[href="/creator/tools"]').textContent, "AI tools");
   assert.ok(document.querySelector('a[href="/creator/fashion-editor"]'));

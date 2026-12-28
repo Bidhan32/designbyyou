@@ -319,6 +319,8 @@ Standard Body Parsers
 All ordinary JSON routes are mounted after these parsers.
 =========================================================*/
 
+app.use("/api/v1/guest/text-to-image", require("./routes/guestImageRoutes")({ db, trustedBrowserOrigin }));
+
 // Bound assistant traffic before the general parsers allocate a larger body.
 app.post("/api/v1/users/assistant",
   (req,res,next)=>req.is("application/json")?next():res.sendStatus(415),

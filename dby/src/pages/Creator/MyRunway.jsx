@@ -435,7 +435,7 @@ export default function MyRunway() {
           <Link to="/creator/directory">Designers</Link>
           <Link to="/creator/tools">AI tools</Link>
           <Link to="/creator/wallet#subscription">Subscription</Link>
-          <Link className="rw-pill" to="/creator/fashion-editor">Design Without Limit <ArrowUpRight size={15}/></Link>
+          <Link className="rw-pill" to="/creator/fashion-editor">Design Without Limits <ArrowUpRight size={15}/></Link>
         </nav>
       </header>
       {manage ? <>
@@ -548,7 +548,7 @@ function Discover(){
   const designs=items?.filter(item=>item.slug && item.watermarked_preview_url).slice(0,4);
   const designers=useFeed("/creator-showcase/top-designers");
   return <>
-    <DesignCategories discovery={discovery} gallery="/creator/designs"/>
+    <DesignCategories intro="The wear that speaks your language." discovery={discovery} gallery="/creator/designs"/>
     {!!designs?.length && <section className="rw-section">
       <div className="rw-line">
         <h2>{trend?"Trending in ":"Latest "}<em>{trend?.name || "designs"}</em></h2>
@@ -567,9 +567,9 @@ function Discover(){
           <img src={"/images/creator-tools/mobile/"+tool.image+".webp"} loading="lazy" alt=""/>
           <span><strong>{tool.name}</strong>{tool.action} <ArrowUpRight size={15}/></span>
         </Link>)}</div>
-      <p className="rw-brand-line">The wear that speaks your language.</p>
     </section>
     {!!designers?.length && <section className="rw-section">
+      <p className="rw-closing">Your imagination, our craftsmanship.</p>
       <div className="rw-line"><h2>Featured <em>designers</em></h2><Link to="/creator/directory">Directory <ArrowUpRight size={16}/></Link></div>
       <div className="rw-designers">{designers.slice(0,4).map(d=>
         <Link key={d.designer_id} to={"/creator/studio/"+encodeURIComponent(d.designer_id)}>
@@ -577,6 +577,5 @@ function Discover(){
           {d.designer_name} <ArrowUpRight size={15}/>
         </Link>)}</div>
     </section>}
-    <p className="rw-closing">Your imagination, our craftsmanship.</p>
   </>;
 }
