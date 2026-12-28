@@ -1710,7 +1710,7 @@ export default function CreatorCreateBooking() {
             >
               <form
                 onSubmit={createBooking}
-                className="p-2 sm:p-4"
+                className="creator-booking-form min-w-0 p-2 sm:p-4"
               >
                 {/* Form Heading */}
 

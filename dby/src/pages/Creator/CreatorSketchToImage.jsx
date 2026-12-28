@@ -6,6 +6,7 @@ import SaveImage from "../../components/SaveImage";
 import { RunwayAdd, SketchCompare } from "./SketchReview";
 import DesignWorkspace from "./DesignWorkspace";
 import ExpandResult from "../../components/ExpandResult";
+import useToolPanels from "./useToolPanels";
 import SavedToolResults from "./SavedToolResults";
 import { previewableImage } from "../../components/generationImage";
 import { useToolHandoff } from "../../components/toolHandoff";
@@ -132,6 +133,7 @@ export default function CreatorSketchToImage() {
   }, []);
 
   const activeJob = history.find(isActive) || (isActive(job) ? job : null);
+  const panels = useToolPanels();
   const activeJobId = activeJob?.id || null;
   const busy = Boolean(preparing || generating || activeJobId);
   const retry = job?.retry;
@@ -339,7 +341,7 @@ export default function CreatorSketchToImage() {
                   const source = validImageUrl(item.source_url);
                   const selected = item.id === job?.id;
                   return <article key={item.id} className={`overflow-hidden rounded-md border bg-surface ${selected ? "border-line" : "border-line"}`}>
-                    <button type="button" aria-pressed={selected} className="block w-full text-left" disabled={busy} onClick={() => { close(); setJob(item); requestKey.current = null; if (item.retry) { setFabric(item.fabric); setInstruction(item.instruction || ""); } setSketches([]); if (fileInputRef.current) fileInputRef.current.value = ""; setDownloadError(""); }}>
+                    <button type="button" aria-pressed={selected} className="block w-full text-left" disabled={busy} onClick={() => { close(); setJob(item); panels.openSaved(); requestKey.current = null; if (item.retry) { setFabric(item.fabric); setInstruction(item.instruction || ""); } setSketches([]); if (fileInputRef.current) fileInputRef.current.value = ""; setDownloadError(""); }}>
                       {url || source ? <img src={url || source} alt="Previously rendered sketch" loading="lazy" className="aspect-[3/4] w-full object-cover" /> : <div className="flex aspect-[3/4] items-center justify-center bg-subtle text-xs text-muted dark:bg-surface">{isActive(item) ? <Loader2 size={20} className="animate-spin" /> : statusLabel(item.status)}</div>}
                       <div className="p-3"><p className="line-clamp-2 min-h-8 text-xs">{item.instruction || "Realistic garment from sketch"}</p><p className="mt-2 text-[11px] text-muted">{statusLabel(item.status)} · {niceDate(item.created_at)}</p></div>
                     </button>
@@ -349,8 +351,12 @@ export default function CreatorSketchToImage() {
               </div>}
         </section>
         )}</SavedToolResults>
-        <div className="mt-3 grid items-start gap-3 sm:mt-8 sm:gap-6 lg:grid-cols-2">
-          <form onSubmit={submit} className="min-w-0 rounded-md border border-line bg-surface p-3 sm:p-4">
+        {job && <button type="button" onClick={panels.showResult}
+          className="mt-2 min-h-11 w-full rounded-md border border-line bg-surface px-3 text-sm font-semibold text-action lg:hidden">
+          {activeJobId ? "View generation progress" : job.status === "failed" ? "View generation details" : "View result"} &darr;
+        </button>}
+        <div className="generation-panels mt-3 grid min-w-0 grid-cols-1 items-start gap-3 sm:mt-8 sm:gap-6 lg:grid-cols-2">
+          <form ref={panels.inputs} tabIndex={-1} aria-label="Sketch to image settings" onSubmit={submit} className="min-w-0 rounded-md border border-line bg-surface p-3 sm:p-4">
             <div className="flex items-center gap-2"><Sparkles size={18} className="text-action" /><h2 className="font-serif text-xl">Sketch rendering settings</h2></div>
             <label htmlFor="sketch-upload" className="mt-3 block text-xs sm:mt-6 font-bold uppercase tracking-wider">Fashion sketches ({sketches.length}/5)</label>
             <label htmlFor="sketch-upload" className="mt-2 flex min-h-20 cursor-pointer flex-col items-center justify-center rounded-md border-2 border-dashed border-line bg-subtle px-2 py-2 text-center sm:px-4 sm:py-6 transition hover:bg-subtle">
@@ -405,9 +411,13 @@ export default function CreatorSketchToImage() {
               {preparing ? "Preparing sketches..." : generating ? uploadLabel : activeJobId ? "Rendering in progress" : retry ? "Retry failed sketches" : sketches.length > 1 ? "Render " + sketches.length + " designs in one picture" : "Render Realistic Garment"}
             </button>
           </form>
-          <section aria-label="Sketch conversion result" className="rounded-md border border-line bg-surface p-4">
+          <section ref={panels.result} tabIndex={-1} aria-label="Sketch conversion result" className="rounded-md border border-line bg-surface p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-serif text-xl">Your Result</h2>
+              <button type="button" onClick={panels.showInputs}
+                className="min-h-11 rounded-md px-2 text-sm font-semibold text-action lg:hidden">
+                &uarr; Back to settings
+              </button>
               <div className="flex flex-wrap items-center gap-2">
                 {(job || sketch) && <button type="button" onClick={clearAndCreateNew} disabled={busy}
                   className="inline-flex min-h-9 items-center gap-2 rounded-md border border-line bg-subtle px-3 text-xs font-semibold text-action hover:bg-subtle disabled:opacity-50">
@@ -422,9 +432,9 @@ export default function CreatorSketchToImage() {
             <div className="mt-4 space-y-4">
               {pieces.length>0 && <div>
                 <p className="mb-2 text-sm font-semibold">Choose a garment for Runway or other tools</p>
-                <div className="flex gap-2 overflow-x-auto pb-2">
+                <div className="grid grid-cols-3 gap-2 pb-2 sm:flex sm:flex-wrap">
                   {["",...pieces].map((url,i)=><button key={i} type="button" aria-pressed={i===0 ? !individual : index===i-1}
-                    onClick={()=>setPick({jobId:job.id,index:i-1})} className="w-16 shrink-0 rounded-md border border-line p-1 text-xs aria-pressed:border-action aria-pressed:bg-subtle">
+                    onClick={()=>setPick({jobId:job.id,index:i-1})} className="min-w-0 sm:w-16 shrink-0 rounded-md border border-line p-1 text-xs aria-pressed:border-action aria-pressed:bg-subtle">
                     <img src={url || outputUrl(job)} alt="" className="mb-1 h-16 w-full object-contain"/>{i ? "Look "+i : "All"}
                   </button>)}
                 </div>

@@ -86,6 +86,7 @@
   .fitting-layout[data-fitting=true] .rw-camera img { transition:scale .75s; scale:1.05; }
 }
 @media (max-width:1100px) {
+  .rw-zoom button,.rw-player button { min-width:44px; height:44px; }
   .rw-mirror>.rw-stage .rw-studios { left:12px; bottom:12px; top:auto; transform:none; height:36px; }
   .rw-mirror>.rw-stage .rw-sample { right:12px; left:auto; bottom:14px; }
   .rw-mirror>.rw-stage:has(.rw-options) .rw-studios { top:12px; left:auto; right:68px; bottom:auto; max-width:116px; font-size:.74rem; padding:0 4px; }
@@ -93,7 +94,9 @@
 }
 @media (max-width:480px) {
   .rw-zoom { right:6px; }
-  .rw-zoom button { min-width:34px; height:36px; }
+  .rw-player { padding-inline:4px; gap:2px; }
+  .rw-options label { bottom:calc(100% + 6px); min-height:44px; }
+  .rw-stage .rw-options .rw-pill { min-width:44px; min-height:44px; justify-content:center; }
   .rw-options { left:5px; right:5px; }
   .rw-options .rw-pill { padding:0 8px; }
 }

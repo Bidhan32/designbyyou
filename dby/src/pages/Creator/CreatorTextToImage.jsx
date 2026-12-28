@@ -4,6 +4,7 @@ import useRefreshOnReturn from "../../hooks/useRefreshOnReturn";
 import useTrialPrompt from "../../components/useTrialPrompt";
 import { ImagePicker } from "./MyImages";
 import ExpandResult from "../../components/ExpandResult";
+import useToolPanels from "./useToolPanels";
 import SavedToolResults from "./SavedToolResults";
 "use strict";
 
@@ -313,6 +314,7 @@ export default function CreatorTextToImage() {
 
   const activeJob = history.find(isActive) || (isActive(job) ? job : null);
 
+  const panels = useToolPanels();
   const activeJobId = activeJob?.id || null;
 
   // ======================================================
@@ -744,7 +746,7 @@ export default function CreatorTextToImage() {
                     <button
                       type="button"
                       onClick={() => {
-                        close(); setJob(item);
+                        close(); setJob(item); panels.openSaved();
                         setDownloadError("");
                       }}
                       aria-pressed={selected}
@@ -809,11 +811,14 @@ export default function CreatorTextToImage() {
 
         {/* Generator and Result */}
 
-        <div className="mt-3 grid items-start gap-3 sm:mt-8 sm:gap-6 lg:grid-cols-2">
+        {job && <button type="button" onClick={panels.showResult}
+          className="mt-2 min-h-11 w-full rounded-md border border-line bg-surface px-3 text-sm font-semibold text-action lg:hidden">
+          {activeJobId ? "View generation progress" : job.status === "failed" ? "View generation details" : "View result"} &darr;
+        </button>}
+        <div className="generation-panels mt-3 grid min-w-0 grid-cols-1 items-start gap-3 sm:mt-8 sm:gap-6 lg:grid-cols-2">
           {/* Generator Form */}
 
-          <form
-            onSubmit={submit}
+          <form ref={panels.inputs} tabIndex={-1} aria-label="Text to image settings" onSubmit={submit}
             className="rounded-md border border-line bg-surface p-4"
           >
             <p className="text-sm font-semibold">Use a reference image (optional)</p>
@@ -990,14 +995,17 @@ export default function CreatorTextToImage() {
               Result Panel
               ================================================== */}
 
-          <section
-            aria-label="AI image result"
+          <section ref={panels.result} tabIndex={-1} aria-label="AI image result"
             className="rounded-md border border-line bg-surface p-4"
           >
             {/* Result Header */}
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-serif text-xl">Your Result</h2>
+              <button type="button" onClick={panels.showInputs}
+                className="min-h-11 rounded-md px-2 text-sm font-semibold text-action lg:hidden">
+                &uarr; Back to settings
+              </button>
 
               {job && (
                 <div className="flex flex-wrap items-center gap-2">

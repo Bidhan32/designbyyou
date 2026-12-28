@@ -6,7 +6,7 @@ function dateKey(date) {
 }
 const timeLabel = new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit",timeZoneName:"short"});
 const shortTime = new Intl.DateTimeFormat(undefined,{hour:"numeric", minute:"2-digit"});
-const button = "min-h-10 min-w-0 rounded-md border border-line text-sm disabled:opacity-35 disabled:cursor-not-allowed enabled:hover:border-action aria-pressed:bg-ink aria-pressed:text-surface";
+const button = "min-h-11 min-w-0 rounded-md border border-line text-sm disabled:opacity-35 disabled:cursor-not-allowed enabled:hover:border-action aria-pressed:bg-ink aria-pressed:text-surface";
 
 export default function AppointmentPicker({designerId,value,onChange,onExtend,deadline,disabled,revision,saving,saveError,paid=false}) {
   const group = useId();
@@ -53,10 +53,10 @@ export default function AppointmentPicker({designerId,value,onChange,onExtend,de
     (slots && dateKey(selected).slice(0,7) === dateKey(month).slice(0,7) && !slots.some(s => Date.parse(s.start) === +selected && available(s))));
   const expanded = !selected || editing || unavailable || saveError || (result?.query === query && result.error);
   const choose = start => { setEditing(false); onChange(start); };
-  const timeGrid = "grid grid-cols-[repeat(auto-fit,minmax(min(100%,5.25rem),1fr))] gap-1.5";
+  const timeGrid = "grid grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-1.5";
   return <fieldset disabled={disabled || saving} className="min-w-0 space-y-2 rounded-xl border border-line px-2 py-2 sm:p-3">
     <legend className="px-1 text-sm font-semibold">Booking type</legend>
-    <div className="grid grid-cols-2 gap-1.5">
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-1.5">
       {[["none", "Project Only", paid?"No appointment":"No appointment or booking fee"], ["", "Designer Appointment", paid?"30 minutes":"30 minutes · $5 booking fee"]].map(([mode, label, hint]) => {
         const checked = mode === "none" ? projectOnly : !projectOnly;
         return <label key={label} className={`flex min-w-0 cursor-pointer items-start gap-1.5 [overflow-wrap:anywhere] rounded-lg border p-2 text-xs font-semibold sm:text-sm ${checked ? "border-action bg-subtle" : "border-line"}`}>

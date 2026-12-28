@@ -57,6 +57,24 @@ async function run() {
     await React.act(async()=>panel.querySelector("article button").click());
     assert.equal(panel.childElementCount,0);
     assert.equal(document.activeElement,toggle);
+    if (page==="SketchToImage" || page==="TextToImage") {
+      window.matchMedia=()=>({matches:true});
+      await React.act(async()=>toggle.click());
+      await React.act(async()=>{
+        panel.querySelector("article button").click();
+        await new Promise(resolve=>window.requestAnimationFrame(resolve));
+      });
+      const result=document.querySelector(".generation-panels > section");
+      assert.ok(result);
+      assert.equal(document.activeElement,result);
+      const jump=async label=>React.act(async()=>Array.from(document.querySelectorAll("button"))
+        .find(b=>b.textContent.includes(label)).click());
+      await jump("Back to settings");
+      assert.equal(document.activeElement,document.querySelector(".generation-panels > form"));
+      await jump("View result");
+      assert.equal(document.activeElement,result);
+      delete window.matchMedia;
+    }
     async function choose(id, files) {
       const input = document.getElementById(id);
       Object.defineProperty(input,"files",{configurable:true,value:files});

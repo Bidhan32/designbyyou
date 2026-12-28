@@ -29,7 +29,8 @@
 }
 @media (max-height: 480px) {
   .editor-floating-options {
-    max-height: min(52dvh, calc(100dvh - 12.5rem));
+    max-height: min(70dvh, max(9rem, calc(100dvh - 9rem)));
+    padding-bottom: env(safe-area-inset-bottom);
   }
 }
 .editor-floating-options :is(select, input[type="range"]) {

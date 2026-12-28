@@ -26,7 +26,7 @@ const PUBLISHABLE_KEY = String(
 
 const INPUT = "w-full rounded-md border border-line bg-surface px-3 py-2.5 text-sm text-ink outline-none focus:border-line disabled:opacity-50";
 const LABEL = "mb-1.5 block text-xs font-semibold text-muted";
-const BUTTON = "min-h-10 rounded-md px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-40";
+const BUTTON = "min-h-11 rounded-md px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-40";
 
 function apiMessage(error, fallback) {
   return error?.response?.data?.message || error?.response?.data?.error || error?.message || fallback;
@@ -395,7 +395,7 @@ export default function FashionEditorBookingModal({
   return (
     <div className="fixed inset-0 z-[135] flex items-center justify-center bg-black/80 sm:p-4">
       <button type="button" aria-label="Close designer booking" disabled={busy} onClick={requestClose} className="absolute inset-0 cursor-default disabled:cursor-wait" />
-      <section role="dialog" aria-modal="true" aria-labelledby="editor-booking-title" className="relative z-10 flex max-h-dvh sm:max-h-[94dvh] w-full max-w-2xl flex-col overflow-hidden rounded-md border border-line bg-surface text-ink">
+      <section role="dialog" aria-modal="true" aria-labelledby="editor-booking-title" className="editor-booking-dialog relative z-10 flex max-h-dvh sm:max-h-[94dvh] w-full max-w-2xl flex-col overflow-hidden rounded-md border border-line bg-surface text-ink">
         <header className="flex shrink-0 items-start justify-between gap-4 border-b border-line p-4">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-action">Private commissioned design</p>

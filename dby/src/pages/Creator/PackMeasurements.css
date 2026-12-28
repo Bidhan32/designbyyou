@@ -18,6 +18,16 @@
 .pm-sheet table{margin:.8em 0;font-size:.94em}
 .pm-sheet .pm-base{background:#ddf4e9!important;color:#154c3a;font-weight:bold;print-color-adjust:exact}
 .pm-sheet p{font-size:.9em;margin:.8em 0}
+@media screen {
+  .pm-tools {container-type:inline-size}
+  .pm-size {flex-wrap:wrap}
+  .pm-size strong {min-width:0}
+  @container (max-width: 19rem) {
+    .pm-grid {grid-template-columns:minmax(0,1fr)}
+    .pm-size strong {flex-basis:100%}
+    .pm-size button {flex:1 1 44px}
+  }
+}
 @media print{
   .pm-sheet .pm-diagrams{display:block}
   .pm-diagrams figure{display:inline-block;width:49%;vertical-align:top}

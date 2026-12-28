@@ -38,3 +38,37 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     scroll-margin-bottom: 5rem;
   }
 }
+
+@media screen and (max-width: 63.99rem) {
+  .generation-panels > :is(form, section) {
+    min-width: 0;
+    scroll-margin-top: 6rem;
+    overflow-wrap: anywhere;
+  }
+  .generation-panels > :is(form, section):focus-visible {
+    outline: 2px solid var(--ui-action);
+    outline-offset: 2px;
+  }
+  :is(.generation-panels, .creator-booking-form, .editor-booking-dialog)
+    :is(input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file]), select, textarea) {
+    min-width: 0;
+    max-width: 100%;
+    font-size: 16px;
+    min-height: 44px;
+    scroll-margin-top: 6rem;
+  }
+  .generation-panels > section > div:first-child button { min-height: 44px; }
+  .editor-booking-dialog > footer > :is(button,a) { min-width: 0; overflow-wrap: anywhere; }
+}
+
+/* Keep both ends of checkout reachable below a landscape keyboard. */
+@media screen and (max-height: 30rem) {
+  .editor-booking-dialog {
+    display: block;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .editor-booking-dialog > div { overflow: visible; }
+  .editor-booking-dialog > header { padding: .5rem; }
+  .editor-booking-dialog > footer { position: static; }
+}
