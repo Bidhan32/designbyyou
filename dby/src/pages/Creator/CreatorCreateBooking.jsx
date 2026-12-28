@@ -48,6 +48,7 @@ IMPORTANT SECURITY / FINANCIAL RULES
 =========================================================
 */
 
+import { BookingMeasurements, CheckoutMeasurements } from "./MyMeasurements";
 import BookingReferenceInput from "../../components/BookingReferenceInput";
 import PackAttachment from "../../components/PackAttachment";
 import { attachBookingImage } from "../../components/bookingReference";
@@ -686,6 +687,9 @@ export default function CreatorCreateBooking() {
   }, [scheduleKey, entry, selectedDesigner, deadline, scheduledAt, user?.id, resumeBookingId]);
 
   const [brief, setBrief] = useState("");
+  const [measurementDraft,setMeasurementDraft] = useState(null);
+  const recipient = selectedDesigner && designerId(selectedDesigner);
+  const measurements = recipient && measurementDraft?.designerId === recipient ? measurementDraft : null;
   const [referenceFile, setReferenceFile] = useState(null);
 
   const [formError, setFormError] = useState("");
@@ -1046,6 +1050,7 @@ export default function CreatorCreateBooking() {
       return "You cannot create a commission with your own account.";
     }
 
+    if (measurements && !measurements.share) return "Confirm or remove your measurements before checkout.";
     if (!baseAmount) {
       return "Enter an agreed project value greater than zero.";
     }
@@ -1121,6 +1126,7 @@ export default function CreatorCreateBooking() {
 
         design_id: designIdFromUrl || null,
 
+        ...(measurements?.share ? {measurements} : {}),
         tool_reference: await attachBookingImage(toolReference, referenceFile),
         brief_text: brief.trim(),
 
@@ -1595,9 +1601,10 @@ export default function CreatorCreateBooking() {
                         <button
                           key={id}
                           type="button"
-                          disabled={Boolean(createdBooking)}
+                          disabled={submitting || Boolean(createdBooking)}
                           onClick={() => {
                             if (!selected && scheduledAt !== "none") setScheduledAt("");
+                            if (designerId(candidate) !== recipient) setMeasurementDraft(null);
                             setSelectedDesigner(candidate);
 
                             setFormError("");
@@ -2079,6 +2086,11 @@ export default function CreatorCreateBooking() {
                     </div>
                   </label>
 
+                  {recipient && !createdBooking && !resumeBookingId && (
+                    <BookingMeasurements key={"body-"+recipient} designerId={recipient} name={designerName(selectedDesigner)}
+                      disabled={submitting} value={measurements} change={setMeasurementDraft} />
+                  )}
+
                   {/* Payment Preview */}
 
                   <section
@@ -2257,6 +2269,7 @@ export default function CreatorCreateBooking() {
                     {appointment.picker.value !== "none" && <p className="mt-2 text-xs text-muted">Payment reserves your selected time.</p>}
                   </div>}
                   <div className="mb-4">
+                    <CheckoutMeasurements value={createdBooking.measurements || measurements}/>
                     <CheckoutSummary payment={payment} bookingId={createdBooking.id} saving={appointment.saving}
                       format={amount => formatMoney(amount, payment.currency)} />
                   </div>

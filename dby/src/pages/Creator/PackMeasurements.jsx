@@ -1,6 +1,7 @@
 import {useId,useState} from "react";
 import {chartProblems,convertChart,gradedRow,maxSizes,measurementViews,resizeChart,sampleReady,sizingFor,standardSizes} from "./packSizing";
 import "./PackMeasurements.css";
+import PackMeasurementImport from "./PackMeasurementImport";
 
 function Diagram({src,view,arrows,start,pick}){
   const id=useId();
@@ -118,6 +119,8 @@ export function MeasurementInputs({pack,update,figures}){
       <label>Sample size<select value={base} onChange={e=>patch({base:e.target.value})}>
         {sizes.map(s=><option key={s}>{s}</option>)}</select></label>
     </div>
+    <PackMeasurementImport key={JSON.stringify([pack.id,pack.units,base,sizes])} pack={pack}
+      apply={(next,index)=>{save(next);select(index)}}/>
     <details><summary>Manage sizes ({sizes.length})</summary>
       {sizes.map((s,j)=><div className="pm-size" key={s}>
         <strong>{s}</strong>

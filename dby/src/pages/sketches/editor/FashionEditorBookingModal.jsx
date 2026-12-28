@@ -13,6 +13,7 @@ import BookingReferenceInput from "../../../components/BookingReferenceInput";
 import { attachBookingImage } from "../../../components/bookingReference";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { bookingRewardEstimate } from "../../Creator/bookingRewards";
+import {BookingMeasurements,CheckoutMeasurements} from "../../Creator/MyMeasurements";
 import DesignerAccess from "../../Creator/DesignerAccess";
 import API from "/src/api/axios";
 import { Link } from "react-router-dom";
@@ -77,6 +78,7 @@ export default function FashionEditorBookingModal({
   const [loadingDesigners, setLoadingDesigners] = useState(false);
   const [designerId, setDesignerId] = useState("");
   const [brief, setBrief] = useState("");
+  const [measurements,setMeasurements] = useState(null);
   const [referenceFile, setReferenceFile] = useState(null);
   const [price, setPrice] = useState("");
   const [deadline, setDeadline] = useState("");
@@ -138,6 +140,7 @@ export default function FashionEditorBookingModal({
       setDesignerId("");
       setBrief("");
       setReferenceFile(null);
+      setMeasurements(null);
       setPrice("");
       setDeadline("");
       setScheduledAt("");
@@ -246,6 +249,9 @@ export default function FashionEditorBookingModal({
       if (!designerId || !designers.some((item) => item.id === designerId)) {
         setError("Select an eligible designer."); return;
       }
+      if (measurements && (!measurements.share || measurements.designerId!==designerId)) {
+        setError("Confirm or remove your measurements before checkout."); return;
+      }
       if (brief.trim().length < 20) { setError("Your project brief needs at least 20 characters."); return; }
       const dollars = Number(price);
       if (!Number.isFinite(dollars) || dollars < 0.5 || Math.round(dollars * 100) < 50) {
@@ -278,6 +284,7 @@ export default function FashionEditorBookingModal({
         preparedRequestRef.current = {
           client_request_id: globalThis.crypto.randomUUID(),
           receiver_id: designerId,
+          ...(measurements?.share ? {measurements} : {}),
           booking_type: "commission",
           editor_project_id: editorProjectId,
           editor_project_version: version,
@@ -309,7 +316,7 @@ export default function FashionEditorBookingModal({
     } finally {
       setBusy(false);
     }
-  }, [applyCheckout, busy, designerId, designers, brief, referenceFile, price, deadline, scheduledAt, onSaveProject, onComplete, previewDataUrl]);
+  }, [applyCheckout, busy, designerId, designers, brief, measurements, referenceFile, price, deadline, scheduledAt, onSaveProject, onComplete, previewDataUrl]);
 
   const confirmPayment = useCallback(async () => {
     if ((!stripePaymentSucceeded && appointment.blocked) || busy || !stripeRef.current || !elementsRef.current || !booking?.id || !paymentReady) return;
@@ -410,7 +417,7 @@ export default function FashionEditorBookingModal({
               </div>
               <div>
                 <label htmlFor="booking-designer" className={LABEL}>Choose an approved designer *</label>
-                <select id="booking-designer" required value={designerId} onChange={(event) => {setScheduledAt("");setDesignerId(event.target.value);}} disabled={loadingDesigners || busy || !!preparedRequestRef.current} className={INPUT}>
+                <select id="booking-designer" required value={designerId} onChange={(event) => {setMeasurements(null);setScheduledAt("");setDesignerId(event.target.value);}} disabled={loadingDesigners || busy || !!preparedRequestRef.current} className={INPUT}>
                   <option value="">{loadingDesigners ? "Loading designers…" : "Select a designer"}</option>
                   {designers.map((designer) => <option key={designer.id} value={designer.id}>{designer.full_name || "Designer"} {designer.tier ? `(${designer.tier})` : ""}</option>)}
                 </select>
@@ -429,6 +436,9 @@ export default function FashionEditorBookingModal({
                 onExtend={(slot,date)=>{setDeadline(date);setScheduledAt(slot);}}
                 disabled={busy || !!preparedRequestRef.current} revision={availabilityRevision} />
               {Number(price) > 0 && <p className="text-sm text-muted">{bookingRewardEstimate(price)}</p>}
+              {selectedDesigner && <BookingMeasurements key={designerId} designerId={designerId}
+                name={selectedDesigner.full_name} value={measurements} change={setMeasurements}
+                disabled={busy || !!preparedRequestRef.current} />}
               {selectedDesigner && <DesignerAccess id={designerId} projectOnly={scheduledAt==="none"} />}
               {selectedDesigner && <p className="text-xs text-muted">Selected: <span className="font-semibold text-ink">{selectedDesigner.full_name}</span>. Your booking price and deadline must already be agreed.</p>}
               <p className="rounded-md border border-line bg-subtle p-3 text-xs leading-5 text-action">Your draft is private. An appointment is only reserved after payment.</p>
@@ -439,6 +449,7 @@ export default function FashionEditorBookingModal({
             <div className="space-y-4">
               {!stripePaymentSucceeded && !cancelUnconfirmed && <>
                 <AppointmentPicker {...appointment.picker} disabled={busy || paypalPrepared} />
+                <CheckoutMeasurements value={measurements}/>
                 {paymentSummary && <CheckoutSummary payment={paymentSummary} bookingId={booking.id} saving={appointment.saving} format={formatDollars} />}
                 <BookingPayPal checkoutVersion={paymentSummary.checkoutVersion} selected={paypalSelected} onSelect={selectPaypal} bookingId={booking.id} total={paymentSummary.totalCharged}
                   order={paypalOrder} prepared={paypalPrepared} blocked={appointment.blocked}

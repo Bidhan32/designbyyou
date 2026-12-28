@@ -706,13 +706,15 @@ async function returnExistingBookingResponse(res, booking, context) {
       )
     : !savedSnapshot;
   const referenceMatch = await db.query(
-    `SELECT (stored IS NOT DISTINCT FROM $2::jsonb OR stored = $3::jsonb) AS matches
+    `SELECT (stored IS NOT DISTINCT FROM $2::jsonb OR stored = $3::jsonb)
+       AND ((SELECT snapshot FROM public.booking_measurements WHERE booking_id=$1)
+            IS NOT DISTINCT FROM $4::jsonb) AS matches
        FROM (SELECT (SELECT reference FROM public.booking_tool_references
                       WHERE booking_id = $1 AND kind = 'initial') AS stored) AS existing`,
     [booking.id, context.toolReference ? JSON.stringify(context.toolReference) : null,
-     context.originalReference ? JSON.stringify(context.originalReference) : null]);
+     context.originalReference ? JSON.stringify(context.originalReference) : null, context.measurements || null]);
   if (!referenceMatch.rows[0].matches) {
-    return sendError(res, 409, "The booking request already has a different tool reference.", "CLIENT_REQUEST_ID_REUSED");
+    return sendError(res, 409, "The booking request already has different attachments or measurements.", "CLIENT_REQUEST_ID_REUSED");
   }
   if (!sameEditorAttachment) {
     return sendError(res, 409,
@@ -1914,6 +1916,8 @@ CREATE P2P BOOKING
 =========================================================
 */
 
+const {bookingSnapshot} = require("../services/bodyMeasurements");
+
 exports.createP2PBooking = async (req, res) => {
   const creatorId = getAuthenticatedUserId(req);
 
@@ -2054,12 +2058,17 @@ exports.createP2PBooking = async (req, res) => {
 
   const bookingId = clientRequestId;
 
+  const measurements = bookingSnapshot(body.measurements, receiverId);
+  if (measurements === false) {
+    return sendError(res, 400, "Review the measurements and confirm the selected designer.");
+  }
   const toolReference = body.tool_reference == null ? null : await sanitizeReference(body.tool_reference, { allowUpload: true });
   if (toolReference === false) {
     return sendError(res, 400, "The booking reference is invalid. Choose the image again.");
   }
 
   const requestContext = {
+    measurements,
     toolReference,
     // Older bookings stored the validated preview before server-side re-encoding.
     originalReference: body.tool_reference,
@@ -2553,6 +2562,10 @@ exports.createP2PBooking = async (req, res) => {
 
         // Create the immutable booking-specific design copy atomically with the booking.
         // No Showcase publication and no public preview are created here.
+        if (measurements) {
+          await client.query("INSERT INTO public.booking_measurements (booking_id,snapshot) VALUES ($1,$2::jsonb)",
+            [bookingId, measurements]);
+        }
         if (toolReference) {
           await client.query(
             "INSERT INTO public.booking_tool_references (booking_id, kind, reference) VALUES ($1, 'initial', $2::jsonb)",
@@ -3087,6 +3100,7 @@ exports.getBookingDesignSnapshot = async (req, res) => {
     const result = await db.query(
       `SELECT s.id, s.booking_id, s.design_title, s.snapshot_data,
               s.source_project_version, s.source_schema_version, s.created_at
+              , (SELECT snapshot FROM public.booking_measurements WHERE booking_id=b.id) AS measurements
               , (SELECT jsonb_agg(r.reference ORDER BY r.kind DESC)
                    FROM public.booking_tool_references r WHERE r.booking_id = b.id) AS tool_references
          FROM public.bookings b LEFT JOIN public.booking_design_snapshots s ON b.id = s.booking_id
@@ -3095,7 +3109,7 @@ exports.getBookingDesignSnapshot = async (req, res) => {
          LIMIT 1`,
       [bookingId, userId],
     );
-    if (!result.rows[0]?.id && !result.rows[0]?.tool_references) {
+    if (!result.rows[0]?.id && !result.rows[0]?.tool_references && !result.rows[0]?.measurements) {
       // Do not disclose whether an unrelated booking or private snapshot exists.
       return sendError(res, 404, "The booking design snapshot was not found.",
         "BOOKING_DESIGN_NOT_FOUND");
@@ -4755,6 +4769,7 @@ exports.getBookingPayment = async (req, res) => {
   if (!isUuid(id)) return sendError(res, 400, 'A valid booking ID is required.');
   try {
     const result = await db.query(`SELECT b.*, u.full_name AS designer_name,
+      (SELECT snapshot FROM public.booking_measurements WHERE booking_id=b.id) AS measurements,
       u.approval_status AS designer_approval, u.is_email_verified AS designer_verified
       FROM bookings b JOIN users u ON u.id=b.designer_id
       WHERE b.id=$1 AND b.creator_id=$2`, [id, getAuthenticatedUserId(req)]);

@@ -48,16 +48,33 @@ test("checkout, escrow, designer views and settlement agree across a tier upgrad
   const controller=app.load("controllers/P2PBookingController.js");
   const wallet=app.load("controllers/designerFinanceController.js");
   async function call(fn,id,params={},body={}) {
-    const res={status(code){this.code=code;return this;},json(value){this.body=value;return this;}};
+    const res={set(){return this},status(code){this.code=code;return this;},json(value){this.body=value;return this;}};
     await fn({user:{id,role:id===designer?"designer":"creator"},params,query:{},body},res);
     assert.ok([200,201].includes(res.code),res.body?.message);
     return res.body;
   }
-  const checkout=await call(controller.createP2PBooking,creator,{},{
+  const snapshot={unit:"in",cm:{chest:101.6},fit:"regular",size:null,weightKg:null};
+  const request={
+    measurements:{...snapshot,designerId:designer,share:true},
     receiver_id:designer,client_request_id:randomUUID(),agreed_price:"1000.00",booking_type:"commission",
     brief_text:"Fixture with a sufficiently detailed brief.",deadline:new Date(Date.now()+7*86400000).toISOString(),
-  });
+  };
+  const attempt=async (patch,code)=>{
+    const res={status(n){this.code=n;return this},json(data){this.data=data;return this}};
+    await controller.createP2PBooking({user:{id:creator,role:"creator"},body:{...request,measurements:patch}},res);
+    assert.equal(res.code,code,res.data?.message);
+  };
+  for(const patch of [{share:false},{designerId:creator},{cm:{chest:-1}},{unknown:1}])
+    await attempt({...request.measurements,...patch},400);
+  const checkout=await call(controller.createP2PBooking,creator,{},request);
   const id=checkout.booking.id;
+  await attempt(null,409);
+  await attempt({...request.measurements,size:"XL"},409);
+  assert.equal((await call(controller.createP2PBooking,creator,{},request)).booking.id,id);
+  assert.deepEqual((await call(controller.getBookingDesignSnapshot,creator,{id})).data.measurements,snapshot);
+  const resume={set(){return this},json(data){this.data=data}};
+  await controller.getBookingPayment({user:{id:creator,role:"creator",isEmailVerified:true},params:{id}},resume);
+  assert.deepEqual(resume.data.booking.measurements,snapshot);
   assert.equal(intent.amount,110000);
   assert.equal(checkout.payment.accessFee,100);
   assert.equal(checkout.payment.connectionFee,0);
@@ -72,7 +89,12 @@ test("checkout, escrow, designer views and settlement agree across a tier upgrad
   await call(controller.checkPayment,creator,{id},{expected_total_cents:110000,checkout_version:checkout.payment.checkoutVersion});
   const paid=await controller.processEscrowLockInternal({...intent,status:"succeeded",amount_received:intent.amount},db);
   assert.equal(paid.success,true,paid.reason);
+  assert.deepEqual((await call(controller.getBookingDesignSnapshot,designer,{id})).data.measurements,snapshot);
+  const other={set(){return this},status(code){this.code=code;return this},json(){return this}};
+  await controller.getBookingDesignSnapshot({user:{id:randomUUID(),role:"designer"},params:{id}},other);
+  assert.equal(other.code,404);
   const checkPrivate = row => {
+    assert.equal(Object.hasOwn(row,"measurements"),false);
     for (const key of ["membership_terms","agreed_price","gross_amount","platform_fee_deducted","designer_share_percent","creator_reward_points"]) {
       assert.equal(Object.hasOwn(row,key),false,key);
     }

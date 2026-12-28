@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import API from "../api/axios";
+import { MeasurementSummary } from "../pages/Creator/MyMeasurements";
 import PackReview from "./PackReview";
 
 export default function BookingDesignAttachment({ bookingId }) {
@@ -31,7 +32,12 @@ function Attachment({ bookingId }) {
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
-  return <>{snapshot.tool_references?.map((reference, index) => <section key={index} className="mt-5 rounded-md border border-line p-4">
+  return <>{snapshot.measurements && <details className="body-card mt-5">
+    <summary>Body measurements for this booking</summary>
+    <p>These are body measurements, not finished garment dimensions. Changes to the creator's profile do not affect this copy.</p>
+    <MeasurementSummary saved={snapshot.measurements}/>
+  </details>}
+  {snapshot.tool_references?.map((reference, index) => <section key={index} className="mt-5 rounded-md border border-line p-4">
     <h3 className="font-semibold">{reference.tool} reference</h3>
     {reference.pack && <PackReview bookingId={bookingId} original={reference}/>}
     <div className="mt-2 flex flex-wrap gap-3">{reference.images.filter(image=>!reference.pack||image.label==="Uploaded reference").map(image => <figure key={image.label}>

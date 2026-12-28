@@ -17,7 +17,8 @@ for (const role of ["Creator","Designer"]) test(role+" can rename with a photo a
   const user={role:role.toLowerCase(),id:"fixture",full_name:"Original",email:"test@example.invalid",
     portfolio_url:"legacy.invalid",starting_rate:100,whatsapp_number:"legacy",city:"Kathmandu"};
   global.fixture={
-    api:{defaults:{baseURL:"/api"},get:async url=>({data:{data:url==="/auth/me"?{...user}:{}}}),
+    api:{defaults:{baseURL:"/api"},get:async url=>url==="/creators/measurements"
+      ? {data:{cm:{},unit:"cm",revision:0}} : {data:{data:url==="/auth/me"?{...user}:{}}},
       async save(path,data){
         calls.push([path,...data.keys()]);
         user.full_name=data.get("full_name");
@@ -31,6 +32,7 @@ for (const role of ["Creator","Designer"]) test(role+" can rename with a photo a
   const bundle=await esbuild.build({
     entryPoints:[path.resolve(__dirname,"../src/pages",role,filename+".jsx")],
     jsx:"automatic",bundle:true,write:false,platform:"node",format:"cjs",packages:"external",define:{"import.meta.env":"{}"},
+    loader:{".css":"empty"},
     plugins:[{name:"profiles",setup(build){
       build.onResolve({filter:/^\.\.\//},a=>({path:a.path,namespace:"mock"}));
       build.onLoad({filter:/.*/,namespace:"mock"},a=>({contents:

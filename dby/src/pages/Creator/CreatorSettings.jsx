@@ -1,4 +1,5 @@
 import { optimizeImage } from "../../components/optimizeImage.js";
+import MyMeasurements from "./MyMeasurements";
 "use strict";
 
 /*
@@ -1622,6 +1623,8 @@ export default function CreatorSettings() {
             />
           )}
         </section>
+
+        {user?.role === "creator" && <MyMeasurements key={user.id} editable />}
 
         {/*=================================================
         Creator Profile Form

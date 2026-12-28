@@ -93,6 +93,7 @@ import {
 import { Link, useLocation, useNavigate } from "react-router-dom";
 
 import API from "../../api/axios";
+import MyMeasurements from "./MyMeasurements";
 
 import { useAuth } from "../../context/AuthContext.helpers.js";
 
@@ -1604,6 +1605,8 @@ export default function CreatorProfile() {
             <p>{error}</p>
           </div>
         )}
+
+        {currentUser?.role === "creator" && <MyMeasurements key={currentUser.id} />}
 
         {/*=================================================
         Contract Statistics

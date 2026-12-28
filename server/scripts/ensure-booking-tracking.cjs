@@ -7,7 +7,7 @@ async function ensureTracking(client) {
   const migrations=loadMigrations(path.join(__dirname,"../database/migrations"));
   const {pending}=await migrationStatus(client,migrations);
   const allowed=["0061_booking_tracking.sql","0062_tracking_notifications.sql","0063_project_updates.sql","0064_paypal_expiry_checks.sql","0065_paypal_expiry_review.sql","0066_shared_tryon_allowance.sql",
-    "0067_design_gallery_labels.sql","0068_ai_credit_packs.sql","0069_credit_payment_checks.sql","0070_technical_pack_reviews.sql","0071_guest_image_trials.sql","0072_guest_image_signup.sql"];
+    "0067_design_gallery_labels.sql","0068_ai_credit_packs.sql","0069_credit_payment_checks.sql","0070_technical_pack_reviews.sql","0071_guest_image_trials.sql","0072_guest_image_signup.sql","0073_creator_measurements.sql","0074_booking_measurements.sql"];
   if (pending.some(name=>allowed.includes(name))) {
     if (pending.some(name=>!allowed.includes(name))) throw new Error("Unrelated migrations pending. Review db:status before deploying.");
     await applyMigrations(client,migrations);
@@ -15,6 +15,8 @@ async function ensureTracking(client) {
   const {rows:[state]}=await client.query(`SELECT to_regprocedure('public.shared_tryon_usage(uuid)') IS NOT NULL AND
     EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='guest_image_trials' AND column_name='claimed_by') AND
     to_regclass('public.booking_pack_reviews') IS NOT NULL AND
+    to_regclass('public.booking_measurements') IS NOT NULL AND
+    to_regclass('public.creator_measurements') IS NOT NULL AND
     to_regclass('public.technical_pack_history') IS NOT NULL AND
     to_regclass('public.ai_credit_checks_due') IS NOT NULL AND
     to_regprocedure('public.pack_balance(uuid)') IS NOT NULL AND
