@@ -1100,13 +1100,15 @@ export default function CreatorSettings() {
 
       const whatsappEnabled = Boolean(form.whatsapp_contact_enabled);
 
-      if (fullName.length < 2) {
-        setProfileError("Creator name must contain at least 2 characters.");
-
+      const nameChanged = fullName !== cleanText(user?.full_name);
+      if (nameChanged && (fullName.length < 2 || fullName.length > 120 || !/[\p{L}\p{N}]/u.test(fullName))) {
+        setProfileError("Enter a public name with 2-120 characters including a letter or number.");
         return;
       }
+      const contactChanged = whatsappNumber !== cleanText(user?.whatsapp_number) ||
+        whatsappEnabled !== toBoolean(user?.whatsapp_contact_enabled, false);
 
-      if (whatsappNumber && !WHATSAPP_E164_REGEX.test(whatsappNumber)) {
+      if (contactChanged && whatsappNumber && !WHATSAPP_E164_REGEX.test(whatsappNumber)) {
         setProfileError(
           "WhatsApp number must use international format, for example +9779812345678.",
         );
@@ -1114,7 +1116,7 @@ export default function CreatorSettings() {
         return;
       }
 
-      if (whatsappEnabled && !whatsappNumber) {
+      if (contactChanged && whatsappEnabled && !whatsappNumber) {
         setProfileError(
           "Add a WhatsApp number before enabling booking contact sharing.",
         );
@@ -1127,19 +1129,21 @@ export default function CreatorSettings() {
       try {
         const formData = new FormData();
 
-        formData.append("full_name", fullName);
-
-        formData.append("company_name", companyName);
-
-        formData.append("preferred_category", category);
-
-        formData.append("default_dimensions", dimensions);
-
-        formData.append("brand_guidelines_summary", guidelines);
-
-        formData.append("whatsapp_number", whatsappNumber);
-
-        formData.append("whatsapp_contact_enabled", String(whatsappEnabled));
+        const fields = {
+          full_name: fullName,
+          company_name: companyName,
+          preferred_category: category,
+          default_dimensions: dimensions,
+          brand_guidelines_summary: guidelines,
+        };
+        for (const [field, value] of Object.entries(fields)) {
+          if (value !== cleanText(user?.[field])) formData.append(field, value);
+        }
+        if (contactChanged) {
+          formData.append("whatsapp_number", whatsappNumber);
+          formData.append("whatsapp_contact_enabled", String(whatsappEnabled));
+        }
+        if (!profileImageFile && formData.keys().next().done) return;
 
         if (profileImageFile) {
           formData.append("profile_image", await optimizeImage(profileImageFile, MAX_PROFILE_IMAGE_BYTES));
@@ -1624,11 +1628,13 @@ export default function CreatorSettings() {
         =================================================*/}
 
         <form
+          noValidate
           onSubmit={handleProfileSubmit}
           className="
             mb-7 overflow-hidden rounded-md border border-line bg-subtle
           "
         >
+          <fieldset disabled={profileSaving} className="min-w-0">
           <div
             className="
               flex flex-col gap-5 border-b border-line p-4 sm:flex-row sm:items-center sm:justify-between lg:p-4
@@ -2123,6 +2129,7 @@ export default function CreatorSettings() {
                   : "Profile Saved"}
             </button>
           </div>
+          </fieldset>
         </form>
 
         {/*=================================================

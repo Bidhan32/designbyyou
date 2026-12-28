@@ -449,14 +449,13 @@ const ProfileSetting = () => {
   });
 
   /* =======================================================
-     Keep Form Synced with Auth User
+     Reset only on account change. Selecting a photo must keep unsaved edits.
      ======================================================= */
 
-  useEffect(() => {
-    if (!user) {
-      return;
-    }
-
+  const [formOwner, setFormOwner] = useState(user?.id);
+  if (user && formOwner !== user.id) {
+    setFormOwner(user.id);
+    setSelectedProfileImage(null);
     setFormData({
       full_name: user.full_name || "",
 
@@ -479,12 +478,8 @@ const ProfileSetting = () => {
       whatsapp_contact_enabled: toBoolean(user.whatsapp_contact_enabled, false),
     });
 
-    if (!selectedProfileImage) {
-      setPreviewUrl(
-        resolveImageSrc(user.profile_image_url || user.profile_image || ""),
-      );
-    }
-  }, [user, selectedProfileImage]);
+    setPreviewUrl(resolveImageSrc(user.profile_image_url || user.profile_image || ""));
+  }
 
   /* =======================================================
      Clear Messages on Tab Change
@@ -817,7 +812,7 @@ const ProfileSetting = () => {
         false,
       );
 
-      if (whatsappNumber && !WHATSAPP_E164_REGEX.test(whatsappNumber)) {
+      if (whatsappChanged && whatsappNumber && !WHATSAPP_E164_REGEX.test(whatsappNumber)) {
         setError(
           "WhatsApp number must use international format, for example +9779812345678.",
         );
@@ -827,7 +822,7 @@ const ProfileSetting = () => {
         return;
       }
 
-      if (whatsappEnabled && !whatsappNumber) {
+      if (whatsappChanged && whatsappEnabled && !whatsappNumber) {
         setError(
           "Add a WhatsApp number before enabling booking contact sharing.",
         );
@@ -845,48 +840,29 @@ const ProfileSetting = () => {
         return;
       }
 
+      for (const field of ["starting_rate", "portfolio_url"]) {
+        const input = event.currentTarget.elements.namedItem(field);
+        if ((input.validity.badInput || cleanText(formData[field]) !== cleanText(user?.[field])) &&
+            !input.reportValidity()) return;
+      }
       setProfileSaving(true);
 
       setError("");
 
       setSuccessMessage("");
 
-      const dataToSend = new FormData();
-      if (nameChanged) dataToSend.append("full_name", publicName);
-
-      Object.entries(formData).forEach(([key, value]) => {
-        /*
-         * WhatsApp is handled by
-         * /users/profile below.
-         *
-         * Do not send these fields to
-         * the legacy Designer profile
-         * endpoint.
-         */
-        if (
-          key === "full_name" ||
-          key === "email" ||
-          key === "whatsapp_number" ||
-          key === "whatsapp_contact_enabled"
-        ) {
-          return;
-        }
-
-        if (value !== undefined && value !== null) {
-          dataToSend.append(key, value);
-        }
-      });
-
-      if (selectedProfileImage) {
-        dataToSend.append("profileImage", await optimizeImage(selectedProfileImage, 5 * 1024 * 1024));
-      }
-
       try {
-        /*
-         * Existing Designer fields remain
-         * on the existing Designer profile
-         * endpoint.
-         */
+        const dataToSend = new FormData();
+        if (nameChanged) dataToSend.append("full_name", publicName);
+        for (const field of ["bio", "starting_rate", "portfolio_url", "address_line", "city", "country"]) {
+          if (cleanText(formData[field]) !== cleanText(user?.[field])) {
+            dataToSend.append(field, formData[field]);
+          }
+        }
+        if (selectedProfileImage) {
+          dataToSend.append("profileImage", await optimizeImage(selectedProfileImage, 5 * 1024 * 1024));
+        }
+
         let updatedUser = null;
 
         if (designerProfileChanged) {
@@ -952,7 +928,7 @@ const ProfileSetting = () => {
          * synchronization.
          */
         try {
-          await refreshAuthenticatedDesigner();
+          updatedUser = await refreshAuthenticatedDesigner();
         } catch (refreshError) {
           if (!isCancelledRequest(refreshError)) {
             console.warn(
@@ -971,6 +947,7 @@ const ProfileSetting = () => {
         setFormData((current) => ({
           ...current,
 
+          full_name: updatedUser?.full_name ?? publicName,
           whatsapp_number: whatsappUser?.whatsapp_number ?? whatsappNumber,
 
           whatsapp_contact_enabled:
@@ -997,7 +974,7 @@ const ProfileSetting = () => {
       refreshAuthenticatedDesigner,
       selectedProfileImage,
       setUser,
-      user?.full_name,
+      user,
       whatsappChanged,
     ],
   );
@@ -1438,7 +1415,8 @@ const ProfileSetting = () => {
                   Traditional Profile Information Form
                   =========================================== */}
 
-              <form onSubmit={handleSubmit} className="space-y-10">
+              <form noValidate onSubmit={handleSubmit}>
+                <fieldset disabled={profileSaving} className="min-w-0 space-y-10">
                 {/* =========================================
                     Standard Profile Photo
                     ========================================= */}
@@ -1875,10 +1853,11 @@ const ProfileSetting = () => {
                         Saving Profile
                       </>
                     ) : (
-                      "Update Identity Database"
+                      "Save Profile"
                     )}
                   </button>
                 </div>
+                </fieldset>
               </form>
             </div>
           )}

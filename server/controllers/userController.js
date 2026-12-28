@@ -1,5 +1,5 @@
 "use strict";
-const designerName = require("../services/designerName");
+const validatePublicName = require("../services/designerName");
 
 /**
  * =========================================================
@@ -1069,8 +1069,8 @@ exports.updateProfile = async (req, res) => {
     }
 
     const userRole = normalizeRole(account.role);
-    if (userRole === "designer" && fullName.provided) {
-      const display = await designerName(body.full_name, client);
+    if (fullName.provided && (userRole === "creator" || userRole === "designer")) {
+      const display = await validatePublicName(body.full_name, client);
       if (display.error) {
         await client.query("ROLLBACK");
         return sendError(res, display.status || 400, display.error);
@@ -1096,7 +1096,8 @@ exports.updateProfile = async (req, res) => {
      * sharing enabled
      * but no number exists.
      */
-    if (effectiveWhatsappEnabled && !effectiveWhatsappNumber) {
+    const editingContact = whatsappNumber.provided || whatsappContactEnabled.provided;
+    if (editingContact && effectiveWhatsappEnabled && !effectiveWhatsappNumber) {
       await rollbackQuietly(client);
 
       return sendError(
@@ -1115,7 +1116,7 @@ exports.updateProfile = async (req, res) => {
      * before committing a profile change.
      */
     if (
-      effectiveWhatsappNumber &&
+      editingContact && effectiveWhatsappNumber &&
       !WHATSAPP_E164_REGEX.test(effectiveWhatsappNumber)
     ) {
       await rollbackQuietly(client);
