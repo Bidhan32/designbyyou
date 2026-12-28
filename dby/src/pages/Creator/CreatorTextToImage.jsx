@@ -201,6 +201,8 @@ export default function CreatorTextToImage() {
   // Generation History
   // ------------------------------------------------------
 
+  const [guestPending, setGuestPending] = useState(false);
+  const [transferring, setTransferring] = useState(false);
   const [history, setHistory] = useState([]);
   const [credits, setCredits] = useState(null);
 
@@ -238,11 +240,27 @@ export default function CreatorTextToImage() {
     const list = Array.isArray(response.data?.data) ? response.data.data : [];
 
     setHistory(list);
+    setGuestPending(Boolean(response.data.guestPending));
     setCredits(response.data.credits);
     setHistoryError("");
 
     return list;
   }, []);
+
+  async function resumeGuest() {
+    if (transferring) return;
+    setTransferring(true);
+    try {
+      await API.post(ENDPOINT + "/resume-guest", {});
+      const list = await refreshHistory();
+      const saved = list.find(item => item.guest_preview);
+      if (saved) setJob(saved);
+    } catch {
+      setGuestPending(true);
+    } finally {
+      setTransferring(false);
+    }
+  }
 
   const syncCredits = useCallback(() => { refreshHistory().catch(() => {}); }, [refreshHistory]);
   useRefreshOnReturn(syncCredits);
@@ -265,8 +283,10 @@ export default function CreatorTextToImage() {
         setHistory(list);
         setCredits(response.data.credits);
 
-        // Resume unfinished work only.
-        setJob(list.find(isActive) || null);
+        setGuestPending(Boolean(response.data.guestPending));
+        const latest = list[0]?.guest_preview ? list[0] : null;
+        setJob(list.find(isActive) || latest);
+        if (latest) setPrompt(value => value || latest.prompt);
       })
       .catch((err) => {
         if (!mounted) return;
@@ -1009,6 +1029,13 @@ export default function CreatorTextToImage() {
               )}
             </div>
 
+            {guestPending && <div role="status" className="mt-3 rounded-md border border-line p-3 text-sm">
+              Your guest image is waiting to transfer. Retry within 24 hours of signup. The 10 credits apply only once, when the image is saved.
+              <button type="button" className="block min-h-11 font-semibold underline" disabled={transferring} onClick={resumeGuest}>
+                {transferring ? "Transferring..." : "Retry transfer"}
+              </button>
+            </div>}
+            {job?.guest_preview && <p className="mt-3 text-sm text-muted">Guest image saved to history. 10 starter credits used.</p>}
             {/* Image Preview */}
 
             <div className="relative mt-4 flex min-h-[380px] items-center justify-center overflow-hidden rounded-md bg-subtle dark:bg-surface">

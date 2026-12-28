@@ -20,7 +20,7 @@ function setup(t,replies) {
     const result=replies.shift();
     if(result==="offline") throw Error();
     return new Response(result===200?"image":result==="session"?JSON.stringify({existing:false}):null,
-      {status:result==="session"?200:result,headers:{"Content-Type":"image/webp"}});
+      {status:result==="session"?200:result,headers:{"Content-Type":"image/webp","Content-Disposition":'inline; filename="guest-12345678-abcd-4123-8abc-123456789012.webp"'}});
   };
   w.eval(asset("guest-image.js")+"\n"+asset("home.js"));
   const field=doc.querySelector("#text-to-image");
@@ -47,6 +47,13 @@ test("one generation, enlarged preview, account gates and no sketch submission",
   doc.querySelector("#guest-login").open=false;
   doc.querySelector("#sketch-to-image").form.querySelector("button").click();
   assert.ok(doc.querySelector("#guest-login").open);
+  doc.querySelector("[data-account]").click();
+  const register=Array.from(doc.querySelectorAll("#guest-login a")).find(a=>a.pathname==="/register");
+  register.addEventListener("click",e=>e.preventDefault());
+  register.click();
+  const trial=JSON.parse(doc.defaultView.sessionStorage.getItem("dby:trial"));
+  assert.equal(trial.guestImage,"12345678-abcd-4123-8abc-123456789012");
+  assert.ok(!register.href.includes(trial.guestImage));
   assert.equal(paths.length,4);
 });
 test("uncertain response retries status without spending a second trial",async t=>{

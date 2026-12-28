@@ -143,9 +143,12 @@ async function check(name, run) { await run(); console.log(`PASS ${name}`); chec
   });
   await check("Creator referral is submitted with creator signup", async () => {
     const referral = "A".repeat(32);
-    window.history.replaceState({}, "", `/?ref=${referral}`);
+    const id = "12345678-abcd-4000-8123-123456789012";
+    const guestImage = "12345678-abcd-4000-8123-123456789013";
+    window.history.replaceState({}, "", `/?ref=${referral}&trial=${id}`);
     try {
-      await mount(pages.Register);
+      await mount(pages.Register,{},{"dby:trial":JSON.stringify({id,guestImage,tool:"text-to-image",prompt:"A test dress",created:Date.now()})});
+      assert.ok(container.textContent.includes("leaving 40"));
       assert.ok(container.textContent.includes("you can receive 5 reward points"));
       await input("register-name", "New Creator"); await input("register-email", "creator@example.com");
       await input("register-password", "Password-123"); await input("register-confirm", "Password-123");
@@ -157,6 +160,7 @@ async function check(name, run) { await run(); console.log(`PASS ${name}`); chec
       await submit();
       assert.equal(calls[0][1].get("role"), "creator");
       assert.equal(calls[0][1].get("referral_code"), referral);
+      assert.equal(calls[0][1].get("guest_image_id"),guestImage);
     } finally { window.history.replaceState({}, "", "/"); }
   });
   await check("Verification accepts a full code, rejects wrong codes, and keeps success visible", async () => {

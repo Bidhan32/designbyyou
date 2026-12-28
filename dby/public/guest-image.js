@@ -30,7 +30,9 @@ function guestImageTrial(form, signIn) {
     }).catch(()=>null);
     return session;
   }
-  function show(blob) {
+  function show(blob,disposition) {
+    const id=/guest-([0-9a-f-]{36})\.webp/i.exec(disposition)?.[1];
+    if (id) form.dataset.guestImage=id;
     const image = new Image();
     image.alt="Your generated clothing design";
     image.src=URL.createObjectURL(blob);
@@ -40,7 +42,7 @@ function guestImageTrial(form, signIn) {
     actions.hidden=false;
     used=true;
     checking=false;
-    status.textContent="Your preview is available in this browser for 24 hours. Only your prompt carries over at sign-in.";
+    status.textContent=id ? "Create a creator account within 24 hours to keep this image. After verification, 10 of your 50 starter credits will be used." : "Preview available for 24 hours. Only your prompt carries over.";
   }
   async function check() {
     for(let attempt=0;attempt<40;attempt++) {
@@ -53,7 +55,7 @@ function guestImageTrial(form, signIn) {
         return true;
       }
       if(response.status===200 && response.headers.get("Content-Type")?.startsWith("image/webp")) {
-        show(await response.blob());
+        show(await response.blob(),response.headers.get("Content-Disposition"));
         return true;
       }
       if(response.status!==202) throw Error();

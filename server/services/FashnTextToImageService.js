@@ -126,6 +126,10 @@ async function fetchImageBytes(url, provider) {
 
 async function saveOutputToCloudinary({ outputUrl, provider, creatorId, jobId }) {
   const buffer = await fetchImageBytes(outputUrl, provider);
+  return saveImageBytes({buffer,creatorId,jobId});
+}
+
+function saveImageBytes({buffer,creatorId,jobId,timeout}) {
   const publicId = `t2i_${creatorId}_${jobId}`;
   return new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream({
@@ -135,6 +139,7 @@ async function saveOutputToCloudinary({ outputUrl, provider, creatorId, jobId })
       public_id: publicId,
       resource_type: "image",
       overwrite: false,
+      ...(timeout ? {timeout} : {}),
       secure: true,
     }, (error, result) => {
       if (error) {
@@ -156,4 +161,5 @@ module.exports = {
   ProviderError,
   getTextToImageStatus,
   saveOutputToCloudinary,
+  saveImageBytes,
 };

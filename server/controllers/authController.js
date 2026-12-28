@@ -336,6 +336,9 @@ exports.register = async (req, res) => {
     );
     const createdUser = newUser.rows[0];
     const userId = createdUser.id;
+    if (role === "creator" && body.guest_image_id) {
+      await require("../services/guestImageSignup").bind(client, req, userId);
+    }
     const saveName = await require("../services/registrationNameReady")(client);
     await client.query(`INSERT INTO public.registration_identity_reviews
       (user_id, date_of_birth, city, country, phone, id_document, certificate${saveName ? ", registration_name" : ""})
@@ -585,6 +588,8 @@ exports.verifyEmail = async (req, res) => {
     }
     const verifiedUser = result.rows[0];
     if (normalizeRole(verifiedUser.role) === "creator") {
+      try { await require("../services/guestImageSignup").finish(db,verifiedUser.id); }
+      catch (err) { console.warn("Guest image transfer pending",err.code || err.name); }
       try { await require("../services/creatorReferrals").processOne(verifiedUser.id); }
       catch (err) { console.error("Referral reward will be retried:", err.code || err.name); }
     }

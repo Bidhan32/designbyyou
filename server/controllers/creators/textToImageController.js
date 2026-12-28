@@ -2,6 +2,7 @@
 
 const crypto = require("crypto");
 const db = require("../../config/db");
+const guestSignup = require("../../services/guestImageSignup");
 const credits = require("../../services/textImageCredits");
 const fal = require("../../services/FalTextToImageService");
 const textImages = require("../../services/FashnTextToImageService");
@@ -27,6 +28,7 @@ function publicJob(row) {
   return {
     id: row.id,
     prompt: row.prompt,
+    guest_preview: row.guest_preview === true,
     aspect_ratio: row.aspect_ratio,
     generation_mode: row.generation_mode,
     resolution: row.resolution,
@@ -41,7 +43,7 @@ function publicJob(row) {
   };
 }
 
-const FIELDS = `id, prompt, aspect_ratio, generation_mode, resolution, num_images,
+const FIELDS = `id, guest_preview, prompt, aspect_ratio, generation_mode, resolution, num_images,
   status, result_urls, credits_used, paid_credit_period, free_credit_month, error_message, created_at, updated_at, completed_at`;
 
 exports.start = async (req, res) => {
@@ -143,6 +145,17 @@ exports.start = async (req, res) => {
   }
 };
 
+exports.resumeGuest = async (req, res) => {
+  const id = creator(req);
+  if (!id) return fail(res,403,"CREATOR_REQUIRED","Sign in as a creator.");
+  try {
+    await guestSignup.finish(db,id);
+    return res.json({pending:await guestSignup.hasPending(db,id)});
+  } catch {
+    return fail(res,503,"TRANSFER_PENDING","Your guest image is still pending. Try again in a minute.");
+  }
+};
+
 exports.history = async (req, res) => {
   const creatorId = creator(req);
   if (!creatorId) return fail(res, 403, "CREATOR_REQUIRED", "A signed-in Creator account is required.");
@@ -150,11 +163,12 @@ exports.history = async (req, res) => {
   try {
     client = await db.connect();
     await client.query("BEGIN");
+    const guestPending = await guestSignup.hasPending(client,creatorId);
     const funds = await credits.balance(client, creatorId);
     const result = await client.query(`SELECT ${FIELDS} FROM public.creator_text_to_image_jobs
       WHERE creator_id=$1 ORDER BY created_at DESC LIMIT 30`, [creatorId]);
     await client.query("COMMIT");
-    return res.status(200).json({ status: "success", data: result.rows.map(publicJob), credits: { available: funds.available, cost: credits.COST } });
+    return res.status(200).json({ status: "success", data: result.rows.map(publicJob), guestPending, credits: { available: funds.available, cost: credits.COST } });
   } catch (error) {
     if (client) await client.query("ROLLBACK").catch(() => {});
     console.error("[TextToImage] History query failed:", error.code || error.message);

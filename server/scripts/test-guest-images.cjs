@@ -1,17 +1,17 @@
-// Run against a disposable local PostgreSQL cluster with role guesttest on port 57342.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const {Pool} = require("pg");
+const {sandboxDatabase}=require("./support/sandbox-database.cjs");
+const {isolatedServer}=require("./support/isolated-app.cjs");
 const express = require("express");
 const images = require("../services/guestImages");
 const routes = require("../routes/guestImageRoutes");
 
 test("guest images are private, bounded and never double-submitted",async t=>{
   Object.assign(process.env,{NODE_ENV:"test",JWT_SECRET:"guest-test",FAL_KEY:"mock",TEXT_TO_IMAGE_ENABLED:"true",GUEST_IMAGE_DAILY_LIMIT:"2"});
-  const db=new Pool({host:"127.0.0.1",port:57342,user:"guesttest",database:"postgres"});
-  t.after(()=>db.end());
-  await db.query(fs.readFileSync(require.resolve("../database/migrations/0071_guest_image_trials.sql"),"utf8"));
+  require("dotenv").config({quiet:true});
+  const sandbox=await sandboxDatabase();
+  const db=sandbox.pool;
+  t.after(()=>sandbox.dispose());
   let submissions=0;
   const provider={
     async startTextToImage(input) {
@@ -44,8 +44,65 @@ test("guest images are private, bounded and never double-submitted",async t=>{
   assert.deepEqual(results.map(r=>r.status).sort(),[202,429]);
   assert.equal(submissions,1);
   assert.equal((await call("status",b)).status,204);
-  assert.equal(await (await call("status",a)).text(),"webp");
+  const result=await call("status",a);
+  assert.equal(await result.text(),"webp");
+  const guest_image_id=result.headers.get("content-disposition").match(/guest-([a-f0-9-]+)\.webp/)[1];
   assert.equal((await call("generate",a,prompt)).status,429);
+  process.env.IDENTITY_DOCUMENT_KEY=require("crypto").randomBytes(32).toString("hex");
+  process.env.OTP_SECRET=require("crypto").randomBytes(32).toString("hex");
+  let code,uploads=0;
+  const storage=async ({buffer})=>{
+    uploads++;
+    assert.equal(buffer.toString(),"webp");
+    return {url:"https://example.invalid/result.webp",publicId:"fixture"};
+  };
+  const appModules=isolatedServer({db,stripe:{},overrides:{
+    "utils/sendMail.js":async()=>{},
+    "utils/emailTemplate.js":{otpTemplate:(_,otp)=>{code=otp;return "test"}},
+    "services/FashnTextToImageService.js":{saveImageBytes:storage}
+  }});
+  const auth=appModules.load("controllers/authController.js");
+  const signup=appModules.load("services/guestImageSignup.js");
+  const tool=appModules.load("controllers/creators/textToImageController.js");
+  const invoke=(handler,req)=>handler(req,{status(n){this.code=n;return this},json(value){return {code:this.code,...value}}});
+  const image=await require("sharp")({create:{width:10,height:10,channels:3,background:"#fff"}}).png().toBuffer();
+  const email="guest@example.invalid";
+  const register=cookie=>invoke(auth.register,{headers:{cookie},files:{identityDocument:[{buffer:image}]},
+    body:{role:"creator",full_name:"Guest User",email,password:"password123",confirm_password:"password123",
+      date_of_birth:"1990-02-28",city:"Kathmandu",country:"Nepal",phone:"+9779812345678",guest_image_id}});
+  assert.equal((await register(b)).code,400);
+  await db.query("UPDATE guest_image_trials SET created_at=now()-interval '25 hours' WHERE id=$1",[guest_image_id]);
+  assert.equal((await register(a)).code,400);
+  await db.query("UPDATE guest_image_trials SET created_at=now() WHERE id=$1",[guest_image_id]);
+  const account=await register(a);
+  assert.equal(account.code,201,account.message);
+  const user={id:account.userId,role:"creator"};
+  assert.equal((await call("status",a)).status,410);
+  assert.equal(await signup.finish(db,user.id),false);
+  assert.equal(uploads,0);
+  const verify=()=>invoke(auth.verifyEmail,{body:{email,otp:String(code)}});
+  assert.equal((await verify()).code,200);
+  assert.equal((await verify()).code,200);
+  const history=await invoke(tool.history,{user});
+  assert.equal(history.credits.available,40);
+  assert.equal(history.data.length,1);
+  assert.equal(history.data[0].guest_preview,true);
+  assert.equal(history.data[0].prompt,prompt.prompt);
+  assert.equal(Number(history.data[0].credits_used),10);
+  assert.equal(uploads,1);
+  assert.equal(submissions,1);
+  const second=require("crypto").randomUUID();
+  await db.query("INSERT INTO users(id,full_name,email,role,password_hash,is_email_verified) VALUES ($1,'Second','second@example.invalid','creator','fixture',true)",[second]);
+  const other={user:{id:second,role:"creator"}};
+  assert.equal((await invoke(tool.history,other)).credits.available,50);
+  await db.query("INSERT INTO guest_image_trials(id,visitor,network,state,claimed_by,claimed_at,preview,created_at) VALUES(gen_random_uuid(),'retry-user','fixture','ready',$1,now(),$2,now()-interval '25 hours')",[second,Buffer.from("webp")]);
+  await assert.rejects(signup.finish(db,second,async()=>{throw Error("offline")}));
+  assert.equal((await invoke(tool.history,other)).credits.available,50);
+  await db.query("UPDATE guest_image_trials SET retry_after=NULL WHERE claimed_by=$1",[second]);
+  const retries=await Promise.all([signup.finish(db,second),signup.finish(db,second)]);
+  assert.equal(retries.filter(Boolean).length,1);
+  assert.equal((await invoke(tool.history,other)).credits.available,40);
+  assert.equal(uploads,2);
   const ids=await Promise.all(["one","two"].map(v=>images.reserve(db,v,"test",2)));
   assert.equal(ids.filter(Boolean).length,1);
   await db.query("UPDATE guest_image_trials SET created_at=now()-interval '25 hours'");

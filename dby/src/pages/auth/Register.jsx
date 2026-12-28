@@ -1,5 +1,5 @@
 import {Palette,Scissors} from "lucide-react";
-import { trialAuthPath } from "../../guestTrial";
+import { currentTrial, trialAuthPath } from "../../guestTrial";
 import GuestDesignReturn from "./GuestDesignReturn";
 import { optimizeImage } from "../../components/optimizeImage.js";
 "use strict";
@@ -28,6 +28,10 @@ Registration Page
 =========================================================*/
 const Register = () => {
   const navigate = useNavigate();
+  const [guestImage] = useState(() => {
+    const trial = currentTrial();
+    return trial?.tool === "text-to-image" && !trial.owner ? trial.guestImage : null;
+  });
   const [initialStyle] = useState(() =>
     (new URLSearchParams(window.location.search).get("style") || "").slice(0, 120)
   );
@@ -236,6 +240,7 @@ const Register = () => {
       payload.append("password", formData.password);
       payload.append("confirm_password", formData.confirm_password);
       payload.append("role", role);
+      if (guestImage && role === "creator") payload.append("guest_image_id",guestImage);
       if (role === "creator" && referralCode) payload.append("referral_code", referralCode);
       payload.append("date_of_birth", formData.date_of_birth);
       payload.append("phone", formData.phone.trim());
@@ -358,6 +363,10 @@ const Register = () => {
         </label>)}</div>
       </fieldset>
       {formData.role === "designer" && <p className="auth-help">Verify your email after signing up. An admin must approve your designer account before you can sign in.</p>}
+      {guestImage && formData.role === "creator" && <p className="auth-help">
+        Verify your email within 24 hours to keep your guest image in Text to Image history.
+        The image uses 10 of your 50 starter credits, leaving 40. No new image will be generated.
+      </p>}
       {referralCode && formData.role === "creator" && <p className="auth-help">You were invited by a creator. After email verification and ID approval, you can receive 5 reward points. <button type="button" className="underline" onClick={() => setReferralCode("")}>Remove referral</button></p>}
       <AuthField id="register-name" label="Full name" name="full_name" value={formData.full_name} onChange={handleChange} autoComplete="name" maxLength={150} required disabled={loading} />
       <AuthField id="register-email" label="Email address" name="email" type="email" value={formData.email} onChange={handleChange} autoComplete="email" inputMode="email" placeholder="you@example.com" required disabled={loading} />

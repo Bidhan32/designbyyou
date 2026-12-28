@@ -20,10 +20,10 @@ async function preview(url) {
 }
 
 async function cleanup(db) {
-  await db.query(`UPDATE guest_image_trials SET state='failed', request_id=NULL
+  await db.query(`UPDATE guest_image_trials SET state='failed', request_id=NULL, prompt=NULL
     WHERE state='running' AND created_at < now()-interval '15 minutes'`);
-  await db.query(`UPDATE guest_image_trials SET preview=NULL, network=''
-    WHERE created_at < now()-interval '24 hours' AND (preview IS NOT NULL OR network <> '')`);
+  await db.query(`UPDATE guest_image_trials SET preview=NULL, prompt=NULL, network=''
+    WHERE coalesce(claimed_at,created_at) < now()-interval '24 hours' AND (preview IS NOT NULL OR network <> '' OR prompt IS NOT NULL)`);
   await db.query("DELETE FROM guest_image_trials WHERE created_at < now()-interval '30 days'");
 }
 
@@ -53,13 +53,13 @@ async function reserve(db, visitor, network, limit) {
 }
 
 async function failed(db,id) {
-  await db.query("UPDATE guest_image_trials SET state='failed', request_id=NULL WHERE id=$1 AND state='running'",[id]);
+  await db.query("UPDATE guest_image_trials SET state='failed', request_id=NULL, prompt=NULL WHERE id=$1 AND state='running'",[id]);
 }
 
 async function start(db, provider, id, prompt) {
   try {
     const request = await provider.startTextToImage({prompt,aspectRatio:"3:4",generationMode:"fast"});
-    await db.query("UPDATE guest_image_trials SET request_id=$2 WHERE id=$1 AND state='running'",[id, request]);
+    await db.query("UPDATE guest_image_trials SET request_id=$2, prompt=$3 WHERE id=$1 AND state='running'",[id, request, prompt]);
   } catch (err) {
     await failed(db,id);
     throw err;
@@ -84,8 +84,8 @@ async function status(db, provider, visitor, render=preview) {
       await db.query("UPDATE guest_image_trials SET poll_after=now()+interval '2 seconds' WHERE id=$1 AND state='running'",[job.id]);
     }
   }
-  const {rows:[row]} = await db.query(`SELECT state,
-    CASE WHEN created_at > now()-interval '24 hours' THEN preview END AS preview
+  const {rows:[row]} = await db.query(`SELECT id, state,
+    CASE WHEN claimed_at IS NULL AND created_at > now()-interval '24 hours' THEN preview END AS preview
     FROM guest_image_trials WHERE visitor=$1 AND state <> 'failed'
     AND (state='ready' OR created_at > now()-interval '15 minutes')`, [visitor]);
   return row;

@@ -410,6 +410,8 @@ router.post(
   requireHandler("textToImageController.start", textToImageController.start)
 );
 
+router.post("/ai/text-to-image/resume-guest", requireHandler("textToImageController.resumeGuest", textToImageController.resumeGuest));
+
 router.get("/ai/credits", requireHandler("textToImageController.creditBalance", textToImageController.creditBalance));
 
 router.get(

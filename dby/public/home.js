@@ -109,11 +109,20 @@
   function handoff(form, owner) {
     const id = crypto.randomUUID();
     sessionStorage.setItem(key, JSON.stringify({
-      id, tool: form.dataset.trial, owner,
+      id, tool: form.dataset.trial, owner, guestImage: form.dataset.guestImage,
       prompt: form.querySelector('textarea').value, created: Date.now()
     }));
     return '?trial=' + id;
   }
+
+  document.querySelectorAll('a[href="/register"], a[href="/login"]').forEach(link => {
+    if (dialog.contains(link)) return;
+    link.addEventListener('click',()=>{
+      const preview = document.querySelector('form[data-guest-image]');
+      if (!preview) return;
+      try { link.search=handoff(preview); } catch { link.search=""; }
+    });
+  });
 
   dialog.querySelectorAll('a').forEach(link => {
     link.addEventListener('click', event => {
@@ -134,7 +143,9 @@
     const signIn = () => {
       selected = form;
       dialog.querySelector("h3").textContent = textTool ? "Continue with a creator account" : "Sign in to generate your design";
-      dialog.querySelector("p").textContent = textTool
+      dialog.querySelector("p").textContent = form.dataset.guestImage
+        ? "Create a creator account to keep this image in Text to Image history. You will have 40 of 50 credits left after verification. Existing accounts receive the prompt only."
+        : textTool
         ? "Sign in to use creator tools and book designers. Only your prompt carries over. Generating a new image uses credits."
         : "Continue with a creator account. You can review your prompt before using credits.";
       dialog.querySelector('[role=alert]').hidden = true;
