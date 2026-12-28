@@ -1,3 +1,4 @@
+import { scheduleStatus } from "../../components/statusTimer";
 import { ImagePicker } from "./MyImages";
 import TryOnUsage from "./TryOnUsage";
 import CreatorCreditBalance from "../../components/CreatorCreditBalance";
@@ -302,7 +303,7 @@ export default function MyRunway() {
     if(error)return;
     const controller=new AbortController();
     const options={signal:controller.signal,timeout:90000};
-    let timer;
+    let timer, cancelStatus;
     async function reveal(url){
       const preview=new Image();
       preview.src=url;
@@ -334,7 +335,7 @@ export default function MyRunway() {
           : await API.post(root+"/weekly/"+look.id,{photo_id:photoId,...(look.revision?{revision:look.revision}:{}),...(confirmedFor?.category && confirmedFor.category!=="auto"?{category:confirmedFor.category}:{}),confirm_ten_credits:authorized,retry:look.status==="failed"},options);
         if(controller.signal.aborted)return;
         if(reply.active_job_id){
-          timer=setTimeout(()=>run(reply.active_job_id,true),1800);
+          cancelStatus=scheduleStatus(()=>run(reply.active_job_id,true),1800);
           return;
         }
         if(!jobId || reply.data?.status==="completed")syncUsage();
@@ -348,7 +349,7 @@ export default function MyRunway() {
         }else if(job.status==="failed"){
           throw new Error(job.error_message || "Could not prepare this fitting.");
         }else{
-          timer=setTimeout(()=>run(job.id,blocked),1400);
+          cancelStatus=scheduleStatus(()=>run(job.id,blocked),1400);
         }
       }catch(err){
         if(controller.signal.aborted)return;
@@ -360,14 +361,13 @@ export default function MyRunway() {
     }
     if(existing) run(existing);
     else timer=setTimeout(()=>run(null),220);
-    return ()=>{controller.abort();clearTimeout(timer);};
+    return ()=>{controller.abort();clearTimeout(timer);cancelStatus?.();};
   },[selected,photoId,looks,manage,loaded,error,confirmedFor,result,syncUsage]);
 
   useEffect(()=>{
     if(!waiting){setTick(0);return;}
     if(tick>=fitMessages.length-1)return;
-    const t=setTimeout(()=>setTick(n=>n+1),1700);
-    return ()=>clearTimeout(t);
+    return scheduleStatus(()=>setTick(n=>n+1),1700);
   },[waiting,tick]);
 
   const current=photo && result?.photoId===photoId ? result : null;

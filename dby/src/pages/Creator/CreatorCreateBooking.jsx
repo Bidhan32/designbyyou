@@ -1,4 +1,6 @@
 import { useTheme } from "../../context/ThemeContext.helpers.js";
+import {readBookingReference,removeBookingReference,scheduleStorageKey} from "../../components/bookingDrafts";
+import BookingDraftList from "../../components/BookingDraftList";
 import BookingPriceLines, { CheckoutSummary } from "../../components/BookingPriceLines";
 import useDraftAppointment, { refreshProjectFee } from "../../components/useDraftAppointment";
 import AppointmentPicker from "../../components/AppointmentPicker";
@@ -609,13 +611,7 @@ export default function CreatorCreateBooking() {
   =======================================================*/
 
   const draftId = cleanParam(searchParams, "tool_draft");
-  const toolReference = useMemo(() => {
-    if (!draftId || !user?.id) return null;
-    try {
-      const draft = JSON.parse(sessionStorage.getItem("booking-tool:" + user.id));
-      return draft?.id === draftId ? draft.reference : null;
-    } catch { return null; }
-  }, [draftId, user?.id]);
+  const toolReference = useMemo(() => readBookingReference(user?.id,draftId), [draftId,user?.id]);
 
   const designerIdFromUrl = cleanParam(searchParams, "designer_id");
 
@@ -657,36 +653,26 @@ export default function CreatorCreateBooking() {
   Booking Form
   =======================================================*/
 
-  const [agreedPrice, setAgreedPrice] = useState(
-    budgetFromUrl ? String(budgetFromUrl) : "",
-  );
-
-  // Restore only this browser history entry, never another account or a new booking.
+  // One tab-local form per reference or browser history entry. Never restore consent or file inputs.
   const location = useLocation();
-  const scheduleKey = "booking-schedule:" + user?.id;
-  const entry = location.key + location.pathname + location.search;
+  const entry = draftId ? "tool:"+draftId : location.key + location.pathname + location.search;
+  const scheduleKey = scheduleStorageKey(user?.id,entry);
   const [restored] = useState(() => {
-    if (!user?.id || resumeBookingId) return null;
+    if (!user?.id || resumeBookingId || (draftId&&!toolReference)) return null;
     try {
-      const previous = JSON.parse(sessionStorage.getItem(scheduleKey));
+      const previous = JSON.parse(sessionStorage.getItem(scheduleKey) ?? sessionStorage.getItem("booking-schedule:"+user.id));
       return previous?.entry === entry && previous.designer &&
         (!designerIdFromUrl || previous.designer === designerIdFromUrl) ? previous : null;
     } catch { return null; }
   });
+  const [agreedPrice, setAgreedPrice] = useState(restored?.agreedPrice ?? (budgetFromUrl ? String(budgetFromUrl) : ""));
+  const [brief, setBrief] = useState(restored?.brief || "");
+  const [saveFailed, setSaveFailed] = useState(false);
   const [deadline, setDeadline] = useState(restored?.deadline || "");
 
   const [availabilityRevision, refreshAvailability] = useState(0);
   const [scheduledAt, setScheduledAt] = useState(restored?.scheduledAt || "");
 
-  useEffect(() => {
-    const designer = designerId(selectedDesigner);
-    if (!designer || !user?.id || resumeBookingId) return;
-    try {
-      sessionStorage.setItem(scheduleKey, JSON.stringify({ entry, designer, deadline, scheduledAt }));
-    } catch { /* Checkout drafts still persist on the server. */ }
-  }, [scheduleKey, entry, selectedDesigner, deadline, scheduledAt, user?.id, resumeBookingId]);
-
-  const [brief, setBrief] = useState("");
   const [measurementDraft,setMeasurementDraft] = useState(null);
   const recipient = selectedDesigner && designerId(selectedDesigner);
   const measurements = recipient && measurementDraft?.designerId === recipient ? measurementDraft : null;
@@ -705,7 +691,7 @@ export default function CreatorCreateBooking() {
   retries of the same booking request.
   =======================================================*/
 
-  const clientRequestIdRef = useRef(null);
+  const clientRequestIdRef = useRef(restored?.requestId || null);
 
   if (!clientRequestIdRef.current) {
     clientRequestIdRef.current = createClientRequestId();
@@ -716,6 +702,16 @@ export default function CreatorCreateBooking() {
   =======================================================*/
 
   const [createdBooking, setCreatedBooking] = useState(null);
+  useEffect(() => {
+    const designer = designerId(selectedDesigner);
+    if (!designer || !user?.id || resumeBookingId || createdBooking || (draftId&&!toolReference)) return;
+    try {
+      sessionStorage.setItem(scheduleKey, JSON.stringify({entry,designer,deadline,scheduledAt,agreedPrice,brief,
+        requestId:clientRequestIdRef.current}));
+      setSaveFailed(false);
+    } catch { setSaveFailed(true); }
+  }, [scheduleKey,entry,selectedDesigner,deadline,scheduledAt,agreedPrice,brief,user?.id,resumeBookingId,
+    createdBooking,draftId,toolReference]);
 
   const [checkoutKey, setCheckoutKey] = useState("");
   const stripePromise = useMemo(() => checkoutKey ? loadStripe(checkoutKey) : null, [checkoutKey]);
@@ -1165,8 +1161,12 @@ export default function CreatorCreateBooking() {
       }
 
       setCreatedBooking(booking);
-      try { sessionStorage.removeItem(scheduleKey); } catch { /* Storage unavailable */ }
-      if (toolReference) sessionStorage.removeItem("booking-tool:" + user.id);
+      try {
+        sessionStorage.removeItem(scheduleKey);
+        const legacy = "booking-schedule:"+user.id;
+        if (JSON.parse(sessionStorage.getItem(legacy))?.entry === entry) sessionStorage.removeItem(legacy);
+      } catch { /* Storage unavailable */ }
+      if (toolReference) removeBookingReference(user.id,draftId);
       setPaymentNeedsVerification(["succeeded", "processing"].includes(response.data.paymentIntentStatus));
       setSearchParams(previous => { const next = new URLSearchParams(previous); next.set("booking_id", booking.id); next.delete("tool_draft"); return next; }, { replace: true });
 
@@ -1435,6 +1435,12 @@ export default function CreatorCreateBooking() {
             </p>}
             {designIdFromUrl && designerError && !selectedDesigner && <button type="button" className="mt-2 h-8 rounded-md border border-line px-3 text-sm" onClick={() => setDesignerRefreshKey(value => value + 1)}>Retry designer lookup</button>}
             {!directMode && <p className="mt-1 text-sm text-muted">Choose a designer, then enter your project details.</p>}
+            {!createdBooking && !resumeBookingId && <>
+              {!draftId && !directMode && <BookingDraftList key={user?.id} owner={user?.id}/>}
+              {restored && <p role="status" className="mt-2 text-sm">Form restored in this tab. Check your designer, price and time. Reattach any local file and confirm measurement sharing again if needed.</p>}
+              {!saveFailed && selectedDesigner && <p className="mt-2 text-xs text-muted">Your brief, price and schedule are saved in this tab until checkout or sign-out.</p>}
+              {saveFailed && <p role="alert">This browser could not save your changes. Keep this page open until checkout.</p>}
+            </>}
             {toolReference && <section className="mt-4"><h2 className="text-sm font-semibold">{toolReference.tool} reference for your designer</h2>
               {toolReference.pack && <PackAttachment reference={toolReference}/>}
               <div className="mt-2 flex flex-wrap gap-2">{toolReference.images.map(image => <figure key={image.label}>
@@ -1930,7 +1936,7 @@ export default function CreatorCreateBooking() {
                     <p className="mt-4 text-sm leading-6 text-muted">Contact options appear in your booking after the designer accepts, when they have enabled contact sharing.</p>
                   )}
 
-                  {selectedDesigner && !createdBooking && <DesignerAccess id={designerId(selectedDesigner)} projectOnly={scheduledAt==="none"} />}
+
 
                   <div
                     className="grid gap-5 md:grid-cols-2"
@@ -2126,28 +2132,13 @@ export default function CreatorCreateBooking() {
                     </div>
 
                     <div className="relative mt-5 space-y-3 text-sm">
+                      {selectedDesigner && !createdBooking && <DesignerAccess id={designerId(selectedDesigner)} projectOnly={scheduledAt==="none"} amount={baseAmount} choice={scheduledAt} />}
                       {payment && <BookingPriceLines payment={payment} format={amount => formatMoney(amount, payment.currency)} />}
                       {baseAmount > 0 && <p className="text-sm text-muted">{rewardEstimate}</p>}
-                      <div className="flex items-end justify-between gap-4">
-                        <div>
-                          <p className="text-xs font-bold tracking-normal text-muted">
-                            Total to pay
-                          </p>
-                        </div>
-
-                        {createdBooking && payment ? (
-                          <strong className="shrink-0 font-mono text-2xl text-action">
-                            {formatMoney(
-                              payment.totalCharged,
-                              payment.currency,
-                            )}
-                          </strong>
-                        ) : (
-                          <strong className="text-xs font-semibold text-muted">
-                            Confirmed at checkout
-                          </strong>
-                        )}
-                      </div>
+                      {createdBooking && payment && <div className="flex items-end justify-between gap-4">
+                        <span className="text-xs font-bold text-muted">Total to pay</span>
+                        <strong className="font-mono text-2xl text-action">{formatMoney(payment.totalCharged, payment.currency)}</strong>
+                      </div>}
                     </div>
 
                     

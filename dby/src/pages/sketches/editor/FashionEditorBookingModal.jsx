@@ -439,7 +439,7 @@ export default function FashionEditorBookingModal({
               {selectedDesigner && <BookingMeasurements key={designerId} designerId={designerId}
                 name={selectedDesigner.full_name} value={measurements} change={setMeasurements}
                 disabled={busy || !!preparedRequestRef.current} />}
-              {selectedDesigner && <DesignerAccess id={designerId} projectOnly={scheduledAt==="none"} />}
+              {selectedDesigner && <DesignerAccess id={designerId} projectOnly={scheduledAt==="none"} amount={price} choice={scheduledAt} />}
               {selectedDesigner && <p className="text-xs text-muted">Selected: <span className="font-semibold text-ink">{selectedDesigner.full_name}</span>. Your booking price and deadline must already be agreed.</p>}
               <p className="rounded-md border border-line bg-subtle p-3 text-xs leading-5 text-action">Your draft is private. An appointment is only reserved after payment.</p>
               {preparedRequestRef.current && <p className="text-xs text-action">Retrying the same booking request and saved design version. Do not open another booking for this request.</p>}

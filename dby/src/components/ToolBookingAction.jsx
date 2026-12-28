@@ -1,3 +1,4 @@
+import {saveBookingReference} from "./bookingDrafts";
 import SaveImage from "./SaveImage";
 import ToolHandoffAction from "./ToolHandoffAction";
 import { useState } from "react";
@@ -29,11 +30,7 @@ export default function ToolBookingAction({ tool, generatedAt, src, views, booki
         onSaved?.();
         setMessage("Try-on reference saved to this booking.");
       } else {
-        const id = crypto.randomUUID();
-        sessionStorage.setItem("booking-tool:" + user.id, JSON.stringify({ id, reference }));
-        const destination = new URL(bookingUrl || "/creator/bookings/new", window.location.origin);
-        destination.searchParams.set("tool_draft", id);
-        navigate(destination.pathname + destination.search);
+        navigate(saveBookingReference(user.id,reference,bookingUrl));
       }
     } catch (err) {
       const fallback = err.name === "QuotaExceededError"

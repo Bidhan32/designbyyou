@@ -1,3 +1,4 @@
+import { scheduleStatus } from "../../components/statusTimer";
 import { ImagePicker } from "./MyImages";
 import { useGenerationSelection } from "../../components/generationImage";
 import { Component, Suspense, useEffect, useRef, useState } from "react";
@@ -137,19 +138,20 @@ export default function CreatorImageTo3D() {
   useEffect(() => {
     if (!running) return;
     let live = true;
-    let timer;
+    const statusRequest = new AbortController();
+    let cancelStatus;
     async function poll() {
       try {
-        const { data } = await API.get(endpoint + "/" + running, { timeout: 110000 });
+        const { data } = await API.get(endpoint + "/" + running, { timeout: 110000, signal: statusRequest.signal });
         if (!live) return;
         setJobs(rows => rows.map(row => row.id === running ? data : row));
         setError("");
         if (!active(data)) return;
       } catch { if (live) setError("Model status temporarily unavailable. Retrying…"); }
-      if (live) timer = setTimeout(poll, 5000);
+      if (live) cancelStatus = scheduleStatus(poll, 5000);
     }
-    timer = setTimeout(poll, 2000);
-    return () => { live = false; clearTimeout(timer); };
+    cancelStatus = scheduleStatus(poll, 2000);
+    return () => { live = false; cancelStatus?.(); statusRequest.abort(); };
   }, [running]);
   async function submit(e) {
     e.preventDefault();

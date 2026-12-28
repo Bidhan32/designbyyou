@@ -1313,7 +1313,7 @@ function FashionEditor({ guest = false, designer = false }) {
 
   const displayedLayers = useMemo(() => [...layers].reverse(), [layers]);
 
-  const objectCount = Object.keys(objects).length;
+  const objectCount = useMemo(() => Object.keys(objects).length, [objects]);
 
   const canUndo = history.past.length > 0 || Boolean(history.transaction);
 

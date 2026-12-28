@@ -1,3 +1,4 @@
+import { scheduleStatus } from "../../components/statusTimer";
 import {WorkspaceTip} from "../../components/GuideTip";
 import useTrialPrompt from "../../components/useTrialPrompt";
 import { ImagePicker } from "./MyImages";
@@ -139,10 +140,11 @@ export default function CreatorSketchToImage() {
   useEffect(() => {
     if (!activeJobId) return undefined;
     let alive = true;
-    let timer;
+    const statusRequest = new AbortController();
+    let cancelStatus;
     const check = async () => {
       try {
-        const response = await API.get(`${ENDPOINT}/${encodeURIComponent(activeJobId)}`);
+        const response = await API.get(`${ENDPOINT}/${encodeURIComponent(activeJobId)}`, { signal: statusRequest.signal });
         const current = response.data?.data;
         if (!alive || !current) return;
         setHistory((previous) => previous.some((row) => row.id === current.id)
@@ -158,10 +160,10 @@ export default function CreatorSketchToImage() {
       } catch (err) {
         if (alive) setPollError(errorText(err, "Status temporarily unavailable. Retrying..."));
       }
-      if (alive) timer = setTimeout(check, 3500);
+      if (alive) cancelStatus = scheduleStatus(check, 3500);
     };
-    timer = setTimeout(check, 1500);
-    return () => { alive = false; clearTimeout(timer); };
+    cancelStatus = scheduleStatus(check, 1500);
+    return () => { alive = false; cancelStatus?.(); statusRequest.abort(); };
   }, [activeJobId, refreshHistory]);
 
 

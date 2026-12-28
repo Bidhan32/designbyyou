@@ -1,3 +1,4 @@
+import {saveBookingReference} from "./bookingDrafts";
 import GalleryImage from "./GalleryImage";
 import { gallerySource, useGallerySwipe } from "./galleryHelpers";
 import {useEffect,useRef,useState} from "react";
@@ -118,11 +119,9 @@ export function DesignBook({url,src,className,position}){
     if(!src)return navigate(url);
     set("busy");
     try{
-      const id=crypto.randomUUID();
       const reference={tool:"Uploaded design",images:[{label:"Result",src:await bookingPreview(src)}]};
       if (pending.current !== token) return;
-      sessionStorage.setItem("booking-tool:"+user.id,JSON.stringify({id,reference}));
-      navigate(url+"&tool_draft="+id);
+      navigate(saveBookingReference(user.id,reference,url));
     }catch{if(pending.current===token){pending.current=null;set("failed");}}
   }
   if(!src)return <Link to={url} className={className}>Book this designer &rarr;</Link>;

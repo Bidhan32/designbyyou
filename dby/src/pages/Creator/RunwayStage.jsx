@@ -1,3 +1,4 @@
+import {createZoomQueue} from "./runwayZoom";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Columns2, Download, Eye, Minus, Pause, Play, Plus } from "lucide-react";
 import "./RunwayStage.css";
@@ -55,27 +56,19 @@ function ZoomView({children}){
   const viewport=useRef(null);
   const points=useRef(new Map());
   const [view,setView]=useState(initial);
-  function move(factor,dx=0,dy=0,cx,cy){
-    const rect=viewport.current.getBoundingClientRect();
-    const offsetX=cx==null?0:cx-rect.left-rect.width/2;
-    const offsetY=cy==null?0:cy-rect.top-rect.height/2;
-    setView(prev=>{
-      const scale=Math.max(1,Math.min(4,prev.scale*factor));
-      const ratio=scale/prev.scale;
-      return {scale,
-        x:clamp(prev.x*ratio+offsetX*(1-ratio)+dx,rect.width*(scale-1)/2),
-        y:clamp(prev.y*ratio+offsetY*(1-ratio)+dy,rect.height*(scale-1)/2)};
-    });
-  }
+  const queue=useRef(null);
+  function move(...args){queue.current?.move(...args);}
   useEffect(()=>{
     const node=viewport.current;
+    const gestures=createZoomQueue(node,initial,setView);
+    queue.current=gestures;
     function wheel(e){
       if(!e.deltaY || (!e.ctrlKey && !e.metaKey && node.dataset.zoom==="false" && e.deltaY>0))return;
       e.preventDefault();
-      move(Math.exp(-clamp(e.deltaY,150)*.002),0,0,e.clientX,e.clientY);
+      gestures.move(Math.exp(-clamp(e.deltaY,150)*.002),0,0,e.clientX,e.clientY);
     }
     node.addEventListener("wheel",wheel,{passive:false});
-    return ()=>node.removeEventListener("wheel",wheel);
+    return ()=>{gestures.cancel();queue.current=null;node.removeEventListener("wheel",wheel);};
   },[]);
   function drag(e){
     const old=points.current.get(e.pointerId);
@@ -90,7 +83,7 @@ function ZoomView({children}){
   }
   return <>
     <div ref={viewport} className="rw-viewport" data-zoom={view.scale>1}
-      onDoubleClick={()=>setView(initial)}
+      onDoubleClick={()=>queue.current?.reset()}
       onPointerDown={e=>{
         if(e.button!==0 || points.current.size>=2)return;
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -101,7 +94,7 @@ function ZoomView({children}){
     </div>
     <div className="rw-zoom">
       <button aria-label="Zoom in" disabled={view.scale>=4} onClick={()=>move(1.25)}><Plus size={16}/></button>
-      <button aria-label="Reset zoom" onClick={()=>setView(initial)}>{Math.round(view.scale*100)}%</button>
+      <button aria-label="Reset zoom" onClick={()=>queue.current?.reset()}>{Math.round(view.scale*100)}%</button>
       <button aria-label="Zoom out" disabled={view.scale<=1} onClick={()=>move(.8)}><Minus size={16}/></button>
     </div>
   </>;

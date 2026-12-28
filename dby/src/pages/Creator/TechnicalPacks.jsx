@@ -17,7 +17,16 @@ function Editor({record,close}){
   const images=Object.fromEntries(document.images.map(({label,src})=>[label,src]));
   const [flats,setFlats]=useState(()=>Object.fromEntries(extraViews.map(key=>[key,images[key]])));
   const {user}=useAuth();
-  const draft=usePackDraft("dby:pack:recovery:"+user.id+":"+cloud.id+":"+cloud.revision,pack,update,cloud,flats,includeLook);
+  const draft=usePackDraft("dby:pack:recovery:"+user.id+":"+cloud.id+":"+cloud.revision,pack,update,cloud,flats,includeLook,{
+    views:images,busy,restore(copy,showLook){
+      // The cloud revision fixes the original views. Reinstate changed slots and explicit removals.
+      for(const src of Object.values(flats))if(src?.startsWith("blob:"))URL.revokeObjectURL(src);
+      const slots=new Set([...extraViews,...Object.keys(images),...Object.keys(copy)]);
+      setFlats(Object.fromEntries([...slots].filter(k=>!["Front","Side","Back","Sketch","Campaign reference"].includes(k))
+        .map(k=>[k,copy[k]??null])));
+      include(showLook);
+    }
+  });
   const urls=useRef(flats);
   useEffect(()=>{urls.current=flats;},[flats]);
   useEffect(()=>()=>Object.values(urls.current).forEach(src=>{if(src?.startsWith("blob:"))URL.revokeObjectURL(src);}),[]);
@@ -26,7 +35,7 @@ function Editor({record,close}){
     <button type="button" className="no-print mb-3 min-h-11 underline" disabled={busy} onClick={()=>{if(draft.canClose())close();}}>Back to technical packs</button>
     <h1 className="no-print mb-4 text-2xl font-semibold">{pack.style||"Technical pack"}</h1>
     {draft.notice}
-    <TechnicalPack setCloud={record=>{draft.saved(record);setCloud(record);}} {...{pack,update,images,flats,setFlats,cloud,look,includeLook,include,onBusy}}/>
+    <TechnicalPack key={draft.version} setCloud={record=>{draft.saved(record);setCloud(record);}} {...{pack,update,images,flats,setFlats,cloud,look,includeLook,include,onBusy}}/>
   </main>;
 }
 export default function TechnicalPacks(){

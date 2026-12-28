@@ -1,3 +1,4 @@
+import { scheduleStatus } from "../../components/statusTimer";
 import { ImagePicker } from "./MyImages";
 import ExpandResult from "../../components/ExpandResult";
 import { useConfirmation } from "../../components/ConfirmationProvider";
@@ -475,8 +476,9 @@ export default function CreatorCostumeExtractor() {
      Refresh Existing Job
      ------------------------------------------------------- */
 
-  const refreshJob = useCallback(async (jobId) => {
-    const response = await API.get(`${API_ROOT}/jobs/${jobId}?refresh=true`);
+  const refreshJob = useCallback(async (jobId, signal) => {
+    const response = await API.get(`${API_ROOT}/jobs/${jobId}?refresh=true`, {signal});
+    if (signal?.aborted) return;
 
     const updated = response?.data?.data?.job;
 
@@ -662,11 +664,12 @@ export default function CreatorCostumeExtractor() {
 
     let stopped = false;
 
-    let timer;
+    const statusRequest = new AbortController();
+    let cancelStatus;
 
     const poll = async () => {
       try {
-        await refreshJob(jobId);
+        await refreshJob(jobId, statusRequest.signal);
       } catch (pollError) {
         if (!stopped) {
           console.warn(
@@ -676,16 +679,16 @@ export default function CreatorCostumeExtractor() {
         }
       } finally {
         if (!stopped) {
-          timer = window.setTimeout(poll, 8000);
+          cancelStatus = scheduleStatus(poll, 8000);
         }
       }
     };
 
-    timer = window.setTimeout(poll, 5000);
+    cancelStatus = scheduleStatus(poll, 5000);
 
     return () => {
       stopped = true;
-      window.clearTimeout(timer);
+      cancelStatus?.(); statusRequest.abort();
     };
   }, [job?.id, needsPolling, refreshJob]);
 

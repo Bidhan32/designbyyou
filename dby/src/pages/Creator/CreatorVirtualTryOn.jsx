@@ -1,3 +1,4 @@
+import { scheduleStatus } from "../../components/statusTimer";
 import {WorkspaceTip} from "../../components/GuideTip";
 import { ImagePicker } from "./MyImages";
 import ExpandResult from "../../components/ExpandResult";
@@ -169,10 +170,11 @@ export default function CreatorVirtualTryOn({ categoryHint, flatLay=false, initi
   useEffect(() => {
     if (!activeJobId) return undefined;
     let live = true;
-    let timer;
+    const statusRequest = new AbortController();
+    let cancelStatus;
     const poll = async () => {
       try {
-        const response = await API.get(`${ENDPOINT}/${encodeURIComponent(activeJobId)}`);
+        const response = await API.get(`${ENDPOINT}/${encodeURIComponent(activeJobId)}`, { signal: statusRequest.signal });
         const latest = response.data?.data;
         if (!live || !latest) return;
         setHistory((old) => {
@@ -190,10 +192,10 @@ export default function CreatorVirtualTryOn({ categoryHint, flatLay=false, initi
       } catch (err) {
         if (live) setProgressError(getMessage(err, "Checking generation status failed; retrying..."));
       }
-      if (live) timer = setTimeout(poll, 3500);
+      if (live) cancelStatus = scheduleStatus(poll, 3500);
     };
-    timer = setTimeout(poll, 1500);
-    return () => { live = false; clearTimeout(timer); };
+    cancelStatus = scheduleStatus(poll, 1500);
+    return () => { live = false; cancelStatus?.(); statusRequest.abort(); };
   }, [activeJobId, refreshHistory]);
 
   const acceptPrepared = (selected, kind) => {

@@ -26,6 +26,7 @@ editor store's updateObject action.
 =========================================================
 */
 
+import {watchTextLayout} from "./watchTextLayout";
 import React, {
     memo,
     useCallback,
@@ -1121,10 +1122,7 @@ function TextEditSession({
     */
 
     /*
-    Resolve and continuously follow the Konva object. The
-    requestAnimationFrame loop is necessary because panning,
-    zooming and transformer updates can happen without a DOM
-    resize event.
+    Follow the Konva object while editing without measuring idle frames.
     */
 
     useLayoutEffect(
@@ -1184,18 +1182,7 @@ function TextEditSession({
             resolvedStage
                 .batchDraw?.();
 
-            let animationFrameId =
-                null;
-
-            let disposed =
-                false;
-
-            const updateLayout =
-                () => {
-                    if (disposed) {
-                        return;
-                    }
-
+            const stopTracking = watchTextLayout(node, container, () => {
                     const nextLayout =
                         calculateTextOverlayLayout({
                             stage:
@@ -1220,32 +1207,12 @@ function TextEditSession({
                                 : nextLayout
                     );
 
-                    animationFrameId =
-                        window
-                            .requestAnimationFrame(
-                                updateLayout
-                            );
-                };
+            });
 
-            animationFrameId = window.requestAnimationFrame(updateLayout);
-
-            onOpen?.(
-                object
-            );
+            onOpen?.(object);
 
             return () => {
-                disposed =
-                    true;
-
-                if (
-                    animationFrameId !==
-                    null
-                ) {
-                    window
-                        .cancelAnimationFrame(
-                            animationFrameId
-                        );
-                }
+                stopTracking();
 
                 node.visible?.(
                     originalVisibilityRef

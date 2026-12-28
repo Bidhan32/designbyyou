@@ -203,7 +203,10 @@ async function run() {
     studio.dispatchEvent(new window.Event("change",{bubbles:true}));
   });
   assert.equal(document.querySelector(".rw-stage").dataset.studio,"Paris Fashion Week");
-  await click('[aria-label="Zoom in"]');
+  await React.act(async()=>{
+    document.querySelector('[aria-label="Zoom in"]').click();
+    await new Promise(resolve=>window.requestAnimationFrame(resolve));
+  });
   assert.equal(document.querySelector(".rw-viewport").dataset.zoom,"true");
   await click('[aria-label="Reset zoom"]');
   assert.equal(document.querySelector(".rw-viewport").dataset.zoom,"false");

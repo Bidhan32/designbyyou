@@ -31,7 +31,7 @@ Helpers
 function clearBookingDrafts() {
   for (let i = sessionStorage.length - 1; i >= 0; i--) {
     const key = sessionStorage.key(i);
-    if (key?.startsWith("booking-tool:")) sessionStorage.removeItem(key);
+    if (key?.startsWith("booking-tool:") || key?.startsWith("booking-schedule:") || key?.startsWith("pack-images:") || (key?.startsWith("dby:pack:") && key.includes(":recovery"))) sessionStorage.removeItem(key);
   }
 }
 

@@ -27,7 +27,7 @@ const user = { id: 'creator', full_name: 'Creator', email: 'creator@example.test
 globalThis.__checkout = {
   user,
   api: {
-    get: async url => ({ data: url.endsWith('/paypal/config') ? {enabled:paypalEnabled,clientId:"fixture"} : url.endsWith('/appointments') ? { slots: [
+    get: async url => ({ data: url.endsWith('/access') ? {tier:'basic',access_cents:0,designer_level:'Bronze',fee_cents:500,discount_percent:1} : url.endsWith('/paypal/config') ? {enabled:paypalEnabled,clientId:"fixture"} : url.endsWith('/appointments') ? { slots: [
       {start:slot.toISOString(),available:true},
       {start:new Date(+slot+1800000).toISOString(),available:true},
       {start:later.toISOString(),available:true}
@@ -116,9 +116,26 @@ globalThis.__checkout = {
   assert.equal(document.querySelector('aside input'), null);
   const button = label => [...document.querySelectorAll('button')].find(b => b.textContent.trim() === label);
   const click = label => act(async () => button(label).click());
+  async function type(selector, value) {
+    const input=document.querySelector(selector);
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input),'value').set.call(input,value);
+    await act(async()=>input.dispatchEvent(new Event('input',{bubbles:true})));
+  }
+  await type('input[type=number]','100');
+  await type('textarea','Keep the original sleeves');
+  const estimate=()=>document.querySelector('[aria-label="Estimated booking cost"]').textContent;
+  assert.ok(estimate().includes('$104.00'));
   await act(async()=>document.querySelector('input[aria-label="Project Only"]').click());
+  assert.ok(estimate().includes('$99.00'));
+  assert.ok(!estimate().includes('Booking fee'));
+  await mount('/creator/bookings/new?designer_id=designer&tool_draft=draft');
+  assert.equal(document.querySelector('textarea').value,'');
+  await type('textarea','Separate draft');
+
   await mount(`/creator/bookings/new?designer_id=designer&design_id=${id}&design_title=Linen%20shirt`);
   assert.ok(document.querySelector('input[aria-label="Project Only"]').checked);
+  assert.equal(document.querySelector('textarea').value,'Keep the original sleeves');
+  assert.ok(estimate().includes('$99.00'));
   await mount();
   const choice = label => document.querySelector('input[aria-label="'+label+'"]');
   const pick = label => act(async()=>choice(label).click());

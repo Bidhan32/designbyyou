@@ -1,3 +1,4 @@
+import {saveBookingReference} from "../../components/bookingDrafts";
 import {MeasurementInputs} from "./PackMeasurements";
 import {replaceChart} from "./packSizing";
 import {swatches} from "./packFabrics";
@@ -136,9 +137,7 @@ export default function TechnicalPack({materialSource,pack,update:commit,storage
   function attach(){
     run("Preparing the booking",async()=>{
       const reference=await snapshot(forBooking(pack),figures);
-      const id=crypto.randomUUID();
-      sessionStorage.setItem("booking-tool:"+user.id,JSON.stringify({id,reference}));
-      navigate("/creator/bookings/new?tool_draft="+id);
+      navigate(saveBookingReference(user.id,reference));
     });
   }
   const brand=pack.brand||{name:"",contact:"",logo:false};

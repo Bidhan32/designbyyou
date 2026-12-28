@@ -224,7 +224,7 @@ export function BookingMeasurements({designerId,name,value,change,disabled}) {
       {error && <p role="alert">{error}</p>}
       {value?.editing && <>
         <p>Clear any field to leave it out. Weight starts blank. Edits here only affect this booking.</p>
-        <Editor booking saved={value} onSave={data=>change({...data,designerId})} onClose={()=>change(null)}/>
+        <Editor booking saved={value} onSave={data=>change({...data,designerId})} onClose={()=>change(value.previous??null)}/>
       </>}
       {value && !value.editing && !value.loading && <>
         <MeasurementSummary saved={value}/>
@@ -232,7 +232,7 @@ export function BookingMeasurements({designerId,name,value,change,disabled}) {
         <div className="body-buttons">
           {!value.share && <button className="body-primary" type="button" onClick={()=>change({...value,share:true})}>
             Share with {name} after payment</button>}
-          <button type="button" onClick={()=>change({...value,share:false,editing:true})}>Edit</button>
+          <button type="button" onClick={()=>change({...value,share:false,editing:true,previous:value})}>Edit</button>
           <button type="button" onClick={()=>change(null)}>Remove</button>
         </div>
       </>}

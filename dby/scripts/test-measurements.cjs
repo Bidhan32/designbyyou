@@ -116,24 +116,108 @@ test("booking shares a reviewed copy and pack imports only adjusted sample value
   assert.ok(!state.share);
   await click("Share with Taylor after payment");
   assert.deepEqual(state,{designerId:"recipient",share:true,cm:{chest:103},unit:"cm",weightKg:null,size:"M",fit:"regular"});
+  const confirmed=state;
   await click("Edit");assert.equal(state.share,false);
-  await click("Cancel");assert.equal(state,null);
+  await set(document.querySelector("[name=chest]"),"112");
+  await click("Cancel");assert.deepEqual(state,confirmed);
+  await click("Edit");await click("Review measurements");
+  assert.ok(!state.share&&!state.previous);
+  await click("Remove");assert.equal(state,null);
   await click("Enter manually");await click("Review measurements");
   assert.ok(document.querySelector("[role=alert]"));
   await click("Cancel");
-  let pack={units:"in",verified:true,measurements:[["Chest","18","19","21","0.5"]]};
-  await act(async()=>root.render(h(m.exports.MeasurementInputs,{pack,update:v=>{pack=v},figures:{}})));
+  saved.cm.waist=76.2;
+  let pack={units:"in",verified:true,measurements:[["Chest","18","19","21","0.5"],["Waist","14","15","16","1"]]};
+  const render=()=>root.render(h(m.exports.MeasurementInputs,{pack,update:v=>{pack=v;render()},figures:{}}));
+  await act(async()=>render());
   await click("Use My Measurements");
   const area=document.querySelector(".pm-tools section");
-  await set(area.querySelector("select"),"chest");
+  const select=(index,value)=>set(area.querySelectorAll("select")[index],value);
+  await select(0,"chest");
   await set(area.querySelector("input"),"4");
   await act(async()=>area.querySelector("input[type=checkbox]").click());
-  await set(area.querySelectorAll("select")[1],"0");
+  await select(1,"0");
   assert.match(area.textContent,/19 to 22 in/);
+  await select(0,"waist");
+  await select(2,"0");
+  assert.match(area.textContent,/different destination/);
+  await select(2,"1");
+  await click("Review import");
   assert.equal(pack.verified,true);
-  await click("Replace sample value");
-  assert.deepEqual(pack.measurements,[["Chest","18","22","21","0.5"]]);
+  await click("Back to editing");
+  await click("Review import");
+  await click("Confirm replacement");
+  assert.deepEqual(pack.measurements,[["Chest","18","22","21","0.5"],["Waist","14","30","16","1"]]);
   assert.equal(pack.verified,false);
   assert.equal(saved.cm.chest,101.6);
   assert.ok(!JSON.stringify(pack).includes("weightKg"));
+  await click("Use My Measurements");
+  await select(0,"chest");
+  await select(1,"0");
+  await click("Review import");
+  window.confirm=()=>true;
+  await click("Remove point");
+  assert.match(area.textContent,/chart changed/);
+  assert.doesNotMatch(area.textContent,/Confirm replacement/);
+  assert.equal(pack.measurements[0][2],"30");
+  await select(1,"");
+  await click("Review import");
+  await click("Apply to sample");
+  assert.deepEqual(pack.measurements[1],["Chest / bust circumference","","40","",""]);
+  assert.equal(pack.sizing.steps.length,2);
+  assert.equal(pack.sizing.arrows.length,2);
+});
+
+test("pack recovery keeps annotations and images together within the owner's tab",async t=>{
+  global.sessionStorage=window.sessionStorage;
+  window.confirm=()=>true;
+  const bundle=await esbuild.build({
+    entryPoints:[path.resolve(__dirname,"../src/pages/Creator/usePackDraft.jsx")],
+    jsx:"automatic",bundle:true,write:false,platform:"node",format:"cjs",packages:"external",
+    plugins:[{name:"offline",setup(build){
+      build.onResolve({filter:/technicalPackIO$/},()=>({path:"io",namespace:"mock"}));
+      build.onLoad({filter:/.*/,namespace:"mock"},()=>({contents:'export const snapshot=async(pack,figures)=>({pack,images:Object.entries(figures).map(([label,src])=>({label,src}))})'}));
+    }}]
+  });
+  const m={exports:{}};
+  new Function("require","module","exports",bundle.outputFiles[0].text)(require,m,m.exports);
+  const root=createRoot(document.querySelector("#root"));
+  t.after(async()=>{await act(async()=>root.unmount());sessionStorage.clear();delete global.sessionStorage;});
+  const key="dby:pack:recovery:person:1:1";
+  const seed={style:"demo",materials:[],measurements:[],pages:[]};
+  const edited={...seed,pages:[{kind:"detail",view:"Front",pins:[{x:10,y:20}]}],sizing:{arrows:[{view:"Front flat"}]}};
+  const views={Front:"data:image/webp;base64,YQ==","Campaign reference":"data:image/png;base64,Yw=="};
+  const flats={"Front flat":"data:image/png;base64,Yg=="};
+  let restored,current,draft,change;
+  function Page({name}){
+    const [pack,update]=React.useState(seed);
+    current=pack;change=update;
+    draft=m.exports.usePackDraft(name,pack,update,null,flats,false,{views,restore:images=>{restored=images;}});
+    return draft.notice;
+  }
+  const mount=(name,id)=>act(async()=>root.render(h(Page,{name,key:id})));
+  const click=text=>act(async()=>{
+    const el=[...document.querySelectorAll("button")].find(b=>b.textContent===text);
+    assert.ok(el,text);el.click();
+  });
+  await mount(key,1);
+  await act(async()=>change(edited));
+  await click("Back up with images");
+  const stored=sessionStorage.getItem("pack-images:"+key);
+  assert.ok(stored&&!stored.includes("Campaign reference"));
+  const proto=Object.getPrototypeOf(sessionStorage),original=proto.setItem;
+  try{
+    proto.setItem=()=>{throw Error("quota")};
+    await click("Back up with images");
+    assert.match(document.body.textContent,/Could not back up/);
+    assert.equal(sessionStorage.getItem("pack-images:"+key),stored);
+  }finally{proto.setItem=original;}
+  await mount(key+"-other",2);
+  assert.doesNotMatch(document.body.textContent,/Restore with images/);
+  await mount(key,3);
+  await click("Restore with images");
+  assert.deepEqual(current,edited);
+  assert.deepEqual(restored,{Front:views.Front,...flats});
+  await act(async()=>draft.saved({id:"1",revision:2}));
+  assert.equal(sessionStorage.getItem("pack-images:"+key),null);
 });

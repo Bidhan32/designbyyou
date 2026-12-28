@@ -1,5 +1,6 @@
 const { membershipTier, stripeMode } = require("./membershipInvoiceCredits");
 const BOOKING_FEE_CENTS = 500;
+const enterpriseDiscount = Object.freeze({minimum_cents:1000000,percent:35});
 const appointmentFee = scheduledAt => scheduledAt ? BOOKING_FEE_CENTS : 0;
 
 async function bookingTerms(db, creator, hasSubscription, baseCents) {
@@ -16,7 +17,7 @@ async function bookingTerms(db, creator, hasSubscription, baseCents) {
     throw new Error("Booking membership terms are incomplete.");
   }
   const discount = plan.tier === "enterprise"
-    ? (baseCents >= 1000000 ? 35 : 0)
+    ? (baseCents >= enterpriseDiscount.minimum_cents ? enterpriseDiscount.percent : 0)
     : plan.purchase_discount_percent;
   return {
     tier: plan.tier, version: plan.version,
@@ -28,4 +29,4 @@ async function bookingTerms(db, creator, hasSubscription, baseCents) {
   };
 }
 
-module.exports = { bookingTerms, BOOKING_FEE_CENTS, appointmentFee };
+module.exports = { enterpriseDiscount, bookingTerms, BOOKING_FEE_CENTS, appointmentFee };

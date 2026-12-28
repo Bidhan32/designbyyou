@@ -7,7 +7,7 @@ const esbuild = require("esbuild");
 const path = require("node:path");
 
 async function run() {
-  global.window = new JSDOM("<div id='root'></div>", {url:"http://localhost"}).window;
+  global.window = new JSDOM("<div id='root'></div>", {url:"http://localhost",pretendToBeVisual:true}).window;
   global.document = window.document;
   global.sessionStorage = window.sessionStorage;
   global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -18,7 +18,7 @@ async function run() {
       entryPoints: [path.resolve(__dirname, "../src/pages/Creator/Creator"+page+".jsx")],
       jsx:"automatic", loader:{".css":"empty"}, platform:"node", packages:"external", format:"cjs", write:false, bundle:true,
       plugins:[{name:"fixtures",setup(build){
-        build.onResolve({filter:/components\/|api\/axios|DesignWorkspace$|MyImages$/}, args=>/generationImage$|useTrialPrompt$/.test(args.path) ? undefined : ({path:args.path,namespace:"mock"}));
+        build.onResolve({filter:/components\/|api\/axios|DesignWorkspace$|MyImages$/}, args=>/generationImage$|useTrialPrompt$|statusTimer$/.test(args.path) ? undefined : ({path:args.path,namespace:"mock"}));
         build.onLoad({filter:/.*/,namespace:"mock"}, args=>({contents:args.path.includes("axios")
           ? "export default {get:(...args)=>global.mockApi.get(...args),post:(...args)=>global.mockApi.post(...args)}"
           : "export default function Stub(){return null}; export function WorkspaceTip(){return null}; export function ImagePicker(){return null}; export function useToolHandoff(){};export function useConfirmation(){};"}));

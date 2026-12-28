@@ -1,3 +1,4 @@
+import { scheduleStatus } from "../../components/statusTimer";
 import {usePackDraft} from "./usePackDraft";
 import SaveImage from "../../components/SaveImage";
 import CampaignCasting from "./CampaignCasting";
@@ -67,7 +68,6 @@ function Studio({front,side,back,sketch,fabric,materialSource,storageKey,viewId,
     try{return JSON.parse(localStorage.getItem(storageKey))||seedMaterials(newPack(fabric),materialSource);}
     catch{return seedMaterials(newPack(fabric),materialSource);}
   });
-  const draft=usePackDraft(storageKey+":recovery",pack,update,cloud,flats,includeLook);
   const [bound,bind]=useState({});
   const key=useRef(null),lock=useRef(false);
   const panel=useModalFocus(open,close,!busy&&!castingBusy);
@@ -76,19 +76,35 @@ function Studio({front,side,back,sketch,fabric,materialSource,storageKey,viewId,
   const jobId=job?.id;
   const images={Front:front,Side:job?.views?.side?.image_url||side,Back:job?.views?.back?.image_url||back||rearGuide,Sketch:sketch};
   const live={...images,"Campaign reference":gallery[selected]?.src};
+  const draft=usePackDraft(storageKey+":recovery",pack,update,cloud,flats,includeLook,{
+    views:{...live,...bound},busy:!!busy||castingBusy,
+    restore(copy,showLook){
+      for(const src of Object.values(flats))if(src?.startsWith("blob:"))URL.revokeObjectURL(src);
+      const entries=Object.entries(copy);
+      setFlats(Object.fromEntries(entries.filter(([k])=>!Object.hasOwn(live,k))));
+      bind(Object.fromEntries(entries.filter(([k])=>Object.hasOwn(live,k))));
+      include(showLook);
+    }
+  });
   function changePack(next){
     const views=new Set([...next.pages?.filter(p=>p.pins?.length).map(p=>p.view)||[],
       ...next.sizing?.arrows.map(a=>a?.view)||[]]);
-    bind(old=>Object.fromEntries(Object.keys(live).filter(k=>views.has(k)&&!!(old[k]||live[k])).map(k=>[k,old[k]||live[k]])));
+    const previousViews=new Set([...pack.pages?.filter(p=>p.pins?.length).map(p=>p.view)||[],
+      ...pack.sizing?.arrows.map(a=>a?.view)||[]]);
+    bind(old=>Object.fromEntries(Object.keys(live)
+      .filter(k=>(views.has(k)||(old[k]&&!previousViews.has(k)))&&!!(old[k]||live[k]))
+      .map(k=>[k,old[k]||live[k]])));
     update(next);
   }
   const look=gallery[selected];
   useEffect(()=>{
     if(!waiting)return;
-    let live=true,timer;
+    let live=true;
+    const statusRequest = new AbortController();
+    let cancelStatus;
     async function poll(){
       try{
-        const {data}=await API.get(endpoint+"/"+encodeURIComponent(jobId));
+        const {data}=await API.get(endpoint+"/"+encodeURIComponent(jobId),{signal:statusRequest.signal});
         if(!live)return;
         if(!data.data?.id)throw new Error();
         setJob(data.data);setPollError("");
@@ -102,10 +118,10 @@ function Studio({front,side,back,sketch,fabric,materialSource,storageKey,viewId,
         }
         setPollError("Reconnecting to your view set. No new generation will start.");
       }
-      if(live)timer=setTimeout(poll,5000);
+      if(live)cancelStatus = scheduleStatus(poll,5000);
     }
-    timer=setTimeout(poll,2500);
-    return ()=>{live=false;clearTimeout(timer);};
+    cancelStatus = scheduleStatus(poll,2500);
+    return ()=>{live=false;cancelStatus?.(); statusRequest.abort();};
   },[jobId,waiting,viewKey]);
 
   async function run(label,action){
@@ -225,8 +241,15 @@ function Studio({front,side,back,sketch,fabric,materialSource,storageKey,viewId,
           </div>}
           {tab===tabs[2] && <>
             {draft.notice}
-            {Object.keys(bound).some(k=>bound[k]!==live[k])&&<p role="status">Annotated images are pinned to the original view. Remove their markers and arrows to use the new view.</p>}
-            <TechnicalPack materialSource={materialSource} onBusy={setCastingBusy} update={changePack}
+            {Object.keys(bound).some(k=>bound[k]!==live[k])&&<p role="status">
+              Restored or annotated images are pinned to this pack. Remove annotations before switching views.
+              <button type="button" className="min-h-11 underline" disabled={castingBusy} onClick={()=>{
+                const pinned=new Set([...pack.pages?.filter(p=>p.pins?.length).map(p=>p.view)||[],
+                  ...pack.sizing?.arrows.map(a=>a?.view)||[]]);
+                bind(old=>Object.fromEntries(Object.entries(old).filter(([k])=>pinned.has(k))));
+              }}>Use current views for unmarked images</button>
+            </p>}
+            <TechnicalPack key={draft.version} materialSource={materialSource} onBusy={setCastingBusy} update={changePack}
               images={{...images,...Object.fromEntries(Object.entries(bound).filter(([key])=>key!=="Campaign reference"))}}
               look={bound["Campaign reference"]?{src:bound["Campaign reference"]}:look}
               setCloud={record=>{draft.saved(record);setCloud(record);}}

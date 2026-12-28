@@ -1835,6 +1835,7 @@ exports.getDesignerAccess = async (req,res) => {
   const plan = await bookingTerms(db,creator,isActiveSubscription(creator),0);
   const terms = await designerTerms(db,id,req.params.id,plan,0);
   if (!terms) return res.sendStatus(404);
+  if (terms.tier === "enterprise") terms.enterprise_discount = require("../services/bookingMembership").enterpriseDiscount;
   return res.set("Cache-Control","private, no-store").json(terms);
 };
 

@@ -121,7 +121,7 @@ function Probe() { location = useLocation(); return null; }
   await click(button("3D"));
   assert.match(document.body.textContent,/Interactive garment preview/);
   await click(button("Book this designer"));
-  const draft = JSON.parse(sessionStorage.getItem("booking-tool:viewer"));
+  const draft = JSON.parse(sessionStorage.getItem("booking-tool:viewer:"+new URLSearchParams(location.search).get("tool_draft")));
   assert.equal(decoded,images[3].image_url);
   assert.equal(new URLSearchParams(location.search).get("tool_draft"),draft.id);
   assert.equal(new URLSearchParams(location.search).get("designer_id"),fixture.designer_id);

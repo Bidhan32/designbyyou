@@ -1,3 +1,4 @@
+import { scheduleStatus } from "../../components/statusTimer";
 import {WorkspaceTip} from "../../components/GuideTip";
 import useRefreshOnReturn from "../../hooks/useRefreshOnReturn";
 import useTrialPrompt from "../../components/useTrialPrompt";
@@ -324,14 +325,15 @@ export default function CreatorTextToImage() {
     }
 
     let alive = true;
-    let timer;
+    const statusRequest = new AbortController();
+    let cancelStatus;
     let delay = 3500;
 
     const check = async () => {
       try {
         const response = await API.get(
           `${ENDPOINT}/${encodeURIComponent(activeJobId)}`,
-          { timeout: 120000 },
+          { timeout: 120000, signal: statusRequest.signal },
         );
 
         const current = response.data?.data;
@@ -383,15 +385,15 @@ export default function CreatorTextToImage() {
       }
 
       if (alive) {
-        timer = setTimeout(check, delay);
+        cancelStatus = scheduleStatus(check, delay);
       }
     };
 
-    timer = setTimeout(check, 1500);
+    cancelStatus = scheduleStatus(check, 1500);
 
     return () => {
       alive = false;
-      clearTimeout(timer);
+      cancelStatus?.(); statusRequest.abort();
     };
   }, [activeJobId, refreshHistory]);
 

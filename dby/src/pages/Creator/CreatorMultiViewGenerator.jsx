@@ -1,3 +1,4 @@
+import { scheduleStatus } from "../../components/statusTimer";
 import { ImagePicker } from "./MyImages";
 import ExpandResult from "../../components/ExpandResult";
 import DesignWorkspace from "./DesignWorkspace";
@@ -156,10 +157,11 @@ export default function CreatorMultiViewGenerator() {
   useEffect(() => {
     if (!activeJobId) return undefined;
     let alive = true;
-    let timer;
+    const statusRequest = new AbortController();
+    let cancelStatus;
     const poll = async () => {
       try {
-        const response = await API.get(`${ENDPOINT}/${encodeURIComponent(activeJobId)}`);
+        const response = await API.get(`${ENDPOINT}/${encodeURIComponent(activeJobId)}`, { signal: statusRequest.signal });
         const latest = response.data?.data;
         if (!alive || !latest) return;
         setHistory(old => old.some(item => item.id === latest.id)
@@ -174,10 +176,10 @@ export default function CreatorMultiViewGenerator() {
       } catch (err) {
         if (alive) setProgressError(errorMessage(err, "Could not check generation status. Retrying..."));
       }
-      if (alive) timer = setTimeout(poll, 4000);
+      if (alive) cancelStatus = scheduleStatus(poll, 4000);
     };
-    timer = setTimeout(poll, 1500);
-    return () => { alive = false; clearTimeout(timer); };
+    cancelStatus = scheduleStatus(poll, 1500);
+    return () => { alive = false; cancelStatus?.(); statusRequest.abort(); };
   }, [activeJobId, refreshHistory]);
 
   const acceptPrepared = (selected, kind) => {
