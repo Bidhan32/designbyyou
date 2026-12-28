@@ -1,4 +1,5 @@
-import { trialAuthPath, creatorDestination } from "../../guestTrial";
+import { trialAuthPath, signedInDestination } from "../../guestTrial";
+import GuestDesignReturn from "./GuestDesignReturn";
 import React, { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import API from "../../api/axios";
@@ -60,7 +61,7 @@ export default function VerifyOTP() {
       if (session?.status !== "success" || !session.data?.id) throw new Error("Unable to load account");
       login(session.data, pendingCsrf.current);
       saveSession(EMAIL_KEY, ""); saveSession("pending_verification_login", "");
-      navigate(session.data.role === "creator" ? creatorDestination() : session.data.role === "designer" ? "/designer/explore" : "/unauthorized", { replace: true });
+      navigate(signedInDestination(session.data), { replace: true });
     } catch (err) { failure(err, "We couldn’t verify this code. Try again or request a new one."); }
     finally { setLoading(false); }
   };
@@ -82,6 +83,7 @@ export default function VerifyOTP() {
   if (verified) return <AuthLayout title="Email verified" subtitle="Your email verification is complete.">
     <div className="auth-stack"><AuthNotice>{verifiedMessage}</AuthNotice>
       <Link to={trialAuthPath("/login")} replace state={{ email: email.trim().toLowerCase() }} className="auth-button">Continue to sign in</Link>
+      <GuestDesignReturn />
     </div>
   </AuthLayout>;
   return <AuthLayout title="Verify your email" subtitle="Enter the code from your verification email." step="2 of 2 · Email verification">
@@ -90,6 +92,7 @@ export default function VerifyOTP() {
       <AuthField id="verify-code" label="Verification code" name="otp" value={otp} onChange={event => { setOtp(event.target.value.replace(/\D/g, "").slice(0, 6)); setError(""); }} onPaste={event => { event.preventDefault(); setOtp(event.clipboardData.getData("text").replace(/\D/g, "").slice(0, 6)); setError(""); }} autoComplete="one-time-code" inputMode="numeric" maxLength={6} className="auth-code" hint="Enter all six digits. You can paste the code. It expires after 10 minutes." required disabled={loading || resending} />
       <AuthNotice error>{error}</AuthNotice><AuthNotice>{notice}</AuthNotice>
       <AuthSubmit busy={loading} disabled={resending} busyLabel="Verifying…">{loginChallenge ? "Verify and sign in" : "Verify email"}</AuthSubmit>
+      <GuestDesignReturn busy={loading || resending || !!pendingCsrf.current} />
       <div className="auth-row"><span className="auth-help">Didn’t receive a code?</span><button type="button" className="auth-link" onClick={resend} disabled={loading || resending || cooldown > 0}>
         {resending ? "Requesting code…" : cooldown ? "Resend in " + cooldown + "s" : "Resend code"}
       </button></div>

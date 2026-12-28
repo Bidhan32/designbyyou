@@ -2,6 +2,7 @@ import * as T from "three";
 import {footwearFit,fittedLegs,makeShoes} from "./shoeGeometry.js";
 import {watchPreviewContext} from "./previewContext.js";
 import {imageFile} from "./imageFabric.js";
+import {finishes,footAnchors} from "./shoeFit.js";
 
 function disposeTree(root){
   const geometries=new Set(),materials=new Set();
@@ -11,7 +12,7 @@ function disposeTree(root){
   root.removeFromParent();
 }
 
-export function shoePreview(canvas,onReady,onError){
+export function shoePreview(canvas,onReady,onError,outfitCanvas){
   const renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:"low-power"});
   const size=Math.min(768,Math.max(360,Math.ceil(canvas.clientWidth*Math.min(devicePixelRatio||1,2))));
   renderer.setSize(size,size,false);
@@ -25,10 +26,12 @@ export function shoePreview(canvas,onReady,onError){
   let pair,legs,frame,paused=false,closed=false,options,request;
   const buffers=new Map();
   const bounds=new T.Box3(),centre=new T.Vector3(),corner=new T.Vector3();
-  function render(capture=false){
+  function render(capture=false,view=options){
     if(!pair || paused || closed)return;
-    const {yaw,tilt,side,wear}=options;
-    const single=side!=="pair",fitted=wear && !capture;
+    const {yaw,tilt,side,wear}=view;
+    // Pose anchors only specify a camera and side. Three.js checks for
+    // literal false, so undefined would bake fitting legs into an export.
+    const single=side!=="pair",fitted=!capture && Boolean(wear);
     bounds.makeEmpty();
     for(const mesh of pair.root.children){
       mesh.visible=!single || mesh.name.toLowerCase()===side;
@@ -50,10 +53,51 @@ export function shoePreview(canvas,onReady,onError){
     camera.right=camera.top=radius;
     camera.updateProjectionMatrix();
     if(legs)legs.visible=fitted;
+    if(pair.inset){
+      pair.inset.visible=capture && view!==options && yaw===0;
+      if(pair.inset.visible){
+        const foot=pair.root.children.find(mesh=>mesh.visible);
+        pair.inset.position.copy(foot.position);
+        pair.inset.scale.copy(foot.scale);
+      }
+    }
     renderer.render(scene,camera);
+    return radius;
+  }
+  function drawShoes(ctx,x,y,w,h){
+    if(!options.pose){
+      render(true);
+      ctx.drawImage(canvas,x,y,w,h);
+      return;
+    }
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.scale(w/156,h/156);
+    ctx.beginPath();
+    ctx.rect(0,0,156,156);
+    ctx.clip();
+    for(const anchor of footAnchors(options.pose)){
+      if(options.side!=="pair" && options.side!==anchor.side)continue;
+      const radius=render(true,anchor);
+      // Project the centre of each sole onto its own pose anchor.
+      const p=corner.set(anchor.side==="left"?95:-95,0,0).project(camera);
+      const edge=radius*2*.214;
+      ctx.drawImage(canvas,anchor.x-(1+p.x)*edge/2,anchor.y-(1-p.y)*edge/2,edge,edge);
+    }
+    ctx.restore();
+  }
+  function refresh(){
+    if(paused || closed || !pair)return;
+    const {outfit,placement}=options;
+    if(!outfit || !placement)return render();
+    const ctx=outfitCanvas.getContext("2d");
+    ctx.clearRect(0,0,outfitCanvas.width,outfitCanvas.height);
+    ctx.drawImage(outfit.image,0,0,outfitCanvas.width,outfitCanvas.height);
+    const sx=outfitCanvas.width/outfit.width,sy=outfitCanvas.height/outfit.height;
+    drawShoes(ctx,placement.x*sx,placement.y*sy,placement.width*sx,placement.height*sy);
   }
   function invalidate(){
-    if(!frame && !closed)frame=requestAnimationFrame(()=>{frame=0;render();});
+    if(!frame && !closed)frame=requestAnimationFrame(()=>{frame=0;refresh();});
   }
   const stop=watchPreviewContext(canvas,invalidate,value=>{
     paused=value;
@@ -62,10 +106,10 @@ export function shoePreview(canvas,onReady,onError){
   });
   function loadLegs(){
     const {sex,id,side}=options;
-    const fit=footwearFit(id,sex);
+    const fit=footwearFit(id,sex,options);
     if(legs){disposeTree(legs);legs=null;}
     request?.abort();
-    if(!options.wear)return;
+    if(!options.wear || options.outfit)return;
     const controller=request=new AbortController();
     async function load(){
       if(!buffers.has(sex)){
@@ -95,17 +139,28 @@ export function shoePreview(canvas,onReady,onError){
     update(next){
       const previous=options;
       options=next;
-      const changed=previous?.id!==next.id;
+      const changed=previous?.id!==next.id || previous.heelMm!==next.heelMm;
+      const fit=footwearFit(next.id,next.sex,next);
       if(changed){
-        if(pair)disposeTree(pair.root);
-        pair=makeShoes(next.id,footwearFit(next.id,next.sex),next.colour,next.accent);
+        if(pair){
+          disposeTree(pair.root);
+          if(pair.inset)disposeTree(pair.inset);
+        }
+        pair=makeShoes(next.id,fit,next.colour,next.accent);
+        if(pair.inset)scene.add(pair.inset);
         scene.add(pair.root);
       }
-      if(changed || previous.sex!==next.sex || previous.side!==next.side || previous.wear!==next.wear){
+      if(changed || previous.widthPct!==next.widthPct || previous.lengthPct!==next.lengthPct ||
+        previous.sex!==next.sex || previous.side!==next.side || previous.wear!==next.wear ||
+        previous.outfit!==next.outfit){
+        for(const mesh of pair.root.children)mesh.scale.set(Math.sign(mesh.position.x)*fit.width,1,fit.length);
         if(!paused)onError("");
         loadLegs();
       }
       pair.materials[0].color.set(next.colour);
+      const finish=finishes[next.finish] || finishes.leather;
+      pair.materials[0].roughness=finish.roughness;
+      pair.materials[0].metalness=finish.metalness;
       pair.materials[1].color.set(next.accent);
       invalidate();
     },
@@ -113,6 +168,12 @@ export function shoePreview(canvas,onReady,onError){
       if(paused || closed || !pair || renderer.getContext().isContextLost())throw Error("3D preview is unavailable.");
       try{
         renderer.setSize(960,960,false);
+        if(options.pose){
+          const result=document.createElement("canvas");
+          result.width=result.height=960;
+          drawShoes(result.getContext("2d"),0,0,960,960);
+          return await imageFile(result,"Footwear-"+options.id);
+        }
         render(true);
         return await imageFile(canvas,"Footwear-"+options.id);
       }finally{

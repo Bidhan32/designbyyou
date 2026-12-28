@@ -1,5 +1,6 @@
 import {Palette,Scissors} from "lucide-react";
 import { trialAuthPath } from "../../guestTrial";
+import GuestDesignReturn from "./GuestDesignReturn";
 import { optimizeImage } from "../../components/optimizeImage.js";
 "use strict";
 /*
@@ -388,6 +389,7 @@ const Register = () => {
         <div className="auth-row"><Link to={trialAuthPath("/login")} state={{ email: existingEmail }} className="auth-link">Sign in</Link><button type="button" className="auth-link" disabled={loading} onClick={handleContinueVerification}>Verify email</button></div>
       </div>}
       <AuthSubmit busy={loading} busyLabel="Creating account…">Create account</AuthSubmit>
+      <GuestDesignReturn busy={loading} />
       <p className="auth-help">Next, enter the verification code sent to your email.</p>
       <p className="auth-divider">Already have an account? <Link to={trialAuthPath("/login")} className="auth-link">Sign in</Link></p>
     </form>

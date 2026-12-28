@@ -8,3 +8,53 @@
   scrollbar-width: thin;
   scrollbar-color: var(--ui-muted) transparent;
 }
+
+.editor-floating-options {
+  max-height: min(52dvh, 22rem);
+  scroll-padding-top: 3rem;
+}
+.editor-option-fields > * {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.editor-option-fields > div.w-px,
+.editor-option-fields > div:first-child {
+  display: none;
+}
+.editor-option-fields > :is(label,button).hidden {
+  display: inline-flex;
+}
+.editor-floating-options:focus:not(:focus-visible) {
+  outline: none;
+}
+@media (max-height: 480px) {
+  .editor-floating-options {
+    max-height: min(52dvh, calc(100dvh - 12.5rem));
+  }
+}
+.editor-floating-options :is(select, input[type="range"]) {
+  min-height: 44px;
+}
+.editor-floating-options [aria-label="Canvas view"] {
+  justify-content: center;
+  border-left: 0;
+  border-top: 1px solid var(--ui-line);
+}
+.editor-floating-options [title="Toggle grid"] {
+  display: block;
+}
+@media (max-width: 479px) {
+  .editor-view-strip {
+    padding-inline: 2px;
+    gap: 0;
+  }
+  .editor-view-strip [role="group"] {
+    flex: 1;
+    justify-content: space-evenly;
+    gap: 0;
+  }
+  .editor-view-strip button {
+    padding-inline: 2px;
+    min-width: 44px;
+  }
+}

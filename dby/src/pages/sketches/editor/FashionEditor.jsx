@@ -1,9 +1,95 @@
+import {
+  DEFAULT_COLOURS,
+  CLOTHING_VIEW_LABELS,
+  CLOTHING_ARTWORK_FIT_OPTIONS,
+  CLOTHING_ARTWORK_TYPE_LABELS,
+  AI_FASHION_ENDPOINT,
+  AI_FASHION_DEFAULT_STYLE,
+  AI_FASHION_DEFAULT_NOTES,
+  AI_FASHION_CLOTHING_NOTES,
+  AI_FASHION_DUAL_VIEW_NOTES,
+  AI_FASHION_CAPTURE_MAX_DIMENSION,
+  LINE_STYLE_OPTIONS,
+  LINE_CAP_OPTIONS,
+  SHAPE_TYPE_OPTIONS,
+  TEXT_FONT_OPTIONS,
+  TEXT_WEIGHT_OPTIONS,
+  TEXT_ALIGN_OPTIONS,
+  TEXT_VERTICAL_ALIGN_OPTIONS,
+  DEFAULT_TEXT_SETTINGS,
+  IMAGE_FIT_OPTIONS,
+  DEFAULT_IMAGE_SETTINGS,
+  PATTERN_REPEAT_OPTIONS,
+  DEFAULT_PATTERN_SETTINGS,
+  SHOWCASE_DISCOVERY_ENDPOINT,
+  SHOWCASE_PREVIEW_MAX_BYTES,
+  SHOWCASE_MAX_TITLE_LENGTH,
+  SHOWCASE_MAX_DESCRIPTION_LENGTH,
+  SHOWCASE_MAX_TAG_LENGTH,
+  SHOWCASE_MAX_TAGS,
+  SHOWCASE_FORMAT_OPTIONS,
+  INITIAL_SHOWCASE_SHARE_FORM,
+  TOOL_DEFINITIONS,
+  EDITOR_AI_TOOLS,
+  SHORTCUT_TOOLS,
+  MOBILE_PRIMARY_TOOLS,
+  EXTRA_GROUPS,
+  SYMMETRY_MODE_OPTIONS,
+  SYMMETRY_TOOL_OPTIONS,
+  DEFAULT_SYMMETRY_GUIDE_COLOUR
+} from "./editorOptions";
+import {
+  numberOr,
+  clamp,
+  normaliseSymmetryMode,
+  createDefaultSymmetrySettings,
+  getSymmetryModeLabel,
+  resolveImageFitMode,
+  resolvePatternRepeatMode,
+  resolvePatternScaleX,
+  resolvePatternScaleY,
+  normalisePatternBackground,
+  getLineStyle,
+  createSafeFilename,
+  downloadTextFile,
+  downloadDataUrl,
+  rasterizeImageSourceToPng,
+  getApiErrorMessage,
+  extractApiRecord,
+  parseStoredProjectData,
+  isPositiveProjectId,
+  cleanShowcaseText,
+  normalizeShowcaseCategoriesResponse,
+  normalizeShowcaseDiscoveryResponse,
+  normalizeShowcaseTag,
+  uniqueShowcaseTags,
+  createFileFromDataUrl,
+  resolveClothingTemplate,
+  getFirstChild,
+  getClothingRegionView,
+  getPairedClothingRegionId,
+  getClothingGroupLabel
+} from "./editorHelpers";
+import {
+  HeaderButton,
+  ToolButton,
+  OutlineControls,
+  PenControls,
+  PanelSection,
+  SliderField,
+  LayerNameField,
+  DocumentNameField
+} from "./EditorControls";
+
 import "./CanvasToolbar.css";
 import MoreCanvasTools from "./MoreCanvasTools";
+import DesignComparison from "./DesignComparison";
+import useDesignComparison from "./useDesignComparison";
+import useEditorShortcuts from "./useEditorShortcuts";
 import GuideTip from "../../../components/GuideTip";
 import {nextAttempt,useGuidePreferences} from "../../../components/guidePreferences";
 import { validateGuestProject } from "./guestProject";
-import { beginDesignTrial, currentTrial, finishTrial } from "../../../guestTrial";
+import { beginDesignTrial, claimedEditorTrial, finishTrial, unclaimedDesign } from "../../../guestTrial";
 import { useConfirmation } from "../../../components/ConfirmationProvider";
 import { fashionPreviewForm, previewPng } from "../../../components/fashionPreview";
 import { prepareHandoff, prepareModelHandoff, toolPath, useToolHandoff } from "../../../components/toolHandoff";
@@ -26,20 +112,20 @@ import React, {
 
 import { getGarment3DConfig } from "../templates/GarmentTemplateRegistry";
 import {canPlaceHardware,validHardware} from "./hardwareRules";
-import { MousePointer2, PenTool as PenIcon, Pencil, Eraser, Hand, Paintbrush, Minus, Shapes, Shirt, PaintBucket, Type, Image as ImageIcon, Grid2X2, Maximize2, Minimize2, Scan, Undo2, Redo2, ArrowLeftRight, SlidersHorizontal, CircleDot, Plus, X } from "lucide-react";
+import { PenTool as PenIcon, Minus, Shirt, Maximize2, Minimize2, Scan, Undo2, Redo2, ArrowLeftRight, SlidersHorizontal, CircleDot, Plus } from "lucide-react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 
 import API from "/src/api/axios";
 
 import EditorCanvas from "./EditorCanvas";
 import { Eye, EyeOff, LockKeyhole, LockKeyholeOpen, CornerDownRight } from "lucide-react";
-import { outlineAssist } from "../tools/outlineAssist";
+
 import { samplesArtwork, shapedShade } from "../brushes/ShadingBrush";
 import useCloudAutosave from "./useCloudAutosave";
 import useDraftRecovery from "./useDraftRecovery";
 import { useAuth } from "../../../context/AuthContext.helpers.js";
-import GarmentTextControls, { GarmentTextStyleFields } from "./GarmentTextControls";
-import GarmentPatternControls from "./GarmentPatternControls";
+
+
 import {splitBoard} from "./paintSelection";
 import { assertProjectSize } from "./fabricStorage";
 import { replaceMasks } from "./garmentMaskLayers";
@@ -51,26 +137,14 @@ import { DEFAULT_GARMENT_TEXT_STYLE, restyleGarmentTextLayer } from "./GarmentTe
 
 import ImageTool, {
   IMAGE_FILE_ACCEPT,
+  createImageObject,
   loadImageAsset,
 } from "../tools/ImageTool";
 
 import ClothingTool from "../tools/ClothingTool";
 
-import {
-  CLOTHING_TEMPLATES,
-  CLOTHING_ARTWORK_DEFAULTS,
-  CLOTHING_ARTWORK_TYPES,
-  createClothingTemplateFile,
-  createClothingTemplatePreview,
-  createClothingTemplateSvg,
-  createClothingTemplateMetadata,
-  getClothingTemplateColourRegions,
-  getClothingTemplateDefaultColours,
-  getClothingTemplateViews,
-  getClothingTemplateArtworkRegions,
-  isDualViewClothingTemplate,
-  normaliseClothingTemplateArtwork,
-} from "../templates/ClothingTemplates";
+import { CLOTHING_TEMPLATES, CLOTHING_ARTWORK_TYPES, createClothingTemplateFile, createClothingTemplatePreview, createClothingTemplateSvg, createClothingTemplateMetadata, getClothingTemplateColourRegions, getClothingTemplateDefaultColours, getClothingTemplateViews, getClothingTemplateArtworkRegions, isDualViewClothingTemplate, normaliseClothingTemplateArtwork } from "../templates/ClothingTemplates";
+
 
 import PatternTool, {
   PATTERN_FILE_ACCEPT,
@@ -121,1166 +195,6 @@ function prepare3D() {
 const EditorGuide = React.lazy(() => import("./EditorGuide"));
 const Garment3DViewer = React.lazy(() => import("./Garment3DViewer"));
 
-/*=========================================================
-Constants
-=========================================================*/
-
-const DEFAULT_COLOURS = Object.freeze([
-  "#111111",
-  "#ffffff",
-  "#ef4444",
-  "#f97316",
-  "#f59e0b",
-  "#84cc16",
-  "#22c55e",
-  "#14b8a6",
-  "#06b6d4",
-  "#3b82f6",
-  "#6366f1",
-  "#8b5cf6",
-  "#a855f7",
-  "#d946ef",
-  "#ec4899",
-  "#78716c",
-]);
-
-const CLOTHING_VIEW_LABELS = Object.freeze({
-  front: "Front",
-  back: "Back",
-  other: "Other",
-});
-
-const CLOTHING_GROUP_LABELS = Object.freeze({
-  body: "Body",
-  bodice: "Bodice",
-  skirt: "Skirt",
-  sleeves: "Sleeves",
-  collar: "Collars",
-  neckline: "Necklines",
-  hood: "Hood",
-  hem: "Hems",
-  cuffs: "Cuffs",
-  waist: "Waist",
-  legs: "Legs",
-  pockets: "Pockets",
-  panels: "Panels",
-  details: "Details",
-});
-
-const CLOTHING_ARTWORK_FIT_OPTIONS = Object.freeze([
-  {
-    value: "contain",
-    label: "Contain",
-  },
-  {
-    value: "cover",
-    label: "Cover",
-  },
-  {
-    value: "fill",
-    label: "Stretch",
-  },
-]);
-
-const CLOTHING_ARTWORK_TYPE_LABELS = Object.freeze({
-  [CLOTHING_ARTWORK_TYPES.IMAGE]: "Graphic",
-  [CLOTHING_ARTWORK_TYPES.PATTERN]: "Pattern",
-});
-
-const AI_FASHION_ENDPOINT = "/ai-fashion/render";
-
-const AI_FASHION_DEFAULT_STYLE =
-  "premium realistic fashion product photography";
-
-const AI_FASHION_DEFAULT_NOTES =
-  "Preserve the exact visible silhouette, proportions, colors, graphics, text, pattern placement and construction details from the supplied editor design.";
-
-const AI_FASHION_CLOTHING_NOTES =
-  "Treat the supplied garment board as a strict technical fashion reference. Preserve the exact garment silhouette, neckline, sleeve shape, hem, proportions, panel construction, colors, color blocking, graphics, logos, text and pattern placement. Do not redesign, simplify, replace or invent garment details. Only add realistic fabric texture, stitching, seams, folds, material depth, shadows and professional studio lighting.";
-
-const AI_FASHION_DUAL_VIEW_NOTES = [
-  "The supplied reference is one clean technical fashion board containing two separate views of the same garment.",
-  "LEFT SIDE IS THE FRONT VIEW. RIGHT SIDE IS THE BACK VIEW.",
-  "Generate one realistic product image containing BOTH views side by side in that same left-to-right order.",
-  "Preserve the front and back independently. Do not merge the two views and do not copy artwork from one side to the other.",
-  "Keep every front graphic, logo, text element, color block and pattern only where it appears on the front reference.",
-  "Keep every back graphic, logo, text element, color block and pattern only where it appears on the back reference.",
-  "Do not remove the back artwork. Do not replace either side's artwork with invented artwork.",
-  "Preserve the exact silhouette, neckline, sleeve shape, hem, proportions, panel construction, seam layout and colors of both views.",
-  "Only convert the flat fashion board into a believable manufactured garment by adding realistic fabric texture, stitching, seams, folds, material depth, shadows and professional studio lighting.",
-  "Faithfulness to the supplied front and back design is more important than creative reinterpretation.",
-].join(" ");
-
-const AI_FASHION_CAPTURE_MAX_DIMENSION = 1536;
-
-const LINE_STYLE_OPTIONS = Object.freeze([
-  {
-    id: "solid",
-    label: "Solid",
-    dash: [],
-  },
-  {
-    id: "dashed",
-    label: "Dashed",
-    dash: [14, 10],
-  },
-  {
-    id: "dotted",
-    label: "Dotted",
-    dash: [2, 8],
-  },
-  {
-    id: "dash-dot",
-    label: "Dash Dot",
-    dash: [14, 8, 2, 8],
-  },
-]);
-
-const LINE_CAP_OPTIONS = Object.freeze([
-  {
-    id: "round",
-    label: "Round",
-  },
-  {
-    id: "butt",
-    label: "Butt",
-  },
-  {
-    id: "square",
-    label: "Square",
-  },
-]);
-
-const SHAPE_TYPE_OPTIONS = Object.freeze([
-  {
-    id: "rectangle",
-    label: "Rectangle",
-  },
-  {
-    id: "ellipse",
-    label: "Ellipse",
-  },
-  {
-    id: "circle",
-    label: "Circle",
-  },
-  {
-    id: "triangle",
-    label: "Triangle",
-  },
-  {
-    id: "polygon",
-    label: "Polygon",
-  },
-]);
-
-const TEXT_FONT_OPTIONS = Object.freeze([
-  "Arial",
-  "Verdana",
-  "Tahoma",
-  "Trebuchet MS",
-  "Georgia",
-  "Times New Roman",
-  "Courier New",
-  "Comic Sans MS",
-  "Impact",
-]);
-
-const TEXT_WEIGHT_OPTIONS = Object.freeze([
-  {
-    value: 300,
-    label: "Light",
-  },
-  {
-    value: 400,
-    label: "Regular",
-  },
-  {
-    value: 500,
-    label: "Medium",
-  },
-  {
-    value: 600,
-    label: "Semi Bold",
-  },
-  {
-    value: 700,
-    label: "Bold",
-  },
-  {
-    value: 800,
-    label: "Extra Bold",
-  },
-  {
-    value: 900,
-    label: "Black",
-  },
-]);
-
-const TEXT_ALIGN_OPTIONS = Object.freeze([
-  {
-    value: "left",
-    label: "Left",
-  },
-  {
-    value: "center",
-    label: "Center",
-  },
-  {
-    value: "right",
-    label: "Right",
-  },
-  {
-    value: "justify",
-    label: "Justify",
-  },
-]);
-
-const TEXT_VERTICAL_ALIGN_OPTIONS = Object.freeze([
-  {
-    value: "top",
-    label: "Top",
-  },
-  {
-    value: "middle",
-    label: "Middle",
-  },
-  {
-    value: "bottom",
-    label: "Bottom",
-  },
-]);
-
-const DEFAULT_TEXT_SETTINGS = Object.freeze({
-  content: "Text",
-  text: "Text",
-  value: "Text",
-  fontFamily: "Arial",
-  fontSize: 32,
-  fontWeight: 400,
-  fontStyle: "normal",
-  textDecoration: "",
-  align: "left",
-  verticalAlign: "top",
-  lineHeight: 1.2,
-  letterSpacing: 0,
-  fill: "#111111",
-  color: "#111111",
-  opacity: 1,
-  width: 240,
-  height: 64,
-  wrap: "word",
-  padding: 0,
-});
-
-const IMAGE_FIT_OPTIONS = Object.freeze([
-  {
-    value: "contain",
-    label: "Contain",
-  },
-  {
-    value: "cover",
-    label: "Cover",
-  },
-  {
-    value: "fill",
-    label: "Stretch",
-  },
-]);
-
-const DEFAULT_IMAGE_SETTINGS = Object.freeze({
-  opacity: 1,
-  fit: "contain",
-  preserveAspectRatio: true,
-  cornerRadius: 0,
-  imageSmoothingEnabled: true,
-});
-
-const PATTERN_REPEAT_OPTIONS = Object.freeze([
-  {
-    value: PATTERN_REPEAT_MODES.REPEAT,
-    label: "Repeat",
-  },
-  {
-    value: PATTERN_REPEAT_MODES.REPEAT_X,
-    label: "Repeat X",
-  },
-  {
-    value: PATTERN_REPEAT_MODES.REPEAT_Y,
-    label: "Repeat Y",
-  },
-  {
-    value: PATTERN_REPEAT_MODES.NO_REPEAT,
-    label: "No Repeat",
-  },
-]);
-
-const DEFAULT_PATTERN_SETTINGS = Object.freeze({
-  repeat: PATTERN_REPEAT_MODES.REPEAT,
-  scale: 1,
-  scaleX: 1,
-  scaleY: 1,
-  rotation: 0,
-  opacity: 1,
-  offsetX: 0,
-  offsetY: 0,
-  imageSmoothingEnabled: true,
-  clipToBounds: true,
-  background: "transparent",
-});
-
-/*=========================================================
-Creator Cloud Project Configuration
-=========================================================*/
-
-const SHOWCASE_DISCOVERY_ENDPOINT = "/creator-showcase/discovery";
-
-const SHOWCASE_PREVIEW_MAX_BYTES = 5 * 1024 * 1024;
-
-const SHOWCASE_MAX_TITLE_LENGTH = 120;
-
-const SHOWCASE_MAX_DESCRIPTION_LENGTH = 3000;
-
-const SHOWCASE_MAX_TAG_LENGTH = 30;
-
-const SHOWCASE_MAX_TAGS = 12;
-
-const SHOWCASE_FORMAT_OPTIONS = Object.freeze([
-  {
-    value: "sketch",
-    label: "Fashion Sketch",
-  },
-  {
-    value: "3d_garment",
-    label: "3D Garment",
-  },
-  {
-    value: "tech_pack",
-    label: "Technical Design",
-  },
-]);
-
-const INITIAL_SHOWCASE_SHARE_FORM = Object.freeze({
-  title: "",
-  description: "",
-  format: "sketch",
-  category_id: "",
-  style_term_id: "",
-  garment_term_id: "",
-  occasion_term_ids: [],
-  allow_remix: true,
-});
-
-const TOOL_DEFINITIONS = Object.freeze([
-  {
-    id: EDITOR_TOOLS.SELECT,
-    label: "Select",
-    shortcut: "V",
-    icon: MousePointer2,
-    enabled: true,
-  },
-  {
-    id: EDITOR_TOOLS.PENCIL,
-    label: "Pencil",
-    shortcut: "P",
-    icon: Pencil,
-    enabled: true,
-  },
-  { id: EDITOR_TOOLS.PEN, label: "Pen", shortcut: "N", icon: PenIcon, enabled: true },
-  {
-    id: EDITOR_TOOLS.ERASER,
-    label: "Eraser",
-    shortcut: "E",
-    icon: Eraser,
-    enabled: true,
-  },
-  {
-    id: EDITOR_TOOLS.PAN,
-    label: "Pan",
-    shortcut: "H",
-    icon: Hand,
-    enabled: true,
-  },
-  {
-    id: EDITOR_TOOLS.BRUSH,
-    label: "Brush",
-    shortcut: "B",
-    icon: Paintbrush,
-    enabled: true,
-  },
-  {
-    id: EDITOR_TOOLS.LINE,
-    label: "Line",
-    shortcut: "L",
-    icon: Minus,
-    enabled: true,
-  },
-  {
-    id: EDITOR_TOOLS.SHAPE,
-    label: "Shape",
-    shortcut: "S",
-    icon: Shapes,
-    enabled: true,
-  },
-  {
-    id: EDITOR_TOOLS.CLOTHING,
-    label: "Clothing",
-    shortcut: "C",
-    icon: Shirt,
-    enabled: true,
-  },
-  {
-    id: EDITOR_TOOLS.FILL,
-    label: "Fill",
-    shortcut: "F",
-    icon: PaintBucket,
-    enabled: true,
-  },
-  {
-    id: EDITOR_TOOLS.TEXT,
-    label: "Text",
-    shortcut: "T",
-    icon: Type,
-    enabled: true,
-  },
-  {
-    id: EDITOR_TOOLS.IMAGE,
-    label: "Image",
-    shortcut: "I",
-    icon: ImageIcon,
-    enabled: true,
-  },
-  {
-    id: EDITOR_TOOLS.PATTERN,
-    label: "Pattern",
-    shortcut: "R",
-    icon: Grid2X2,
-    enabled: true,
-  },
-  {
-    id: EDITOR_TOOLS.PATTERN_MASK,
-    label: "Pattern Mask",
-    shortcut: "M",
-    icon: Scan,
-    enabled: true,
-  },
-]);
-
-const EDITOR_AI_TOOLS = [["virtual-try-on", "Virtual Try-On"], ["sketch-to-image", "Sketch to Image"], ["image-to-3d", "Image to 3D"]];
-
-const MOBILE_PRIMARY_TOOLS = [
-  { id: EDITOR_TOOLS.SELECT, label: "Select" },
-  { id: EDITOR_TOOLS.PENCIL, label: "Draw" },
-  { id: EDITOR_TOOLS.CLOTHING, label: "Garment" },
-];
-
-const toolGroup = (name,ids)=>({name,tools:TOOL_DEFINITIONS.filter(tool=>ids.includes(tool.id))});
-const EXTRA_GROUPS = [
-  toolGroup("Canvas",[EDITOR_TOOLS.PAN]),
-  toolGroup("Draw and edit",[EDITOR_TOOLS.PEN,EDITOR_TOOLS.BRUSH,EDITOR_TOOLS.ERASER,EDITOR_TOOLS.LINE,EDITOR_TOOLS.SHAPE,EDITOR_TOOLS.FILL]),
-  toolGroup("Add to design",[EDITOR_TOOLS.IMAGE,EDITOR_TOOLS.TEXT,EDITOR_TOOLS.PATTERN]),
-];
-
-const SYMMETRY_MODE_OPTIONS = Object.freeze([
-  {
-    value: "vertical",
-    label: "Vertical",
-    shortLabel: "V",
-  },
-  {
-    value: "horizontal",
-    label: "Horizontal",
-    shortLabel: "H",
-  },
-  {
-    value: "four-way",
-    label: "Four Way",
-    shortLabel: "4",
-  },
-]);
-
-const SYMMETRY_TOOL_OPTIONS = Object.freeze([
-  {
-    id: EDITOR_TOOLS.PENCIL,
-    label: "Pencil",
-    settingKey: "mirrorPencil",
-    available: true,
-  },
-  {
-    id: EDITOR_TOOLS.BRUSH,
-    label: "Brush",
-    settingKey: "mirrorBrush",
-    available: true,
-  },
-  {
-    id: EDITOR_TOOLS.LINE,
-    label: "Line",
-    settingKey: "mirrorLine",
-    available: true,
-  },
-  {
-    id: EDITOR_TOOLS.SHAPE,
-    label: "Shape",
-    settingKey: "mirrorShape",
-    available: true,
-  },
-  {
-    id: EDITOR_TOOLS.ERASER,
-    label: "Eraser",
-    settingKey: "mirrorEraser",
-    available: false,
-  },
-]);
-
-const DEFAULT_SYMMETRY_GUIDE_COLOUR = "#8b5cf6";
-
-/*=========================================================
-Helpers
-=========================================================*/
-
-function numberOr(value, fallback = 0) {
-  const numericValue = Number(value);
-
-  return Number.isFinite(numericValue) ? numericValue : fallback;
-}
-
-function clamp(value, minimum, maximum) {
-  return Math.max(minimum, Math.min(maximum, numberOr(value, minimum)));
-}
-
-function normaliseSymmetryMode(mode) {
-  const requested = typeof mode === "string" ? mode.trim().toLowerCase() : "";
-
-  return SYMMETRY_MODE_OPTIONS.some((option) => option.value === requested)
-    ? requested
-    : "vertical";
-}
-
-function createDefaultSymmetrySettings(documentData = null) {
-  const width = Math.max(1, numberOr(documentData?.width, 1200));
-
-  const height = Math.max(1, numberOr(documentData?.height, 1600));
-
-  return {
-    enabled: false,
-
-    mode: "vertical",
-
-    axisX: width / 2,
-
-    axisY: height / 2,
-
-    showGuide: true,
-
-    guideColor: DEFAULT_SYMMETRY_GUIDE_COLOUR,
-
-    guideOpacity: 0.85,
-
-    guideWidth: 1,
-
-    guideDash: [10, 8],
-
-    snapToAxis: false,
-
-    mirrorPencil: true,
-
-    mirrorBrush: true,
-
-    mirrorLine: true,
-
-    mirrorShape: true,
-
-    mirrorEraser: false,
-
-    linkedMirrors: false,
-  };
-}
-
-function getSymmetryModeLabel(mode) {
-  return (
-    SYMMETRY_MODE_OPTIONS.find(
-      (option) => option.value === normaliseSymmetryMode(mode),
-    )?.label || "Vertical"
-  );
-}
-
-function resolveImageFitMode(object) {
-  const requested = (
-    object?.fit ||
-    object?.imageFit ||
-    object?.objectFit ||
-    object?.style?.fit ||
-    object?.style?.imageFit ||
-    object?.style?.objectFit ||
-    ""
-  )
-    .toString()
-    .trim()
-    .toLowerCase();
-
-  if (
-    requested === "contain" ||
-    requested === "cover" ||
-    requested === "fill"
-  ) {
-    return requested;
-  }
-
-  return object?.preserveAspectRatio === false ||
-    object?.style?.preserveAspectRatio === false
-    ? "fill"
-    : "contain";
-}
-
-function resolvePatternRepeatMode(object) {
-  const requested = (
-    object?.repeat ||
-    object?.repeatMode ||
-    object?.patternRepeat ||
-    object?.style?.repeat ||
-    object?.style?.repeatMode ||
-    object?.style?.patternRepeat ||
-    PATTERN_REPEAT_MODES.REPEAT
-  )
-    .toString()
-    .trim()
-    .toLowerCase();
-
-  return PATTERN_REPEAT_OPTIONS.some((option) => option.value === requested)
-    ? requested
-    : PATTERN_REPEAT_MODES.REPEAT;
-}
-
-function resolvePatternScaleX(object) {
-  return clamp(
-    object?.patternScaleX ??
-      object?.style?.patternScaleX ??
-      object?.patternScale ??
-      object?.style?.patternScale ??
-      1,
-    0.02,
-    50,
-  );
-}
-
-function resolvePatternScaleY(object) {
-  return clamp(
-    object?.patternScaleY ??
-      object?.style?.patternScaleY ??
-      object?.patternScale ??
-      object?.style?.patternScale ??
-      1,
-    0.02,
-    50,
-  );
-}
-
-function normalisePatternBackground(value) {
-  return typeof value === "string" && value.trim()
-    ? value.trim()
-    : "transparent";
-}
-
-function getLineStyleId(dash) {
-  if (!Array.isArray(dash) || dash.length === 0) {
-    return "solid";
-  }
-
-  const normalizedDash = dash.map((value) => numberOr(value, 0));
-
-  const match = LINE_STYLE_OPTIONS.find(
-    (option) =>
-      option.dash.length === normalizedDash.length &&
-      option.dash.every((value, index) => value === normalizedDash[index]),
-  );
-
-  return match?.id || "solid";
-}
-
-function getLineStyle(dash) {
-  const styleId = getLineStyleId(dash);
-
-  return (
-    LINE_STYLE_OPTIONS.find((option) => option.id === styleId) ||
-    LINE_STYLE_OPTIONS[0]
-  );
-}
-
-function createSafeFilename(value, fallback = "fashion-design") {
-  const text = typeof value === "string" ? value.trim() : "";
-
-  const cleaned = text
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-
-  return cleaned || fallback;
-}
-
-function downloadTextFile(filename, content, mimeType = "application/json") {
-  const blob = new Blob([content], {
-    type: `${mimeType};charset=utf-8`,
-  });
-
-  const url = URL.createObjectURL(blob);
-
-  const anchor = globalThis.document.createElement("a");
-
-  anchor.href = url;
-
-  anchor.download = filename;
-
-  globalThis.document.body.appendChild(anchor);
-
-  anchor.click();
-  anchor.remove();
-
-  window.setTimeout(() => {
-    URL.revokeObjectURL(url);
-  }, 100);
-}
-
-function downloadDataUrl(filename, dataUrl) {
-  const anchor = globalThis.document.createElement("a");
-
-  anchor.href = dataUrl;
-
-  anchor.download = filename;
-
-  globalThis.document.body.appendChild(anchor);
-
-  anchor.click();
-  anchor.remove();
-}
-
-function rasterizeImageSourceToPng(
-  source,
-  {
-    maxDimension = AI_FASHION_CAPTURE_MAX_DIMENSION,
-    background = "#ffffff",
-  } = {},
-) {
-  const safeSource = typeof source === "string" ? source.trim() : "";
-
-  if (!safeSource) {
-    return Promise.reject(new Error("The garment reference image is empty."));
-  }
-
-  return new Promise((resolve, reject) => {
-    const image = new globalThis.Image();
-
-    image.decoding = "async";
-
-    image.onload = () => {
-      try {
-        const sourceWidth = Math.max(
-          1,
-          numberOr(image.naturalWidth || image.width, 1),
-        );
-
-        const sourceHeight = Math.max(
-          1,
-          numberOr(image.naturalHeight || image.height, 1),
-        );
-
-        const safeMaximum = Math.max(
-          256,
-          numberOr(maxDimension, AI_FASHION_CAPTURE_MAX_DIMENSION),
-        );
-
-        const scale = Math.min(
-          1,
-          safeMaximum / Math.max(sourceWidth, sourceHeight),
-        );
-
-        const outputWidth = Math.max(1, Math.round(sourceWidth * scale));
-
-        const outputHeight = Math.max(1, Math.round(sourceHeight * scale));
-
-        const canvas = globalThis.document.createElement("canvas");
-
-        canvas.width = outputWidth;
-        canvas.height = outputHeight;
-
-        const context = canvas.getContext("2d");
-
-        if (!context) {
-          throw new Error("The browser could not prepare the garment image.");
-        }
-
-        context.fillStyle = background;
-        context.fillRect(0, 0, outputWidth, outputHeight);
-
-        context.imageSmoothingEnabled = true;
-
-        if ("imageSmoothingQuality" in context) {
-          context.imageSmoothingQuality = "high";
-        }
-
-        context.drawImage(image, 0, 0, outputWidth, outputHeight);
-
-        resolve(previewPng(canvas));
-      } catch (error) {
-        reject(error);
-      }
-    };
-
-    image.onerror = () => {
-      reject(new Error("The garment reference image could not be prepared."));
-    };
-
-    image.src = safeSource;
-  });
-}
-
-function getApiErrorMessage(error, fallbackMessage) {
-  if (
-    error?.code === "ERR_CANCELED" ||
-    error?.name === "CanceledError" ||
-    error?.name === "AbortError"
-  ) {
-    return "";
-  }
-
-  return (
-    error?.response?.data?.message ||
-    error?.response?.data?.error ||
-    error?.message ||
-    fallbackMessage
-  );
-}
-
-function extractApiRecord(response) {
-  return response?.data?.data || null;
-}
-
-function parseStoredProjectData(value) {
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    return value;
-  }
-
-  if (typeof value !== "string" || !value.trim()) {
-    return null;
-  }
-
-  try {
-    const parsed = JSON.parse(value);
-
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? parsed
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-function isPositiveProjectId(value) {
-  return /^[1-9]\d*$/.test(String(value || "").trim());
-}
-
-function cleanShowcaseText(value, fallback = "") {
-  const text = String(value ?? "")
-    .replace(/\s+/g, " ")
-    .trim();
-
-  return text || fallback;
-}
-
-function normalizeShowcaseCategoriesResponse(response) {
-  const raw = Array.isArray(response?.data?.data)
-    ? response.data.data
-    : Array.isArray(response?.data?.categories)
-      ? response.data.categories
-      : [];
-
-  const result = [];
-
-  const seen = new Set();
-
-  for (const item of raw) {
-    const id = cleanShowcaseText(item?.id);
-
-    const name = cleanShowcaseText(item?.name);
-
-    if (!id || !name || seen.has(id)) {
-      continue;
-    }
-
-    seen.add(id);
-
-    result.push({
-      id,
-      name,
-      slug: cleanShowcaseText(item?.slug) || null,
-      description: cleanShowcaseText(item?.description) || null,
-      sort_order: Number.isFinite(Number(item?.sort_order))
-        ? Number(item.sort_order)
-        : 0,
-    });
-  }
-
-  return result;
-}
-
-function normalizeShowcaseDiscoveryTerm(item) {
-  if (!item || typeof item !== "object") {
-    return null;
-  }
-
-  const id = cleanShowcaseText(item.id);
-
-  const name = cleanShowcaseText(item.name);
-
-  if (!id || !name) {
-    return null;
-  }
-
-  return {
-    id,
-    name,
-    slug: cleanShowcaseText(item.slug) || null,
-    search_term: cleanShowcaseText(item.search_term, name),
-    emoji: cleanShowcaseText(item.emoji) || null,
-    description: cleanShowcaseText(item.description) || null,
-    sort_order: Number.isFinite(Number(item.sort_order))
-      ? Number(item.sort_order)
-      : 0,
-  };
-}
-
-function normalizeShowcaseDiscoveryArray(value) {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-
-  const result = [];
-
-  const seen = new Set();
-
-  for (const item of value) {
-    const normalized = normalizeShowcaseDiscoveryTerm(item);
-
-    if (!normalized || seen.has(normalized.id)) {
-      continue;
-    }
-
-    seen.add(normalized.id);
-
-    result.push(normalized);
-  }
-
-  return result;
-}
-
-function normalizeShowcaseDiscoveryResponse(response) {
-  const data = response?.data?.data || {};
-
-  return {
-    styles: normalizeShowcaseDiscoveryArray(data.styles),
-    garments: normalizeShowcaseDiscoveryArray(data.garments),
-    occasions: normalizeShowcaseDiscoveryArray(data.occasions),
-  };
-}
-
-function normalizeShowcaseTag(value) {
-  return cleanShowcaseText(value)
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s_-]/gu, "")
-    .replace(/\s+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^[-_]+|[-_]+$/g, "")
-    .slice(0, SHOWCASE_MAX_TAG_LENGTH);
-}
-
-function uniqueShowcaseTags(values) {
-  const result = [];
-
-  const seen = new Set();
-
-  for (const value of values) {
-    const tag = normalizeShowcaseTag(value);
-
-    if (!tag || seen.has(tag)) {
-      continue;
-    }
-
-    seen.add(tag);
-    result.push(tag);
-
-    if (result.length >= SHOWCASE_MAX_TAGS) {
-      break;
-    }
-  }
-
-  return result;
-}
-
-function createFileFromDataUrl(
-  dataUrl,
-  filename = "fashion-editor-showcase.png",
-) {
-  const source = String(dataUrl || "").trim();
-
-  const match = source.match(/^data:([^;,]+)(;base64)?,(.*)$/s);
-
-  if (!match) {
-    throw new Error("The Showcase preview is not a valid image.");
-  }
-
-  const mimeType = String(match[1] || "image/png").toLowerCase();
-
-  const encoded = match[3] || "";
-
-  let byteString;
-
-  try {
-    byteString = match[2] ? window.atob(encoded) : decodeURIComponent(encoded);
-  } catch {
-    throw new Error("The Showcase preview could not be decoded.");
-  }
-
-  const bytes = new Uint8Array(byteString.length);
-
-  for (let index = 0; index < byteString.length; index += 1) {
-    bytes[index] = byteString.charCodeAt(index);
-  }
-
-  const file = new File([bytes], filename, {
-    type: mimeType,
-  });
-
-  if (file.size <= 0) {
-    throw new Error("The Showcase preview is empty.");
-  }
-
-  return file;
-}
-
-function resolveClothingTemplate(image) {
-  if (!image) {
-    return null;
-  }
-
-  const metadata =
-    image.metadata &&
-    typeof image.metadata === "object"
-      ? image.metadata
-      : {};
-
-  const explicitTemplateId = String(metadata.clothingTemplateId || "").trim();
-
-  if (explicitTemplateId) {
-    const explicitTemplate =
-      CLOTHING_TEMPLATES.find(
-        (template) => template.id === explicitTemplateId,
-      ) || null;
-
-    if (explicitTemplate) {
-      return explicitTemplate;
-    }
-  }
-
-  const fileName = String(
-    image.fileName || metadata.originalFileName || "",
-  )
-    .trim()
-    .toLowerCase();
-
-  if (!fileName) {
-    return null;
-  }
-
-  return (
-    CLOTHING_TEMPLATES.find(
-      (template) =>
-        String(template.fileName || "")
-          .trim()
-          .toLowerCase() === fileName,
-    ) || null
-  );
-}
-
-function getFirstChild(node) {
-  const children = node?.getChildren?.();
-
-  if (!children) {
-    return null;
-  }
-
-  if (typeof children.toArray === "function") {
-    return children.toArray()[0] || null;
-  }
-
-  try {
-    return Array.from(children)[0] || null;
-  } catch {
-    return null;
-  }
-}
-
-function getClothingRegionView(region) {
-  const explicitView = String(region?.view || "")
-    .trim()
-    .toLowerCase();
-
-  if (explicitView === "front" || explicitView === "back") {
-    return explicitView;
-  }
-
-  const regionId = String(region?.id || "");
-
-  if (/^front[A-Z]/.test(regionId)) {
-    return "front";
-  }
-
-  if (/^back[A-Z]/.test(regionId)) {
-    return "back";
-  }
-
-  return "other";
-}
-
-function getPairedClothingRegionId(regionId, targetView) {
-  const id = String(regionId || "").trim();
-  const target = String(targetView || "")
-    .trim()
-    .toLowerCase();
-
-  if (!id || (target !== "front" && target !== "back")) {
-    return "";
-  }
-
-  if (/^front[A-Z]/.test(id)) {
-    const suffix = id.slice("front".length);
-
-    return target === "front" ? id : `back${suffix}`;
-  }
-
-  if (/^back[A-Z]/.test(id)) {
-    const suffix = id.slice("back".length);
-
-    return target === "back" ? id : `front${suffix}`;
-  }
-
-  return "";
-}
-
-function getClothingGroupLabel(groupId) {
-  const normalized = String(groupId || "")
-    .trim()
-    .toLowerCase();
-
-  if (!normalized) {
-    return "Regions";
-  }
-
-  return (
-    CLOTHING_GROUP_LABELS[normalized] ||
-    normalized
-      .replace(/[-_]+/g, " ")
-      .replace(/\b\w/g, (character) => character.toUpperCase())
-  );
-}
 
 /*=========================================================
 Media Query Hook
@@ -1315,278 +229,6 @@ function useMediaQuery(query) {
   return matches;
 }
 
-/*=========================================================
-Reusable Components
-=========================================================*/
-
-function HeaderButton({
-  children,
-  onClick,
-  disabled = false,
-  active = false,
-  title = "",
-  className = "",
-  display = "inline-flex",
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      title={title}
-      aria-label={typeof children !== "string" && title ? title : undefined}
-      className={[
-        display,
-        "h-9 shrink-0 items-center justify-center rounded-md border text-xs font-semibold transition",
-        "px-2",
-        active
-          ? "border-line bg-action text-on-action"
-          : "border-line bg-subtle text-ink hover:border-line hover:bg-subtle",
-        disabled
-          ? "cursor-not-allowed opacity-40 hover:border-line hover:bg-subtle"
-          : "",
-        className,
-      ]
-        .filter(Boolean)
-        .join(" ")}
-    >
-      {children}
-    </button>
-  );
-}
-
-function ToolButton({ tool, active, onClick }) {
-  return (
-    <button
-      type="button"
-      data-tool={tool.id} disabled={!tool.enabled}
-      onClick={() => {
-        if (tool.enabled) {
-          onClick(tool.id);
-        }
-      }}
-      title={
-        tool.enabled
-          ? `${tool.label} (${tool.shortcut})`
-          : `${tool.label} — coming soon`
-      }
-      aria-pressed={active}
-      className={[
-        "flex h-8 w-full shrink-0 items-center gap-2 rounded-md border px-2 text-left transition focus-visible:outline-offset-[-2px]",
-        active
-          ? "border-line bg-action text-on-action"
-          : "border-transparent bg-surface text-muted hover:border-line hover:bg-subtle hover:text-ink",
-        !tool.enabled
-          ? "cursor-not-allowed opacity-35 hover:border-transparent hover:bg-surface hover:text-muted"
-          : "",
-      ]
-        .filter(Boolean)
-        .join(" ")}
-    >
-      <tool.icon size={16} className="shrink-0" aria-hidden="true" />
-
-      <span className="whitespace-nowrap text-xs font-medium">
-        {tool.label}
-      </span>
-    </button>
-  );
-}
-
-function OutlineControls() {
-  const enabled = useFashionEditorStore(outlineAssist);
-  const setFill = useFashionEditorStore(state => state.setFillSettings);
-  const setTool = useFashionEditorStore(state => state.setActiveTool);
-  return <div className="flex shrink-0 items-center gap-2 text-xs">
-    <button type="button" aria-pressed={enabled} title="Smooth strokes and join the ends when you finish near the start"
-      className="min-h-10 rounded-lg border border-line px-2 aria-pressed:bg-action aria-pressed:text-on-action"
-      onClick={()=>setFill({autoClose:!enabled})}>Auto-close {enabled?"on":"off"}</button>
-    <button type="button" onClick={()=>{setFill({mode:"solid",fillType:"solid",panelFabric:null});setTool(EDITOR_TOOLS.FILL);}}
-      className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-line px-2 hover:bg-subtle">
-      <PaintBucket size={15}/>Fill panel
-    </button>
-  </div>;
-}
-
-function PenControls() {
-  const shape = useFashionEditorStore(state => state.shape);
-  const setShape = useFashionEditorStore(state => state.setShapeSettings);
-  const mode = shape.penMode || "freeform";
-  const hints = { freeform: "Drag to draw a path.", curvature: "Tap to place anchors. Tap the last anchor again or press Enter to finish.",
-    add: "Tap a pen path to insert an anchor. Drag an existing anchor to reshape it.", delete: "Tap an anchor to remove it. Each path needs two anchors." };
-  return <div className="flex flex-wrap items-center gap-2 text-xs">
-    <select aria-label="Pen mode" className="h-9 rounded-md border border-line bg-surface px-2 text-ink"
-      value={mode} onChange={e => setShape({ penMode: e.target.value })}>
-      <option value="freeform">Freeform Pen</option><option value="curvature">Curvature Pen</option>
-      <option value="add">Add Anchor Point</option><option value="delete">Delete Anchor Point</option>
-    </select>
-    {(mode==="freeform" || mode==="curvature") && <OutlineControls/>}
-    {(mode === "freeform" || mode === "curvature") && <label>Width <input type="number" min="0.25" max="200" step="0.25"
-      className="w-16 rounded border border-line bg-surface px-1" value={shape.strokeWidth}
-      onChange={e => setShape({ strokeWidth: Math.max(0.25, Number(e.target.value)) })} /> px</label>}
-    <span className="text-muted">{hints[mode]}</span>
-  </div>;
-}
-
-function PanelSection({ title, children, action = null }) {
-  return (
-    <section className="border-b border-line p-4">
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <h3 className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted">
-          {title}
-        </h3>
-
-        {action}
-      </div>
-
-      {children}
-    </section>
-  );
-}
-
-function SliderField({
-  label,
-  value,
-  minimum,
-  maximum,
-  step = 1,
-  suffix = "",
-  onChange,
-  onStart = null,
-  onEnd = null,
-  disabled = false,
-}) {
-  return (
-    <label
-      className={["block", disabled ? "opacity-50" : ""]
-        .filter(Boolean)
-        .join(" ")}
-    >
-      <div className="mb-2 flex items-center justify-between gap-3">
-        <span className="text-xs font-medium text-muted">{label}</span>
-
-        <span className="min-w-12 text-right text-xs font-semibold text-ink">
-          {value}
-          {suffix}
-        </span>
-      </div>
-
-      <input
-        type="range"
-        min={minimum}
-        max={maximum}
-        step={step}
-        value={value}
-        disabled={disabled}
-        onChange={(event) => {
-          onChange(Number(event.target.value));
-        }}
-        onPointerDown={onStart}
-        onPointerUp={onEnd}
-        onPointerCancel={onEnd}
-        onBlur={onEnd}
-        className="h-1.5 w-full cursor-pointer accent-action disabled:cursor-not-allowed"
-      />
-    </label>
-  );
-}
-
-function LayerNameField({ layer, renameLayer }) {
-  const [name, setName] = useState(layer.name);
-
-  const [source, setSource] = useState({ id: layer.id, name: layer.name });
-  if (source.id !== layer.id || source.name !== layer.name) {
-    setSource({ id: layer.id, name: layer.name });
-    setName(layer.name);
-  }
-
-  const commitName = useCallback(() => {
-    const cleanedName = name.trim();
-
-    if (!cleanedName) {
-      setName(layer.name);
-
-      return;
-    }
-
-    if (cleanedName !== layer.name) {
-      renameLayer(layer.id, cleanedName);
-    }
-  }, [name, layer.id, layer.name, renameLayer]);
-
-  return (
-    <input
-      aria-label={"Rename "+layer.name}
-      value={name}
-      onChange={(event) => {
-        setName(event.target.value);
-      }}
-      onBlur={commitName}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") {
-          event.currentTarget.blur();
-        }
-
-        if (event.key === "Escape") {
-          setName(layer.name);
-
-          event.currentTarget.blur();
-        }
-      }}
-      onClick={(event) => {
-        event.stopPropagation();
-      }}
-      className="min-w-0 flex-1 border-none bg-transparent text-xs font-semibold text-ink outline-none"
-    />
-  );
-}
-
-function DocumentNameField({ documentData, setDocumentName }) {
-  const [name, setName] = useState(documentData.name);
-
-  const [source, setSource] = useState({ id: documentData.id, name: documentData.name });
-  if (source.id !== documentData.id || source.name !== documentData.name) {
-    setSource({ id: documentData.id, name: documentData.name });
-    setName(documentData.name);
-  }
-
-  const commitName = useCallback(() => {
-    const cleanedName = name.trim();
-
-    if (!cleanedName) {
-      setName(documentData.name);
-
-      return;
-    }
-
-    if (cleanedName !== documentData.name) {
-      setDocumentName(cleanedName);
-    }
-  }, [name, documentData.name, setDocumentName]);
-
-  return (
-    <input
-      value={name}
-      onChange={(event) => {
-        setName(event.target.value);
-      }}
-      onBlur={commitName}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") {
-          event.currentTarget.blur();
-        }
-
-        if (event.key === "Escape") {
-          setName(documentData.name);
-
-          event.currentTarget.blur();
-        }
-      }}
-      className="h-7 w-full min-w-0 truncate rounded-md border border-transparent bg-transparent px-1 text-base font-semibold text-ink outline-none hover:border-line focus:border-line focus:bg-surface md:text-sm"
-      aria-label="Document name"
-    />
-  );
-}
-
 /**
  * V3 Phase 1.1 — Universal 2D multi-region colors.
  * Works with every ClothingTemplates entry, including Dress (2D-only).
@@ -1609,11 +251,13 @@ function FashionEditor({ guest = false, designer = false }) {
   const showcaseRoute = designer ? "/designer/explore" : "/creator/showcase";
   const categoriesEndpoint = designer ? "/designer/studio/categories" : "/creators/studio/categories";
   const accessDialog = useRef(null);
+  const { user: signedInUser } = useAuth();
   const [transferError, setTransferError] = useState("");
   const [incoming] = useState(() => {
-    if (designer || guest || window.location.pathname !== editorRoute) return null;
-    const trial = currentTrial();
-    return trial?.tool === "editor" ? trial : null;
+    if (guest) return !signedInUser && window.location.pathname === "/try/fashion-editor" ? unclaimedDesign() : null;
+    if (window.location.pathname !== editorRoute ||
+        signedInUser?.role !== (designer ? "designer" : "creator")) return null;
+    return claimedEditorTrial(signedInUser);
   });
   const requireCreator = useCallback(() => {
     if (!guest) return false;
@@ -1956,9 +600,42 @@ function FashionEditor({ guest = false, designer = false }) {
   };
 
   const [focusMode, setFocusMode] = useState(false);
-  const [penOnly, setPenOnly] = useState(false);
-  const shortScreen = useMediaQuery("(min-width: 480px) and (max-height: 480px)");
+  const shortcuts=useEditorShortcuts(signedInUser,guest,SHORTCUT_TOOLS);
+  const {remember,value:{penOnly,floating}}=shortcuts;
+  const compactTools = useMediaQuery("(max-width: 1023px), (max-height: 480px)");
   const [showOptions, setShowOptions] = useState(false);
+  const optionsTrigger = useRef(null);
+  const optionsPanel = useRef(null);
+  const closeOptions = () => {
+    setShowOptions(false);
+    optionsTrigger.current?.focus({preventScroll:true});
+  };
+  useEffect(() => {
+    if (!showOptions) return;
+    if (!compactTools || editorViewMode !== "2d" || guideOpen) {
+      setShowOptions(false);
+      return;
+    }
+    optionsPanel.current?.focus({preventScroll:true});
+    const outside = event => {
+      if (!optionsPanel.current?.contains(event.target) && !optionsTrigger.current?.contains(event.target)) {
+        setShowOptions(false);
+      }
+    };
+    const escape = event => {
+      if (event.key !== "Escape" || document.querySelector("dialog[open]")) return;
+      event.stopPropagation();
+      closeOptions();
+    };
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("focusin", outside);
+    window.addEventListener("keydown", escape, true);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("focusin", outside);
+      window.removeEventListener("keydown", escape, true);
+    };
+  }, [showOptions, compactTools, editorViewMode, guideOpen]);
   const cameraMemory = useRef(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -2026,7 +703,6 @@ function FashionEditor({ guest = false, designer = false }) {
   const [projectSaving, setProjectSaving] = useState(false);
   const [saveConflict, setSaveConflict] = useState(false);
   const cloudCreateKey = useRef(null);
-  const { user: signedInUser } = useAuth();
   const guideRole=guest?"guest":designer?"designer":"creator";
   const guidePrefs=useGuidePreferences(guideRole,signedInUser?.id,"editor");
   function undoWithTip(){
@@ -2063,10 +739,11 @@ function FashionEditor({ guest = false, designer = false }) {
     } catch {
       newDocument();
       setTransferError("We could not verify your guest design. No changes were saved.");
+      if (guest) accessDialog.current?.showModal();
     } finally {
       finishTrial(incoming.id);
     }
-  }, [incoming, loadProject, newDocument]);
+  }, [guest, incoming, loadProject, newDocument]);
 
   function continueDesign(path) {
     try {
@@ -3381,6 +2058,29 @@ function FashionEditor({ guest = false, designer = false }) {
   /*=====================================================
     PNG Export
     =====================================================*/
+
+  function captureArtwork(excludeId){
+    const stage=stageRef.current;
+    const artwork=stage?.findOne(".fashion-editor-artwork-group");
+    if(!artwork)throw Error("Wait for the drawing to load.");
+    const {width,height}=documentData;
+    const scale=artwork.scaleX();
+    const editing=excludeId ? objects[excludeId] : null;
+    const original=editing && artwork.findOne(node=>node.id()===editing.id);
+    const handles=stage.findOne(".fashion-editor-selection-transformer");
+    const hidden=[handles,original].filter(node=>node?.visible());
+    try{
+      hidden.forEach(node=>node.hide());
+      // Render a bounded copy directly from the artwork without resizing
+      // the main stage or capturing the user's selection and grid.
+      const image=artwork.toCanvas({x:artwork.x(),y:artwork.y(),width:width*scale,height:height*scale,
+        pixelRatio:960/(Math.max(width,height)*scale)});
+      return {image,width,height,background:documentData.background,
+        existing:editing && {x:editing.x,y:editing.y,width:editing.width,height:editing.height}};
+    }finally{
+      hidden.forEach(node=>node.show());
+    }
+  }
 
   const captureStagePngDataUrl = useCallback(
     ({ pixelRatio = 1, asBlob = false } = {}) => {
@@ -7313,6 +6013,7 @@ function FashionEditor({ guest = false, designer = false }) {
   // Clothing opens the full modal even when Clothing is already active.
   const handleEditorToolSelection = useCallback((toolId) => {
     suggest(null);
+    remember(toolId);
     const blocked=(message,id)=>{
       showToast(message);
       suggest({id,text:id==="layers"?"Learn how to unlock a layer before editing.":"See how to apply fabric to a selected area."});
@@ -7365,7 +6066,7 @@ function FashionEditor({ guest = false, designer = false }) {
     } else {
       setGarmentLibraryOpen(false);
     }
-  }, [setActiveTool, selectedClothingArtworkEditable, selectedImageObject, selectedImageLocked,
+  }, [remember, setActiveTool, selectedClothingArtworkEditable, selectedImageObject, selectedImageLocked,
     selectedObjects, objects, layers, showToast]);
 
   const customId = isCustomFabric(brush.fashion?.id) ? brush.fashion.id : null;
@@ -7378,6 +6079,7 @@ function FashionEditor({ guest = false, designer = false }) {
   const selectedStroke = selectedObjects.length === 1 && selectedObjects[0]?.type === OBJECT_TYPES.BRUSH &&
     fashionPreset(selectedObjects[0]?.fashion?.id) ? selectedObjects[0] : null;
   function openFashionBrushes(stroke = null) {
+    remember("open-brushes");
     setPanelDrawerOpen(false);
     setTrimsOpen(false);
     setFashionDialog({
@@ -11577,8 +10279,29 @@ function FashionEditor({ guest = false, designer = false }) {
     Render
     =====================================================*/
 
+  function openAccessories(){
+    remember("open-trims");
+    setTrimsOpen(true);
+  }
+  const comparison=useDesignComparison({
+    user:guest?null:signedInUser,documentId:documentData.id,
+    projectId:cloudProjectVersion?cloudProjectId:null,
+    loading:projectLoading || Boolean(routeProjectId && String(routeProjectId)!==cloudProjectId),
+    capture:captureArtwork,notify:showToast,
+  });
+  const moreProps={
+    groups:EXTRA_GROUPS,activeTool,tools:SHORTCUT_TOOLS,shortcuts,
+    onChoose:id=>{
+      if(id==="open-trims")return openAccessories();
+      if(id==="open-brushes")return openFashionBrushes();
+      handleEditorToolSelection(id);
+    },
+    onSettings:openToolProperties,grid:ui.showGrid,toggleGrid,
+    ...comparison.menu,
+  };
   return (
     <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-surface text-ink pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pt-[env(safe-area-inset-top)]">
+      {comparison.before && comparison.after && <DesignComparison before={comparison.before} after={comparison.after} onClose={comparison.close}/>}
       {guideOpen && <React.Suspense fallback={null}>
         <EditorGuide initialGuide={initialGuide} role={guideRole} prefs={guidePrefs}
           mode={editorViewMode} empty={objectCount===0} tools={EDITOR_TOOLS} selected={Boolean(selectedImageObject)}
@@ -11594,7 +10317,8 @@ function FashionEditor({ guest = false, designer = false }) {
           className="m-auto w-[min(92vw,400px)] rounded-2xl border border-line bg-surface p-6 text-ink backdrop:bg-black/60">
           {transferError && <p role="alert">{transferError}</p>}
           <h2 id="guest-access-title" className="text-xl font-bold">Keep your design</h2>
-          <p className="my-4 text-sm text-muted">Sign in with a creator account to save, export, share or use AI tools. Keep this tab open and finish signing in within an hour to continue your design.</p>
+          <p className="my-4 text-sm text-muted">Sign in as a creator or approved designer to continue editing and save your design. AI tools and booking are available to creators only.</p>
+          <p className="mb-4 text-sm text-muted">Finish signing in within one hour. Keep this tab open and avoid refreshing until your design reopens.</p>
           <button type="button" className="min-h-11 w-full rounded-lg bg-action font-semibold text-on-action" onClick={() => continueDesign("/login")}>Sign in</button>
           <button type="button" className="mt-2 min-h-11 w-full rounded-lg border border-line font-semibold" onClick={() => continueDesign("/register")}>Create account</button>
           <button type="button" className="mt-1 min-h-11 w-full text-sm" onClick={() => accessDialog.current.close()}>Continue as guest</button>
@@ -11682,7 +10406,6 @@ function FashionEditor({ guest = false, designer = false }) {
             <span aria-hidden="true" className="grid h-6 w-6 place-items-center rounded-full border border-current text-sm">?</span>
             <span className="hidden 2xl:inline">Learn</span>
           </button>
-          {shortScreen && editorViewMode === "2d" && <HeaderButton title="Toggle tool options" active={showOptions} onClick={() => setShowOptions(value => !value)}>Options</HeaderButton>}
           <HeaderButton
             onClick={() => handleSaveProject()}
             disabled={projectLoading || projectSaving || !online}
@@ -11930,7 +10653,7 @@ function FashionEditor({ guest = false, designer = false }) {
           </>
         )}
       </header>}
-      {!guideOpen && !focusMode && !shortScreen && !projectLoading && editorViewMode==="2d" &&
+      {!guideOpen && !focusMode && !compactTools && !projectLoading && editorViewMode==="2d" &&
         !mobileMenuOpen && !panelDrawerOpen && !garmentLibraryOpen && !fashionDialog && !trimsOpen &&
         (suggestion || (!objectCount && !routeProjectId)) &&
         <GuideTip prefs={guidePrefs} welcome={!suggestion} id={suggestion?.id || "garment"}
@@ -11940,8 +10663,15 @@ function FashionEditor({ guest = false, designer = false }) {
 
       {/* Tool options */}
 
-      {!focusMode && editorViewMode === "2d" && (!shortScreen || showOptions) && <div className="flex h-12 shrink-0 items-center border-b border-line bg-surface [&_button]:min-h-11">
-        <div role="region" aria-label="Tool options" tabIndex={0} className="editor-options flex h-full min-w-0 flex-1 items-center gap-3 overflow-x-auto overscroll-x-contain px-2 sm:gap-4 sm:px-4">
+      {editorViewMode === "2d" && (compactTools ? showOptions : !focusMode) && <div className={compactTools ? "relative z-[65] h-0 shrink-0" : "contents"}>
+        <div ref={optionsPanel} id="editor-tool-options" role="region" aria-label="Tool options" tabIndex={0}
+          className={compactTools ? "editor-floating-options absolute inset-x-2 top-12 max-w-lg overflow-y-auto overscroll-contain rounded-xl border border-line bg-surface shadow-xl [&_button]:min-h-11" : "flex h-12 shrink-0 items-center border-b border-line bg-surface [&_button]:min-h-11"}>
+        {compactTools && <div className="sticky top-0 z-10 flex items-center justify-between gap-1 border-b border-line bg-surface px-2 text-xs font-semibold">
+          <span className="truncate">{activeToolDefinition?.label || activeTool}</span>
+          <button type="button" className="shrink-0 px-2" onClick={() => {setShowOptions(false);openToolProperties();}}>Tool settings</button>
+          <button type="button" className="shrink-0 px-2 text-action" onClick={closeOptions}>Done</button>
+        </div>}
+        <div className={compactTools ? "editor-option-fields flex min-w-0 flex-wrap items-center gap-2 p-2" : "editor-options flex h-full min-w-0 flex-1 items-center gap-3 overflow-x-auto overscroll-x-contain px-2 sm:gap-4 sm:px-4"}>
         <div className="hidden shrink-0 text-[10px] font-bold uppercase tracking-[0.18em] text-muted sm:block">
           {activeToolDefinition?.label || activeTool}
         </div>
@@ -11951,7 +10681,7 @@ function FashionEditor({ guest = false, designer = false }) {
         <button type="button" aria-pressed={penOnly}
           title="Pen only prevents finger drawing. Use two fingers to pan and zoom."
           onClick={()=>{
-            setPenOnly(!penOnly);
+            shortcuts.update({penOnly:!penOnly});
             showToast(penOnly ? "Finger drawing enabled." : "Pen only. Use two fingers to pan and zoom.","info");
           }}
           className="inline-flex shrink-0 items-center gap-1 rounded-md border border-line px-2 text-xs font-semibold aria-pressed:bg-action aria-pressed:text-on-action">
@@ -12762,6 +11492,7 @@ function FashionEditor({ guest = false, designer = false }) {
           <span className="min-w-10 text-center text-xs font-semibold text-muted">{zoomPercentage}%</span>
           <HeaderButton onClick={() => zoomIn()} title="Zoom in" className="w-11"><Plus size={16}/></HeaderButton>
         </div>
+        </div>
       </div>}
 
       {/* Workspace */}
@@ -12772,7 +11503,8 @@ function FashionEditor({ guest = false, designer = false }) {
         {!focusMode && editorViewMode === "2d" && ui.leftPanelOpen !== false && (
           <aside aria-label="Drawing tools" className="hidden w-36 shrink-0 flex-col items-center gap-0.5 overflow-x-hidden overflow-y-auto border-r border-line bg-surface p-1.5 md:flex">
             <button type="button" className="min-h-11 w-full shrink-0 rounded-md bg-action text-xs font-semibold text-on-action" data-guide="brushes" onClick={()=>openFashionBrushes()}>Fashion brushes</button>
-            <button type="button" className="min-h-10 w-full shrink-0 rounded-md border border-line bg-subtle text-xs font-semibold" data-guide="accessories" aria-haspopup="dialog" onClick={()=>setTrimsOpen(true)}>Accessories</button>
+            <button type="button" className="min-h-11 w-full shrink-0 rounded-md border border-line bg-subtle text-xs font-semibold" data-guide="accessories" aria-haspopup="dialog" onClick={openAccessories}>Accessories</button>
+            {hasToolRail && <MoreCanvasTools desktop {...moreProps}/>}
             {TOOL_DEFINITIONS.map((tool) => (
               <ToolButton
                 key={tool.id}
@@ -12836,11 +11568,18 @@ function FashionEditor({ guest = false, designer = false }) {
         {/* 2D / 3D workspace. Keep the 2D canvas mounted beneath 3D so
             cloud saves, artwork capture and existing tools remain intact. */}
         <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-subtle">
-          <div className="flex h-12 shrink-0 items-center justify-between gap-1 overflow-x-auto border-b border-line bg-surface px-1 sm:px-3 [&_button]:min-h-11">
+          <div className="editor-view-strip flex h-12 shrink-0 items-center justify-between gap-1 overflow-x-auto border-b border-line bg-surface px-1 sm:px-3 [&_button]:min-h-11">
+            {compactTools && editorViewMode === "2d" && <button type="button" ref={optionsTrigger}
+              aria-expanded={showOptions} aria-controls={showOptions ? "editor-tool-options" : undefined}
+              title="Toggle tool options" onClick={() => setShowOptions(value => !value)}
+              className="inline-flex shrink-0 items-center justify-center gap-1 rounded-md border border-line px-2 text-xs font-semibold aria-expanded:bg-action aria-expanded:text-on-action">
+              <SlidersHorizontal size={16} className="hidden min-[380px]:block" aria-hidden="true"/>
+              {penOnly ? "Pen only" : "Options"}
+            </button>}
             {focusMode ? <div className="flex gap-1">
               <HeaderButton onClick={undoWithTip} disabled={!canUndo} title="Undo" className="w-11 px-0"><Undo2 size={16}/></HeaderButton>
               <HeaderButton onClick={redo} disabled={!canRedo} title="Redo" className="w-11 px-0"><Redo2 size={16}/></HeaderButton>
-            </div> : editorViewMode === "2d" && !objectCount && !projectLoading ? (
+            </div> : compactTools ? null : editorViewMode === "2d" && !objectCount && !projectLoading ? (
               <button type="button" onClick={() => handleEditorToolSelection(EDITOR_TOOLS.CLOTHING)}
                 className="inline-flex min-w-0 items-center gap-1 rounded-md border border-line px-1 text-xs font-semibold hover:bg-subtle">
                 <Shirt size={16} aria-hidden="true" /><span className="min-[380px]:hidden">Garment</span><span className="hidden min-[380px]:inline">Add a garment</span>
@@ -12856,6 +11595,7 @@ function FashionEditor({ guest = false, designer = false }) {
               role="group"
               aria-label="Fashion Editor viewing mode"
             >
+              {!(focusMode && compactTools) && <>
               <button
                 type="button"
                 aria-pressed={editorViewMode === "2d" && !illustrationActive}
@@ -12888,6 +11628,7 @@ function FashionEditor({ guest = false, designer = false }) {
               >
                 3D<span className="hidden sm:inline"> view</span>
               </button>
+              </>}
               {editorViewMode === "2d" && <HeaderButton onClick={fitCanvas} title="Fit document">Fit</HeaderButton>}
               <HeaderButton title={focusMode ? "Exit focus mode" : "Focus mode"} active={focusMode} onClick={() => setFocusMode(value => !value)}>
                 {focusMode ? <Minimize2 size={18}/> : <Maximize2 size={18}/>}
@@ -12966,6 +11707,11 @@ function FashionEditor({ guest = false, designer = false }) {
               </div>
             )}
           </div>
+          {floating && editorViewMode==="2d" && <div role="group" aria-label="Floating history"
+            className="absolute bottom-2 right-2 z-20 flex gap-1 rounded-xl bg-surface p-1 shadow-lg">
+            <HeaderButton title="Undo last edit" disabled={!canUndo} onClick={undoWithTip} className="min-h-11 w-11"><Undo2 size={18}/></HeaderButton>
+            <HeaderButton title="Redo last edit" disabled={!canRedo} onClick={redo} className="min-h-11 w-11"><Redo2 size={18}/></HeaderButton>
+          </div>}
         </section>
 
         {/* Desktop right panel */}
@@ -12988,7 +11734,7 @@ function FashionEditor({ guest = false, designer = false }) {
                 {tool.label}
               </button>
             ))}
-            <button type="button" data-guide="accessories" aria-haspopup="dialog" onClick={()=>setTrimsOpen(true)}
+            <button type="button" data-guide="accessories" aria-haspopup="dialog" onClick={openAccessories}
               className="flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-md bg-subtle text-[11px] text-action @min-[520px]:text-[10px] @min-[660px]:text-xs">
               <CircleDot size={16} aria-hidden="true"/>Accessories
             </button>
@@ -12997,9 +11743,11 @@ function FashionEditor({ guest = false, designer = false }) {
             <button type="button" data-tool={EDITOR_TOOLS.PATTERN_MASK} aria-pressed={activeTool===EDITOR_TOOLS.PATTERN_MASK}
               onClick={()=>handleEditorToolSelection(EDITOR_TOOLS.PATTERN_MASK)}
               className="min-h-11 rounded-md text-muted hover:bg-subtle aria-pressed:bg-action aria-pressed:text-on-action">Pattern Mask</button>
-            <button type="button" data-guide="layers" onClick={openLayersPanel} className="min-h-11 rounded-md text-muted hover:bg-subtle">Layers</button>
-            <MoreCanvasTools groups={EXTRA_GROUPS} activeTool={activeTool} onChoose={handleEditorToolSelection}
-              onSettings={openToolProperties} grid={ui.showGrid} toggleGrid={toggleGrid}/>
+            <button type="button" data-guide="layers" onClick={openLayersPanel} className="min-h-11 rounded-md px-1 text-muted hover:bg-subtle">
+              Layers
+              <span className="block truncate text-[10px] text-action">{activeLayer?.locked?"Locked · ":""}{activeLayer?.name}</span>
+            </button>
+            <MoreCanvasTools {...moreProps}/>
           </div>
         </nav>}
 
@@ -13195,6 +11943,8 @@ function FashionEditor({ guest = false, designer = false }) {
         onTrims={settings=>{setFashionDialog(null);setTrimsOpen(settings);}}
         onApply={applyFashionBrush} onClose={()=>setFashionDialog(null)}/>}
       {trimsOpen && <TrimsDialog
+        getOutfit={()=>captureArtwork(trimsOpen.objectId)}
+        figure={figure && layers.some(layer=>layer.id===figure.layerId && layer.visible!==false) ? figure : null}
         initial={trimsOpen===true ? null : trimsOpen}
         onBrushes={settings=>{
           if (!settings) return openFashionBrushes();
@@ -13204,7 +11954,7 @@ function FashionEditor({ guest = false, designer = false }) {
         regions={selectedClothingArtworkEditable && !selectedImageLocked ? selectedClothingArtworkRegions : []}
         onClose={()=>setTrimsOpen(false)}
         canPin={Boolean(selectedClothingTemplate && getGarment3DConfig(selectedClothingTemplate.id)?.url)}
-        onInsert={async (file,region,accessory,size)=>{
+        onInsert={async (file,region,accessory,size,position)=>{
           if (region && accessory) {
             const panel=selectedClothingArtworkRegions.find(p=>p.id===region);
             if (!panel || !selectedImageObject || selectedImageLocked) throw new Error("Choose an unlocked garment panel.");
@@ -13223,6 +11973,18 @@ function FashionEditor({ guest = false, designer = false }) {
             if (!await handle3DArtworkUpload(region,"image",file)) throw new Error("Choose an unlocked garment panel.");
           } else {
             if (!activeLayer || activeLayer.locked || activeLayer.visible===false) throw new Error("Choose a visible, unlocked layer.");
+            if(accessory?.footwear && position){
+              const asset=await loadImageAsset(file);
+              const state=useFashionEditorStore.getState();
+              if(state.document.id!==documentData.id || state.activeLayerId!==activeLayer.id)
+                throw Error("The design changed. Please reopen shoe fitting.");
+              const image=createImageObject({id:crypto.randomUUID(),layerId:activeLayer.id,
+                asset:{...asset,illustrationAccessory:accessory},bounds:position});
+              if(!state.addObject(image))throw Error("Choose a visible, unlocked layer.");
+              setActiveTool(EDITOR_TOOLS.SELECT);
+              showToast("Shoes added. Drag or resize to adjust.");
+              return;
+            }
             const width = selectedImageObject?.width || documentData.width;
             const height = selectedImageObject?.height || documentData.height;
             const edge = accessory ? Math.max(24,(figure?.height || documentData.height)*size) : null;

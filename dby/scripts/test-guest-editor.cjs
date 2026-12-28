@@ -19,8 +19,10 @@ test("guest controls require login, then restore the editable design without a g
     absWorkingDir:require("node:path").resolve(__dirname,".."),
     stdin:{contents:`
       export {default as Editor} from "./src/pages/sketches/editor/FashionEditor";
+      export {default as Comparison} from "./src/pages/sketches/editor/DesignComparison";
+      export {default as GuestDesignReturn} from "./src/pages/auth/GuestDesignReturn";
       export {useFashionEditorStore as store} from "./src/pages/sketches/useFashionEditorStore";
-      export {creatorDestination} from "./src/guestTrial";
+      export {signedInDestination, reconcileTrial} from "./src/guestTrial";
     `,resolveDir:require("node:path").resolve(__dirname,"..")},
     platform:"node", format:"cjs", packages:"external", bundle:true, write:false, jsx:"automatic",
     loader:{".css":"empty"},define:{"import.meta.env":"{}", "import.meta.glob":"Object"},
@@ -40,7 +42,7 @@ test("guest controls require login, then restore the editable design without a g
   const mod={};
   global.requests=[];
   new Function("module","require",result.outputFiles[0].text)(mod,require);
-  const { Editor,store,creatorDestination }=mod.exports;
+  const { Editor,store,signedInDestination,reconcileTrial }=mod.exports;
   const root=createRoot(document.querySelector("#root"));
   const mount=guest=>act(async()=>root.render(h(BrowserRouter,null,h(Editor,{guest,key:String(guest)}))));
   const click=async label=>{
@@ -49,7 +51,28 @@ test("guest controls require login, then restore the editable design without a g
     await act(async()=>button.click());
   };
   try {
+    const compact = {matches:true,addEventListener(_,listener){this.update=listener;},removeEventListener(){}};
+    window.matchMedia = query => query.includes("max-width: 1023px") ? compact : {matches:false,addEventListener(){},removeEventListener(){}};
     await mount(true);
+    const trigger = document.querySelector('[title="Toggle tool options"]');
+    const options = () => document.getElementById("editor-tool-options");
+    assert.equal(options(),null);
+    await act(async()=>trigger.click());
+    assert.equal(document.activeElement,options());
+    assert.ok(options().querySelector('[title="Zoom in"]'));
+    const pen=options().querySelector('[title^="Pen only"]');
+    await act(async()=>pen.click());
+    assert.equal(pen.getAttribute("aria-pressed"),"true");
+    await act(async()=>window.dispatchEvent(new window.KeyboardEvent("keydown",{key:"Escape"})));
+    assert.equal(options(),null);
+    assert.equal(document.activeElement,trigger);
+    await act(async()=>trigger.click());
+    await act(async()=>document.body.dispatchEvent(new window.Event("pointerdown",{bubbles:true})));
+    assert.equal(trigger.getAttribute("aria-expanded"),"false");
+    await act(async()=>trigger.click());
+    await act(async()=>{compact.matches=false;compact.update();});
+    assert.ok(options());
+    assert.equal(trigger.isConnected,false);
     // Exercise the real toolbar and the guide portal with a visible mobile layout.
     global.MutationObserver=window.MutationObserver;
     global.ResizeObserver=class {observe(){} disconnect(){}};
@@ -115,12 +138,28 @@ test("guest controls require login, then restore the editable design without a g
     assert.equal(accessories.getAttribute("aria-haspopup"),"dialog");
     await act(async()=>more.click());
     const menu=mobileBar.querySelector('[role="dialog"]');
+    const menuClick=async label=>{
+      const button=[...menu.querySelectorAll("button")].find(b=>b.textContent.trim()===label);
+      assert.ok(button,label);
+      await act(async()=>button.click());
+    };
+    await menuClick("Favourites");
+    await menuClick("Eraser");
+    await menuClick("Done");
+    assert.equal(menu.querySelector('[aria-label="Favourites"] button').textContent,"Eraser");
+    await menuClick("Floating undo off");
+    assert.ok(document.querySelector('[aria-label="Floating history"]'));
     const grid=[...menu.querySelectorAll("button")].find(button=>button.textContent==="Grid");
     const previousGrid=store.getState().ui.showGrid;
     await act(async()=>grid.click());
     assert.equal(store.getState().ui.showGrid,!previousGrid);
     const pan=[...menu.querySelectorAll("button")].find(button=>button.textContent==="Pan");
     await act(async()=>pan.click());
+    const preferences=JSON.parse(sessionStorage.getItem("dby:editor-tools:guest"));
+    assert.deepEqual(preferences.favourites,["eraser"]);
+    assert.equal(preferences.recent[0],"pan");
+    assert.equal(preferences.floating,true);
+    assert.equal(preferences.penOnly,true);
     assert.equal(more.getAttribute("aria-expanded"),"false");
     assert.match(more.textContent,/Pan/);
     await act(async()=>[...mobileBar.querySelectorAll("button")].find(b=>b.textContent==="Draw").click());
@@ -153,13 +192,17 @@ test("guest controls require login, then restore the editable design without a g
     await click("Save this design to My Projects");
     await act(async()=>dialog.querySelector("button").click());
     assert.equal(window.location.pathname,"/login");
-    const destination=creatorDestination();
+    global.editorUser={id:"creator-1",role:"creator"};
+    reconcileTrial(global.editorUser,true);
+    const destination=signedInDestination(global.editorUser);
     assert.match(destination,/^\/creator\/fashion-editor\?trial=/);
     window.history.replaceState({}, "", destination);
     await act(async()=>store.getState().newDocument());
     global.allowSave=true;
-    global.editorUser={id:"creator-1",role:"creator"};
     await mount(false);
+    assert.equal(document.querySelector('[aria-label="Floating history"]'),null);
+    assert.equal(document.querySelector('[title^="Pen only"]').getAttribute("aria-pressed"),"false");
+    assert.deepEqual(JSON.parse(localStorage.getItem("dby:editor-tools:creator:creator-1")).favourites,[]);
     assert.ok(document.querySelector('nav [data-guide="accessories"]'));
     await click("Learn Fashion Editor");
     assert.match(document.querySelector(".dby-help").textContent,/Preview with AI/);
@@ -171,10 +214,39 @@ test("guest controls require login, then restore the editable design without a g
     assert.equal(global.requests.length,1);
     assert.match(global.requests[0].path,/editor-projects$/);
     assert.deepEqual(global.requests[0].body.project_data.objects.seam.points,[12,24,64,90]);
-    window.history.replaceState({}, "", "/designer/fashion-editor");
-    global.editorUser={id:"designer-1",role:"designer"};
     global.requests=[];
+    global.editorUser=null;
+    window.history.replaceState({}, "", "/try/fashion-editor");
+    await mount(true);
+    assert.ok(document.querySelector('[aria-label="Floating history"]'));
+    assert.equal(document.querySelector('[title^="Pen only"]').getAttribute("aria-pressed"),"true");
+    await act(async()=>{
+      store.getState().setDocumentName("Designer draft");
+      store.getState().addObject({id:"collar",type:"line",points:[10,20,50,60],stroke:"#333333",strokeWidth:4});
+    });
+    await click("Save this design to My Projects");
+    await click("Create account");
+    assert.equal(window.location.pathname,"/register");
+    assert.deepEqual(global.requests,[]);
+    await act(async()=>root.render(h(BrowserRouter,null,h(mod.exports.GuestDesignReturn))));
+    await click("Return to my guest design");
+    assert.equal(window.location.pathname,"/try/fashion-editor");
+    await mount(true);
+    assert.equal(store.getState().document.name,"Designer draft");
+    assert.equal(sessionStorage.getItem("dby:trial"),null);
+    await click("Save this design to My Projects");
+    await click("Create account");
+    assert.deepEqual(global.requests,[]);
+    window.history.replaceState({}, "", "/verify-otp"+window.location.search);
+    global.editorUser={id:"designer-1",role:"designer"};
+    reconcileTrial(global.editorUser,true);
+    const designerPath=signedInDestination(global.editorUser);
+    assert.match(designerPath,/^\/designer\/fashion-editor\?trial=/);
+    window.history.replaceState({}, "", designerPath);
     await act(async()=>root.render(h(BrowserRouter,null,h(Editor,{designer:true,key:"designer"}))));
+    assert.equal(store.getState().document.name,"Designer draft");
+    assert.deepEqual(store.getState().objects.collar.points,[10,20,50,60]);
+    assert.equal(sessionStorage.getItem("dby:trial"),null);
     await click("Learn Fashion Editor");
     assert.ok(document.querySelector('nav [data-guide="accessories"]'));
     const topics=document.querySelector(".dby-help").textContent;
@@ -182,10 +254,6 @@ test("guest controls require login, then restore the editable design without a g
     assert.doesNotMatch(topics,/Preview with AI|Book a Designer|Keep your work/);
     await act(async()=>window.dispatchEvent(new window.KeyboardEvent("keydown",{key:"Escape"})));
     assert.equal(document.querySelector(".dby-help"),null);
-    await act(async()=>{
-      store.getState().newDocument();
-      store.getState().addObject({id:"collar",type:"line",points:[10,20,50,60],stroke:"#333333",strokeWidth:4});
-    });
     await click("File");
     assert.doesNotMatch(document.body.textContent,/AI Preview|AI tools|Book a Designer|Try On/i);
     assert.match(document.body.textContent,/Export PNG/);
@@ -253,6 +321,7 @@ test("guest controls require login, then restore the editable design without a g
     assert.equal(store.getState().brush.fashion.strength,.84);
     assert.equal(store.getState().brush.opacity,.43);
     global.Path2D = class {};
+    const getContext=window.HTMLCanvasElement.prototype.getContext;
     window.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, {get:()=>()=>{}});
     window.HTMLCanvasElement.prototype.toDataURL = () => "data:image/png;base64,AA==";
     await click("Illustration");
@@ -277,6 +346,20 @@ test("guest controls require login, then restore the editable design without a g
     await openLayers();
     await click("Release clipping mask");
     assert.equal(active().clipTo,null);
+    window.HTMLCanvasElement.prototype.getContext=getContext;
+    const snapshot=background=>({background,width:40,height:40,image:Object.assign(document.createElement("canvas"),{width:40,height:40})});
+    const before=snapshot("#ff0000"),after=snapshot("#0000ff");
+    await act(async()=>root.render(h(mod.exports.Comparison,{before,after,onClose:()=>{}})));
+    const history=store.getState().history;
+    const ctx=document.querySelector('canvas[aria-label="Drag to compare the two versions"]').getContext("2d");
+    const pixel=x=>Array.from(ctx.getImageData(x,10,1,1).data);
+    assert.deepEqual(pixel(5),[255,0,0,255]);
+    assert.deepEqual(pixel(35),[0,0,255,255]);
+    await click("Before");
+    assert.deepEqual(pixel(35),[255,0,0,255]);
+    await click("After");
+    assert.deepEqual(pixel(5),[0,0,255,255]);
+    assert.equal(store.getState().history,history);
   } finally {
     delete global.Path2D;
     delete global.editorUser;

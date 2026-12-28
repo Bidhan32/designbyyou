@@ -57,12 +57,30 @@ export function beginDesignTrial(project) {
 }
 
 export function currentTrial() {
+  if (!validId(requestId())) return null;
   const trial = pendingTrial();
   return trial && trial.id === requestId() ? trial : null;
 }
 
-// Claim only the guest transfer being completed by this login. Session
-// restoration may resume an already claimed transfer for the same creator.
+export function unclaimedDesign() {
+  const trial = currentTrial();
+  return trial?.tool === "editor" && !trial.owner ? trial : null;
+}
+
+// Older claimed transfers only supported creator accounts.
+function ownsTrial(trial, user) {
+  return !!user?.id && trial.owner === String(user.id) &&
+    (trial.ownerRole ?? "creator") === user.role;
+}
+
+export function claimedEditorTrial(user) {
+  if (user?.role !== "creator" && user?.role !== "designer") return null;
+  const trial = currentTrial();
+  return trial?.tool === "editor" && ownsTrial(trial, user) ? trial : null;
+}
+
+// Only an explicit sign-in can claim a new transfer. Refreshes may resume
+// an existing claim, within its original one-hour deadline.
 export function reconcileTrial(user, signingIn = false) {
   const trial = pendingTrial();
   if (!trial) return;
@@ -71,12 +89,14 @@ export function reconcileTrial(user, signingIn = false) {
     else scheduleExpiry(trial);
     return;
   }
-  if (user.role !== "creator" || !user.id || trial.id !== requestId() ||
-      (trial.owner ? trial.owner !== String(user.id) : !signingIn)) {
+  const allowed = user.role === "creator" || (user.role === "designer" && trial.tool === "editor");
+  if (!allowed || !user.id || trial.id !== requestId() ||
+      (trial.owner ? !ownsTrial(trial, user) : !signingIn)) {
     clearTrial();
     return;
   }
-  keep({ ...trial, owner: String(user.id) });
+  if (trial.owner) scheduleExpiry(trial);
+  else keep({ ...trial, owner: String(user.id), ownerRole: user.role });
 }
 
 export function finishTrial(id) {
@@ -91,4 +111,11 @@ export function trialAuthPath(path) {
 export function creatorDestination() {
   const trial = currentTrial();
   return trial ? destinations.get(trial.tool) + "?trial=" + trial.id : "/creator/showcase";
+}
+
+export function signedInDestination(user) {
+  if (user?.role === "creator") return creatorDestination();
+  if (user?.role !== "designer") return "/unauthorized";
+  const trial = claimedEditorTrial(user);
+  return trial ? "/designer/fashion-editor?trial=" + trial.id : "/designer/explore";
 }

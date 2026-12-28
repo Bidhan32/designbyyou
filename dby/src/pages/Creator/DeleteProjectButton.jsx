@@ -2,9 +2,11 @@ import { useConfirmation } from "../../components/ConfirmationProvider";
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
 import API from "../../api/axios";
+import {useAuth} from "../../context/AuthContext.helpers";
 
 export default function DeleteProjectButton({ item, upload = false, preview, onDeleted }) {
   const confirmAction = useConfirmation();
+  const {user}=useAuth();
   const [busy, setBusy] = useState(false);
 
   async function remove() {
@@ -15,6 +17,11 @@ export default function DeleteProjectButton({ item, upload = false, preview, onD
       try {
         const path = upload ? "/creators/studio/assets/" : "/creators/editor-projects/";
         await API.delete(path + encodeURIComponent(item.id), { params: upload ? {} : { version: item.version } });
+        if(!upload){
+          void import("../sketches/editor/comparisonStorage.js")
+            .then(({comparisonStorage,comparisonKey})=>comparisonStorage.clear(comparisonKey(user,item.id)))
+            .catch(()=>{/* Browser storage may be unavailable after deletion. */});
+        }
         onDeleted(item.id);
       } catch (err) {
         throw new Error(err.response?.data?.message || "Could not delete this design. Try again.");

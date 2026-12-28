@@ -1,17 +1,16 @@
 import * as T from "three";
+import {fitSettings} from "./shoeFit.js";
 import {mergeGeometries} from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 // All coordinates in millimetres, toe along +Z. Match the neutral ankle
 // centres on the two basemeshes, then apply the same lift to feet and lasts.
-const profiles={
-  wrap:[76,8], pump:[83,7], flat:[3,6], boot:[35,13], sandal:[2,9],
-  loafer:[10,14], platform:[72,37], high:[0,22], western:[41,13], trainer:[0,20],
-};
+const soles={wrap:8,pump:7,flat:6,boot:13,sandal:9,loafer:14,platform:37,high:22,western:13,trainer:20};
 const point=(x,y,z)=>new T.Vector3(x,y,z);
-export function footwearFit(id,sex){
-  const [rise,sole]=profiles[id];
+export function footwearFit(id,sex,settings){
+  const {heelMm:rise,widthPct,lengthPct}=fitSettings(id,settings);
+  const sole=soles[id];
   const lift=z=>rise*(1-T.MathUtils.smoothstep(z,-52,81));
-  return {rise,sole,lift,centre:sex==="male"?156:159};
+  return {rise,sole,lift,centre:sex==="male"?156:159,width:widthPct/100,length:lengthPct/100};
 }
 
 export function fittedLegs(buffer,fit){
@@ -20,9 +19,9 @@ export function fittedLegs(buffer,fit){
   const xyz=new Float32Array(n*3);
   for(let i=0;i<n*3;i+=3){
     const x=data[i+1]/10,y=data[i+2]/10,z=data[i+3]/10;
-    xyz[i]=x-Math.sign(x)*(fit.centre-95);
+    xyz[i]=(x-Math.sign(x)*fit.centre)*fit.width+Math.sign(x)*95;
     xyz[i+1]=y+fit.sole+T.MathUtils.lerp(fit.lift(z),fit.rise,T.MathUtils.smoothstep(y,50,152));
-    xyz[i+2]=z;
+    xyz[i+2]=z*fit.length;
   }
   const geometry=new T.BufferGeometry();
   geometry.setAttribute("position",new T.BufferAttribute(xyz,3));
@@ -161,6 +160,18 @@ export function makeShoes(id,fit,colour,accent){
       cord([point(5,76,84),point(29*s,80,74),point(27*s,79,89),point(5,76,84)],3);
   }
   const root=new T.Group();
+  // In a front-facing illustration the drawn foot must show through the
+  // straps. This inset last only writes depth, never skin or image pixels.
+  let inset=null;
+  if(open){
+    const shape=surface(last.length-1,16,(i,t)=>{
+      const [z,w,h,,dx]=last[i];
+      return arch([z,w*.91,h*.83,0,dx],t);
+    });
+    inset=new T.Mesh(shape,new T.MeshBasicMaterial({colorWrite:false,side:T.DoubleSide}));
+    inset.visible=false;
+    inset.renderOrder=-1;
+  }
   const materials=[new T.MeshStandardMaterial({color:colour,roughness:sport?.78:.39}),
     new T.MeshStandardMaterial({color:accent,metalness:sport?.08:.5,roughness:.42}),
     new T.MeshStandardMaterial({color:sport?"#ece6d9":"#392b2a",roughness:.79})];
@@ -171,11 +182,11 @@ export function makeShoes(id,fit,colour,accent){
     materials[i].side=T.DoubleSide;
     for(const side of [-1,1]){
       const shoe=new T.Mesh(merged,materials[i]);
-      shoe.scale.x=side;
+      shoe.scale.set(side*fit.width,1,fit.length);
       shoe.position.x=side*95;
       shoe.name=side===1?"Left":"Right";
       root.add(shoe);
     }
   }
-  return {root,materials};
+  return {root,materials,inset};
 }

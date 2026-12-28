@@ -1495,6 +1495,10 @@ function historyCopy(value) {
                 delete rest[key];
             }
             historyCopies.set(value, { ...cloneSerializable(rest), ...pixels });
+        } else if (Array.isArray(value.points)) {
+            // Moving or recolouring a stroke keeps its sample array intact.
+            const { points, ...rest } = value;
+            historyCopies.set(value, { ...cloneSerializable(rest), points: historyCopy(points) });
         } else {
             historyCopies.set(value, cloneSerializable(value));
         }
@@ -1502,13 +1506,38 @@ function historyCopy(value) {
     return historyCopies.get(value);
 }
 
-function createHistorySnapshot(state) {
-    return {
-        document: historyCopy(state.document),
-        layers: historyCopy(state.layers),
-        objects: Object.fromEntries(Object.entries(state.objects).map(
+// Layer edits don't replace the artwork map. Cache detached snapshots by
+// immutable store identity, so old versions can be collected with history.
+const historyMaps = new WeakMap();
+function historyObjects(objects) {
+    if (!historyMaps.has(objects)) {
+        const copy = Object.fromEntries(Object.entries(objects).map(
             ([id, object]) => [id, historyCopy(object)]
-        )),
+        ));
+        historyMaps.set(objects, copy);
+    }
+    return historyMaps.get(objects);
+}
+
+function historyLayers(layers) {
+    if (!historyCopies.has(layers)) {
+        historyCopies.set(layers, layers.map(layer => {
+            if (!historyCopies.has(layer)) {
+                const { objectIds, ...rest } = layer;
+                historyCopies.set(layer, { ...cloneSerializable(rest), objectIds: historyCopy(objectIds) });
+            }
+            return historyCopies.get(layer);
+        }));
+    }
+    return historyCopies.get(layers);
+}
+
+function createHistorySnapshot(state) {
+    const { fabricBrushes, ...document } = state.document;
+    return {
+        document: { ...cloneSerializable(document), fabricBrushes: historyCopy(fabricBrushes) },
+        layers: historyLayers(state.layers),
+        objects: historyObjects(state.objects),
         activeLayerId: state.activeLayerId,
         symmetry: historyCopy(state.symmetry)
     };

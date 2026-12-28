@@ -1,5 +1,5 @@
 // Shared helpers and state kept separate from the React refresh boundary.
-import { BLEND_MODES } from "../useFashionEditorStore";
+import { BLEND_MODES } from "../useFashionEditorStore.js";
 
 /*=========================================================
 Constants
@@ -26,6 +26,17 @@ function isFunction(
 ) {
     return typeof value ===
         "function";
+}
+
+// The renderer already checked layer identity, so both renders have the
+// same ID list. No need to build two sets and two arrays per preview frame.
+export function sameLayerArtwork(layer, previous, next) {
+    if (previous === next) return true;
+    if (!Array.isArray(layer?.objectIds)) return true;
+    for (const id of layer.objectIds) {
+        if (typeof id === "string" && id && previous?.[id] !== next?.[id]) return false;
+    }
+    return true;
 }
 
 function uniqueIds(

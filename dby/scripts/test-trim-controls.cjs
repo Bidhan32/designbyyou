@@ -139,6 +139,14 @@ test("placed illustration accessories retain their colours and position across u
   assert.deepEqual(shoe.metadata.illustrationAccessory,settings);
   assert.equal(shoe.x,23);
   assert.equal(shoe.width,86);
+  const fitted={...settings,footwear:true,finish:"suede",pose:"Runway",side:"pair",
+    widthPct:104,lengthPct:92,heelMm:61,yaw:42,tilt:9};
+  state().updateObject("shoe",{metadata:{illustrationAccessory:fitted}});
+  state().undo();
+  assert.deepEqual(state().objects.shoe.metadata.illustrationAccessory,settings);
+  state().redo();
+  state().loadProject(JSON.parse(JSON.stringify(state().getProjectData({compact:true}))));
+  assert.deepEqual(state().objects.shoe.metadata.illustrationAccessory,fitted);
 });
 
 test("hardware commits once per slider gesture and resets placement on undo", async t => {

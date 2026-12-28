@@ -1,4 +1,5 @@
-import { trialAuthPath, creatorDestination } from "../../guestTrial";
+import { trialAuthPath, signedInDestination } from "../../guestTrial";
+import GuestDesignReturn from "./GuestDesignReturn";
 "use strict";
 /*
 =========================================================
@@ -119,14 +120,8 @@ const Login = () => {
       const role = String(data.user.role || "")
         .trim()
         .toLowerCase();
-      if (role === "creator") {
-        navigate(creatorDestination(), {
-          replace: true,
-        });
-        return;
-      }
-      if (role === "designer") {
-        navigate("/designer/explore", {
+      if (role === "creator" || role === "designer") {
+        navigate(signedInDestination(data.user), {
           replace: true,
         });
         return;
@@ -264,6 +259,7 @@ const Login = () => {
           inputMode="numeric" maxLength={6} required disabled={loading} />}
         <AuthNotice error>{error}</AuthNotice>
         <AuthSubmit busy={loading} busyLabel="Signing in…">Sign in</AuthSubmit>
+        <GuestDesignReturn busy={loading} />
         <p className="auth-divider">New to DesignByYou? <Link to={trialAuthPath("/register")} className="auth-link">Create an account</Link></p>
       </form>
     </AuthLayout>

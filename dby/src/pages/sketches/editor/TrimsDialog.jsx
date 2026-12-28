@@ -126,7 +126,7 @@ function Swatch({item}) {
   return <canvas ref={ref} aria-hidden="true" className="w-full h-14 object-contain rounded bg-[#ebe4da] p-1"/>;
 }
 
-export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onBrushes,initial}){
+export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onBrushes,initial,figure,getOutfit}){
   const initialKind=Object.keys(styles).find(key=>styles[key].some(item=>item.id===initial?.id));
   const editing=accessoryById(initial?.accessory?.id);
   const [kind,setKind]=useState(editing?.kind || initialKind || "Button");
@@ -182,6 +182,7 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
   return <div className="fixed inset-0 z-[200] grid grid-cols-1 place-items-center bg-black/60 px-[max(.5rem,env(safe-area-inset-left),env(safe-area-inset-right))] pt-[max(.5rem,env(safe-area-inset-top))] pb-[max(.5rem,env(safe-area-inset-bottom))] grid-rows-[minmax(0,1fr)]">
     <section role="dialog" aria-modal="true" aria-label="Accessories and trims" ref={dialog} tabIndex={-1} className="flex max-h-full w-full max-w-xl flex-col rounded-xl bg-surface text-ink">
       {fitting ? <ShoeFitting initial={editing ? initial.accessory : {id:item.id,colour,accent}}
+        figure={figure} getOutfit={getOutfit}
         editing={!!editing} onBack={()=>setFitting(false)} onClose={onClose} onInsert={onInsert} busy={busy} setBusy={setBusy}/> : <>
       <header className="flex shrink-0 items-center justify-between border-b border-line p-2"><h2 className="font-semibold">Accessories &amp; trims</h2><button type="button" disabled={busy} className={control} onClick={onClose}>Cancel</button></header>
       <div className="min-h-0 overflow-y-auto overscroll-contain p-3">

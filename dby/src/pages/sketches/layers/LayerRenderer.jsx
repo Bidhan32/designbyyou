@@ -1,4 +1,4 @@
-import { isPlainObject, isFunction, uniqueIds, normalizeLayerBlendMode, getRenderableLayerObjects } from "./LayerRenderer.helpers.js";
+import { isPlainObject, isFunction, sameLayerArtwork, normalizeLayerBlendMode, getRenderableLayerObjects } from "./LayerRenderer.helpers.js";
 /*
 =========================================================
 FashionVision Professional Editor
@@ -97,62 +97,14 @@ Resolve Layer Objects
 
 
 
-/*=========================================================
-Compare Object References in One Layer
-=========================================================*/
-
-function haveSameLayerObjectReferences(
-    previousLayer,
-    nextLayer,
-    previousObjects,
-    nextObjects
-) {
-    const previousIds =
-        uniqueIds(
-            previousLayer?.objectIds
-        );
-
-    const nextIds =
-        uniqueIds(
-            nextLayer?.objectIds
-        );
-
-    if (
-        previousIds.length !==
-        nextIds.length
-    ) {
-        return false;
-    }
-
-    for (
-        let index = 0;
-        index < previousIds.length;
-        index++
-    ) {
-        if (
-            previousIds[index] !==
-            nextIds[index]
-        ) {
-            return false;
-        }
-
-        const objectId =
-            previousIds[index];
-
-        if (
-            previousObjects?.[
-                objectId
-            ] !==
-            nextObjects?.[
-                objectId
-            ]
-        ) {
-            return false;
-        }
-    }
-
-    return true;
-}
+// Keep the committed children stable while a clipped or blended stroke
+// supplies a new preview on every pointer frame.
+const CommittedArtwork = memo(function CommittedArtwork({ items, ...props }) {
+    return items.map(object => (
+        <ObjectRenderer key={object.id} object={object}
+            transient={Boolean(object.transient)} {...props} />
+    ));
+});
 
 /*=========================================================
 Logical Layer Group
@@ -402,47 +354,17 @@ function LogicalLayerGroup({
                 )
             }
         >
-            {layerObjects.map(
-                object => (
-                    <ObjectRenderer
-                        key={
-                            object.id
-                        }
-                        object={
-                            object
-                        }
-                        layer={
-                            layer
-                        }
-                        listening={
-                            layerListening
-                        }
-                        transient={
-                            Boolean(
-                                object.transient
-                            )
-                        }
-                        renderers={
-                            renderers
-                        }
-                        fallback={
-                            fallback
-                        }
-                        onSelect={
-                            handleObjectSelect
-                        }
-                        onChange={
-                            handleObjectChange
-                        }
-                        onDelete={
-                            handleObjectDelete
-                        }
-                        onRenderError={
-                            handleObjectRenderError
-                        }
-                    />
-                )
-            )}
+            <CommittedArtwork
+                items={layerObjects}
+                layer={layer}
+                listening={layerListening}
+                renderers={renderers}
+                fallback={fallback}
+                onSelect={handleObjectSelect}
+                onChange={handleObjectChange}
+                onDelete={handleObjectDelete}
+                onRenderError={handleObjectRenderError}
+            />
             {preview?.map(object => <ObjectRenderer key={object.id} object={object}
                 layer={layer} transient listening={false} />)}
         </Group>
@@ -498,9 +420,8 @@ function areLogicalLayerPropsEqual(
     this layer actually changed.
     */
 
-    return haveSameLayerObjectReferences(
+    return sameLayerArtwork(
         previousProps.layer,
-        nextProps.layer,
         previousProps.objects,
         nextProps.objects
     );

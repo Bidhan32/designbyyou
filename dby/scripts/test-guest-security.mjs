@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { beginDesignTrial, clearTrial, currentTrial, reconcileTrial } from "../src/guestTrial.js";
+import { beginDesignTrial, claimedEditorTrial, clearTrial, currentTrial, reconcileTrial, signedInDestination } from "../src/guestTrial.js";
 import { validateGuestProject } from "../src/pages/sketches/editor/guestProject.js";
 import { useFashionEditorStore as store } from "../src/pages/sketches/useFashionEditorStore.js";
 import { CLOTHING_TEMPLATES, createClothingTemplatePreview } from "../src/pages/sketches/templates/ClothingTemplates.js";
@@ -31,7 +31,7 @@ test("discard revoked, mismatched, stale, future and invalid transfers", () => {
   reconcileTrial({...creator,id:43});
   assert.equal(currentTrial(), null);
   start();
-  reconcileTrial({id:1,role:"designer"},true);
+  reconcileTrial({id:1,role:"superadmin"},true);
   assert.equal(sessionStorage.getItem(key),null);
   start();
   window.history.replaceState({}, "", "/login");
@@ -46,6 +46,39 @@ test("discard revoked, mismatched, stale, future and invalid transfers", () => {
   start();
   clearTrial();
   assert.equal(currentTrial(),null);
+});
+test("guest designs follow the signing-in designer only, even across a reload", () => {
+  const designer = {id:42,role:"designer"};
+  start();
+  assert.equal(claimedEditorTrial(designer),null);
+  reconcileTrial(designer,true);
+  assert.equal(signedInDestination(designer),"/designer/fashion-editor"+window.location.search);
+  reconcileTrial(designer);
+  assert.ok(claimedEditorTrial(designer));
+  assert.equal(claimedEditorTrial(creator),null);
+  assert.equal(claimedEditorTrial({...designer,id:43}),null);
+  reconcileTrial(creator,true);
+  assert.equal(currentTrial(),null);
+  assert.equal(signedInDestination(designer),"/designer/explore");
+  start();
+  reconcileTrial(designer);
+  assert.equal(currentTrial(),null);
+});
+test("AI prompt transfers remain exclusive to creators", () => {
+  const designer = {id:42,role:"designer"};
+  for (const tool of ["text-to-image","sketch-to-image"]) {
+    const id=crypto.randomUUID();
+    window.history.replaceState({},"","/login?trial="+id);
+    const value=JSON.stringify({id,tool,prompt:"coat",created:Date.now()});
+    sessionStorage.setItem(key,value);
+    reconcileTrial(designer,true);
+    assert.equal(currentTrial(),null);
+    assert.equal(signedInDestination(designer),"/designer/explore");
+    sessionStorage.setItem(key,value);
+    reconcileTrial(creator,true);
+    assert.equal(signedInDestination(creator),"/creator/tools/"+tool+"?trial="+id);
+    clearTrial();
+  }
 });
 test("validate every built-in garment and reject broken project and image references", () => {
   const state=store.getState();

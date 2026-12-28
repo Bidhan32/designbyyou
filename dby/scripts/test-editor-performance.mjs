@@ -3,6 +3,72 @@ import assert from "node:assert/strict";
 import { createTexturePool, sameTexture, textureConfig } from "../src/pages/sketches/editor/regionTextures.js";
 import { createViewportQueue, wheelViewport } from "../src/pages/sketches/editor/touchViewport.js";
 import { watchPreviewContext } from "../src/pages/sketches/editor/previewContext.js";
+import { sameLayerArtwork } from "../src/pages/sketches/layers/LayerRenderer.helpers.js";
+import { useFashionEditorStore } from "../src/pages/sketches/useFashionEditorStore.js";
+
+test("previews skip unchanged artwork and detect changed, removed and newly available objects",()=>{
+  const base={ seam:{}, collar:{} };
+  const layer={objectIds:["seam","seam","missing"]};
+  assert.ok(sameLayerArtwork(layer,base,base));
+  assert.ok(sameLayerArtwork(layer,base,{...base,collar:{}}));
+  assert.equal(sameLayerArtwork(layer,base,{...base,seam:{}}),false);
+  assert.equal(sameLayerArtwork(layer,base,{}),false);
+  assert.equal(sameLayerArtwork(layer,base,{...base,missing:{}}),false);
+});
+
+test("80 opacity changes on 30 layers keep one detached artwork map and 110 layer versions",()=>{
+  const state=useFashionEditorStore.getState;
+  state().newDocument();
+  const project=state().getProjectData();
+  const template=project.layers[0];
+  project.layers=Array.from({length:30},(_,i)=>{
+    const id="layer-"+i;
+    const objectIds=Array.from({length:100},(_,j)=>{
+      const key=id+"-"+j;
+      project.objects[key]={id:key,layerId:id,type:"line",points:[10,20,50,70]};
+      return key;
+    });
+    return {...template,id,objectIds};
+  });
+  project.activeLayerId="layer-0";
+  state().loadProject(project);
+  state().updateLayer("layer-1",{opacity:.5});
+  for(let i=1;i<=80;i++) state().updateLayer("layer-1",{opacity:i/100});
+  const entries=state().history.past.map(entry=>entry.snapshot);
+  assert.equal(entries.length,81);
+  assert.equal(new Set(entries.map(e=>e.objects)).size,1);
+  assert.equal(new Set(entries.flatMap(e=>e.layers)).size,110);
+  assert.equal(new Set(entries.map(e=>e.layers[1].objectIds)).size,1);
+  assert.notEqual(entries[0].objects,state().objects);
+  assert.notEqual(entries[0].layers[1].objectIds,state().layers[1].objectIds);
+  state().undo();
+  assert.equal(state().layers[1].opacity,.79);
+  state().redo();
+  assert.equal(state().layers[1].opacity,.8);
+  assert.equal(Object.keys(state().objects).length,3000);
+  state().newDocument();
+});
+
+test("stroke moves share samples and fabric data but editing either creates a fresh snapshot",()=>{
+  const state=useFashionEditorStore.getState;
+  state().newDocument();
+  const fabric={id:"fabric-one",name:"Linen",src:"data:image/png;base64,AAAA"};
+  state().addFabricBrush(fabric);
+  state().addObject({id:"line",type:"line",points:[1,2,3,4]});
+  state().updateObject("line",{x:5});
+  state().updateObject("line",{points:[4,3,2,1]});
+  state().addFabricBrush({...fabric,id:"fabric-two"});
+  state().updateObject("line",{y:5});
+  const [before,moved,edited,added]=state().history.past.slice(-4).map(e=>e.snapshot);
+  assert.equal(before.objects.line.points,moved.objects.line.points);
+  assert.notEqual(moved.objects.line.points,edited.objects.line.points);
+  assert.deepEqual(before.objects.line.points,[1,2,3,4]);
+  assert.equal(before.document.fabricBrushes,edited.document.fabricBrushes);
+  assert.equal(edited.document.fabricBrushes.length,1);
+  assert.equal(added.document.fabricBrushes.length,2);
+  assert.notEqual(added.document.fabricBrushes,state().document.fabricBrushes);
+  state().newDocument();
+});
 
 test("15 continuous panels share one texture until the last release, without merging different colours",async()=>{
   const pool=createTexturePool();
