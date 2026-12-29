@@ -602,6 +602,12 @@ function FashionEditor({ guest = false, designer = false }) {
   const [focusMode, setFocusMode] = useState(false);
   const shortcuts=useEditorShortcuts(signedInUser,guest,SHORTCUT_TOOLS);
   const {remember,value:{penOnly,floating}}=shortcuts;
+  const [fingerHint,setFingerHint]=useState(false);
+  useEffect(()=>{
+    if(!fingerHint)return;
+    const timer=setTimeout(()=>setFingerHint(false),6000);
+    return ()=>clearTimeout(timer);
+  },[fingerHint]);
   const compactTools = useMediaQuery("(max-width: 1023px), (max-height: 480px)");
   const [showOptions, setShowOptions] = useState(false);
   const optionsTrigger = useRef(null);
@@ -2760,9 +2766,9 @@ function FashionEditor({ guest = false, designer = false }) {
     }
     try {
       const dimension = Math.max(1, numberOr(documentData.width, 1), numberOr(documentData.height, 1));
-      setDesignerBookingPreview(captureStagePngDataUrl({ pixelRatio: clamp(760 / dimension, 0.08, 1) }));
+      const preview=captureStagePngDataUrl({ pixelRatio: Math.min(1024 / dimension, 1) });
+      setDesignerBookingPreview(preview?.startsWith("data:image/png;base64,") ? preview : "");
     } catch {
-      // A preview is optional; the authoritative design is saved as project JSON.
       setDesignerBookingPreview("");
     }
     setDesignerBookingOpen(true);
@@ -10679,13 +10685,14 @@ function FashionEditor({ guest = false, designer = false }) {
         <div className="hidden h-5 w-px shrink-0 bg-subtle sm:block" />
 
         <button type="button" aria-pressed={penOnly}
-          title="Pen only prevents finger drawing. Use two fingers to pan and zoom."
+          title="Stylus only (palm rejection). Choose a drawing tool and use a stylus or mouse. Two fingers pan and zoom."
           onClick={()=>{
+            setFingerHint(false);
             shortcuts.update({penOnly:!penOnly});
-            showToast(penOnly ? "Finger drawing enabled." : "Pen only. Use two fingers to pan and zoom.","info");
+            showToast(penOnly ? "Finger drawing enabled." : "Finger drawing disabled. Draw with a stylus or mouse. Use two fingers to pan and zoom.","info");
           }}
           className="inline-flex shrink-0 items-center gap-1 rounded-md border border-line px-2 text-xs font-semibold aria-pressed:bg-action aria-pressed:text-on-action">
-          <PenIcon size={15} aria-hidden="true"/> Pen only{penOnly ? " on" : ""}
+          <PenIcon size={15} aria-hidden="true"/> Stylus only (palm rejection) {penOnly ? "On" : "Off"}
         </button>
         {activeTool === EDITOR_TOOLS.BRUSH && <button type="button" onClick={()=>openFashionBrushes()}
           className="shrink-0 rounded-lg px-2 text-xs font-semibold text-action">
@@ -11574,7 +11581,7 @@ function FashionEditor({ guest = false, designer = false }) {
               title="Toggle tool options" onClick={() => setShowOptions(value => !value)}
               className="inline-flex shrink-0 items-center justify-center gap-1 rounded-md border border-line px-2 text-xs font-semibold aria-expanded:bg-action aria-expanded:text-on-action">
               <SlidersHorizontal size={16} className="hidden min-[380px]:block" aria-hidden="true"/>
-              {penOnly ? "Pen only" : "Options"}
+              {penOnly ? "Stylus only" : "Options"}
             </button>}
             {focusMode ? <div className="flex gap-1">
               <HeaderButton onClick={undoWithTip} disabled={!canUndo} title="Undo" className="w-11 px-0"><Undo2 size={16}/></HeaderButton>
@@ -11639,7 +11646,14 @@ function FashionEditor({ guest = false, designer = false }) {
           <div className="relative min-h-0 flex-1"
             data-guide="canvas" onPointerDownCapture={event => canvasPointers.current.add(event.pointerId)}
             onLostPointerCapture={event => canvasPointers.current.delete(event.pointerId)}>
+            {penOnly && fingerHint && <div role="status" className="absolute inset-x-2 top-3 z-30 flex justify-center pointer-events-none">
+              <button type="button" className="pointer-events-auto min-h-11 rounded-lg bg-action px-4 py-2 text-sm font-semibold text-on-action shadow-lg"
+                onClick={()=>{shortcuts.update({penOnly:false});setFingerHint(false);showToast("Finger drawing enabled.","info");}}>
+                Finger drawing is disabled. Tap to enable.
+              </button>
+            </div>}
             <EditorCanvas
+              onFingerBlocked={()=>setFingerHint(true)}
               ref={stageRef}
               className="h-full w-full"
               minimumHeight={0}
@@ -11807,6 +11821,7 @@ function FashionEditor({ guest = false, designer = false }) {
         onSaveProject={handleSaveProject}
         documentTitle={documentData.name}
         previewDataUrl={designerBookingPreview}
+        onRetryPreview={handleOpenDesignerBooking}
         onComplete={({ type }) => {
           if (type === "booking_created") showToast("Private draft saved. Pay to send your request to the designer.");
           if (type === "payment_verified") showToast("Booking paid and private design attached successfully.");

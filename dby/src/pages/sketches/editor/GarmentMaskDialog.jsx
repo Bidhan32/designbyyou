@@ -1,3 +1,4 @@
+import MaskViewport from "./MaskViewport";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import FabricPicker from "./FabricPicker";
@@ -54,6 +55,7 @@ export default function GarmentMaskDialog({ objectId, stacks, template, regions,
   const paths = useRef(new Map());
   const preview = useRef(null);
   const library = useRef(null);
+  const [expanded,setExpanded]=useState(false);
   const [boxes, setBoxes] = useState({});
   useLayoutEffect(() => {
     const next = {};
@@ -82,7 +84,7 @@ export default function GarmentMaskDialog({ objectId, stacks, template, regions,
     }
     drag.current = null;
   }
-  const dialog = useModalFocus(true, onClose, !busy);
+  const dialog = useModalFocus(true, expanded ? ()=>setExpanded(false) : onClose, !busy);
   const custom = mode === "custom";
   const targets = mode === "all" ? [...new Set(parts.map(p => p.id))] : selected;
   const active = parts.find(p => p.id === selected[0]);
@@ -134,7 +136,9 @@ export default function GarmentMaskDialog({ objectId, stacks, template, regions,
       next[index] = [p.x, p.y];
     } else {
       const [x,y] = next.at(-1);
-      if (next.length >= 512 || Math.hypot(x-p.x,y-p.y) < (zoom ? 1 : 3)) return;
+      const matrix=path.getScreenCTM();
+      const dx=x-p.x,dy=y-p.y;
+      if (next.length >= 512 || Math.hypot(matrix.a*dx+matrix.c*dy,matrix.b*dx+matrix.d*dy) < 3) return;
       next.push([p.x, p.y]);
     }
     if (frame.current === null) frame.current = requestAnimationFrame(flushOutline);
@@ -179,17 +183,17 @@ export default function GarmentMaskDialog({ objectId, stacks, template, regions,
   }
 
   return <div className="fixed inset-0 z-[200] grid grid-cols-1 place-items-center bg-black/60 md:p-3">
-    <section ref={dialog} role="dialog" aria-modal="true" aria-label="Garment pattern mask" tabIndex={-1}
+    <section style={expanded?{position:"fixed",inset:0,maxWidth:"none",height:"100dvh",maxHeight:"100dvh",borderRadius:0}:undefined} ref={dialog} role="dialog" aria-modal="true" aria-label="Garment pattern mask" tabIndex={-1}
       className="flex h-dvh pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] max-h-dvh w-full max-w-6xl flex-col overflow-hidden md:h-auto md:max-h-[95dvh] md:rounded-xl bg-surface text-ink shadow-2xl">
       <header className="flex shrink-0 items-center justify-between border-b border-line px-3 py-1 md:px-5 md:[@media(min-height:600px)]:py-3">
         <h2 className="text-lg font-semibold">Pattern Mask</h2>
-        <button type="button" className="min-h-11 px-1 text-xs font-semibold text-action md:hidden"
+        <button type="button" className={"min-h-11 px-1 text-xs font-semibold text-action"+(expanded?"":" md:hidden")}
           onClick={()=>library.current?.scrollIntoView({block:"start"})}>Layers</button>
-        <button type="button" className="min-h-11 px-2 text-xs font-semibold text-action md:hidden"
-          onClick={()=>preview.current?.scrollIntoView({block:"center"})}>Preview</button>
+        <button type="button" className={"min-h-11 px-2 text-xs font-semibold text-action"+(expanded?"":" md:hidden")}
+          onClick={()=>preview.current?.closest("[data-mask-stage]")?.scrollIntoView({block:"center"})}>Preview</button>
         <button type="button" aria-label="Close pattern mask" disabled={!!busy} onClick={onClose} className="grid h-11 w-11 place-items-center"><X size={19}/></button>
       </header>
-      <div className="grid min-h-0 flex-1 overflow-y-auto overscroll-contain md:flex-auto md:grid-cols-[minmax(0,1fr)_19rem]">
+      <div style={expanded?{gridTemplateColumns:"minmax(0,1fr)"}:undefined} className="grid min-h-0 flex-1 overflow-y-auto overscroll-contain md:flex-auto md:grid-cols-[minmax(0,1fr)_19rem]">
         <div className="flex flex-col min-w-0 justify-center gap-2 bg-subtle p-2 md:[@media(min-height:600px)]:gap-3 md:[@media(min-height:600px)]:p-5">
           <div data-guide="coverage" className="grid grid-cols-3 gap-1 sm:flex sm:flex-wrap sm:gap-2">{modes.map(([key,label]) =>
             <button key={key} type="button" disabled={!!busy} className={button} aria-pressed={mode === key}
@@ -197,8 +201,16 @@ export default function GarmentMaskDialog({ objectId, stacks, template, regions,
           <p className="text-sm text-muted md:[@media(max-height:480px)]:sr-only">{custom ? "Draw inside one panel or tap to add corners. The outline closes automatically. Drag a point to adjust it." :
             mode === "parts" ? "Tap each panel you want to cover. Tap again to deselect." : "Fabric will cover every editable panel on both sides."}</p>
           {stack.active.hidden && <p className="text-xs" role="status">Show layer {stack.index+1} to draw on it.</p>}
-          <svg ref={preview} viewBox={zoom || "0 0 840 540"} aria-label="Garment fabric preview"
-            className="h-[clamp(13rem,44dvh,26rem)] w-full touch-none select-none rounded-lg bg-white md:h-[min(55dvh,max(110px,calc(100dvh-335px)))]"
+          <MaskViewport expanded={expanded} setExpanded={setExpanded} focus={zoom} onFit={()=>setZoom(null)}
+            onRollback={()=>{
+              cancelAnimationFrame(frame.current);
+              frame.current=null;
+              drag.current=null;
+              stack.setLayers(stack.layers);
+              setZoom(zoom);
+            }}>
+          <svg style={expanded?{height:"max(160px,calc(100dvh - 325px))"}:undefined} ref={preview} viewBox={zoom || "0 0 840 540"} aria-label="Garment fabric preview"
+            className="block h-[clamp(13rem,44dvh,26rem)] w-full touch-none select-none rounded-lg bg-white md:h-[min(55dvh,max(110px,calc(100dvh-335px)))]"
             onPointerMove={move} onPointerUp={finishOutline} onPointerCancel={finishOutline} onLostPointerCapture={finishOutline}>
             <image href={base} width="840" height="540" pointerEvents="none"/>
             <defs>
@@ -238,13 +250,14 @@ export default function GarmentMaskDialog({ objectId, stacks, template, regions,
                 fill="white" stroke="#0f766e" strokeWidth="2" vectorEffect="non-scaling-stroke" className="cursor-grab" onPointerDown={e=>start(e,active,i)}/>)}
             </g>}
           </svg>
+          </MaskViewport>
           {custom && <div className="grid grid-cols-3 gap-1 sm:flex sm:flex-wrap sm:gap-2">
             <button type="button" className={button} disabled={!active || !!busy} onClick={focusPanel}>{zoom ? "Show both sides" : "Zoom to panel"}</button>
             <button type="button" className={button} disabled={!points.length || !!busy} onClick={()=>setPoints(points.slice(0,-1))}>Undo point</button>
             <button type="button" className={button} disabled={!points.length || !!busy} onClick={()=>{setPoints([]); setError("");}}>Redraw</button>
           </div>}
         </div>
-        <fieldset disabled={!!busy} className="min-w-0 space-y-3 p-3 md:max-h-[min(74dvh,max(130px,calc(95dvh-150px)))] md:overflow-y-auto md:p-5">
+        <fieldset style={expanded?{maxHeight:"none"}:undefined} disabled={!!busy} className="min-w-0 space-y-3 p-3 md:max-h-[min(74dvh,max(130px,calc(95dvh-150px)))] md:overflow-y-auto md:p-5">
           <div data-guide="mask-layers" ref={library}><MaskLayers stack={stack} onSwitch={()=>{drag.current=null;setZoom(null);setError("");}}
             label={item=>item.mode==="all" || item.selected.length===ids.length ? "Whole garment" :
               item.selected.length>1 ? item.selected.length+" regions" : parts.find(p=>p.id===item.selected[0])?.label || "New mask"}/></div>

@@ -233,11 +233,12 @@ test("phone canvas separates drawing, pinching, cancellation and panning",async(
     await act(async()=>state().setLayerClip(clip,null));
     assert.deepEqual(exportRow(),[blue,blue,blue]);
 
+    let blocked=0;
     const resetInput=async penOnly=>act(async()=>{
       state().newDocument();
       state().setViewport({x:0,y:0,zoom:1});
       state().setActiveTool(EDITOR_TOOLS.PENCIL);
-      root.render(React.createElement(EditorCanvas,{ref:stage,penOnly,autoFit:false,minimumHeight:0}));
+      root.render(React.createElement(EditorCanvas,{ref:stage,penOnly,onFingerBlocked:()=>blocked++,autoFit:false,minimumHeight:0}));
     });
     const pen=(phase,x,y,samples)=>fire(phase,7,x,y,"pen",samples);
     await resetInput(false);
@@ -276,6 +277,7 @@ test("phone canvas separates drawing, pinching, cancellation and panning",async(
       fire("pointerup",2,280,80);
       fire("pointerup",1,80,80);
     });
+    assert.equal(blocked,1,"only single finger attempts show a hint");
     assert.equal(count(),0);
     assert.equal(state().viewport.zoom,2);
     await act(async()=>{

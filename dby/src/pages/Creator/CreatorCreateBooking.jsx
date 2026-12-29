@@ -51,6 +51,8 @@ IMPORTANT SECURITY / FINANCIAL RULES
 */
 
 import { BookingMeasurements, CheckoutMeasurements } from "./MyMeasurements";
+import BookingReferenceGallery from "../../components/BookingReferenceGallery";
+import BookingDesignAttachment from "../../components/BookingDesignAttachment";
 import BookingReferenceInput from "../../components/BookingReferenceInput";
 import PackAttachment from "../../components/PackAttachment";
 import { attachBookingImage } from "../../components/bookingReference";
@@ -1441,11 +1443,12 @@ export default function CreatorCreateBooking() {
               {!saveFailed && selectedDesigner && <p className="mt-2 text-xs text-muted">Your brief, price and schedule are saved in this tab until checkout or sign-out.</p>}
               {saveFailed && <p role="alert">This browser could not save your changes. Keep this page open until checkout.</p>}
             </>}
-            {toolReference && <section className="mt-4"><h2 className="text-sm font-semibold">{toolReference.tool} reference for your designer</h2>
+            {createdBooking && !checkoutOpen && <BookingDesignAttachment previewOnly bookingId={createdBooking.id}/>}
+            {!createdBooking && toolReference && <>
+              <p className="mt-3 text-sm text-muted">{toolReference.tool} reference for your designer</p>
               {toolReference.pack && <PackAttachment reference={toolReference}/>}
-              <div className="mt-2 flex flex-wrap gap-2">{toolReference.images.map(image => <figure key={image.label}>
-                <img src={image.src} alt={image.label} className="h-24 max-w-36 rounded object-contain" /><figcaption className="text-xs">{image.label}</figcaption>
-              </figure>)}</div></section>}
+              <BookingReferenceGallery images={toolReference.images}/>
+            </>}
             {draftId && !toolReference && <p role="alert">This reference is unavailable. Return to the tool result and attach it again.</p>}
           </header>
 
@@ -2062,7 +2065,7 @@ export default function CreatorCreateBooking() {
                       placeholder="Describe the concept, style direction, intended use, deliverables, dimensions, references, technical requirements and anything the designer should know..."
                       className="w-full resize-none rounded-md border border-line bg-canvas p-4 text-sm leading-7 outline-none transition focus:border-line focus:bg-surface focus:ring-4 focus:ring-action disabled:cursor-not-allowed disabled:opacity-50 dark:bg-subtle dark:text-ink dark:placeholder:text-muted dark:focus:bg-subtle"
                     />
-                    <BookingReferenceInput file={referenceFile} onChange={setReferenceFile} disabled={submitting || Boolean(createdBooking)} />
+                    {!createdBooking && <BookingReferenceInput file={referenceFile} onChange={setReferenceFile} disabled={submitting} limit={toolReference?.pack ? 1 : Math.min(3,5-(toolReference?.images.length || 0))} />}
 
                     <div
                       className="mt-2 flex items-center justify-between gap-4"
@@ -2255,6 +2258,7 @@ export default function CreatorCreateBooking() {
                 </div>
 
                 <div className="mt-3">
+                  <BookingDesignAttachment previewOnly bookingId={createdBooking.id}/>
                   {!paymentNeedsVerification && <div className="mb-3">
                     <AppointmentPicker {...appointment.picker} disabled={checkoutBusy || paypalPrepared} />
                     {appointment.picker.value !== "none" && <p className="mt-2 text-xs text-muted">Payment reserves your selected time.</p>}

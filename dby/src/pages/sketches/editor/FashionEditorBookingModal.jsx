@@ -9,6 +9,8 @@ import AppointmentPicker from "../../../components/AppointmentPicker";
  * Requires Phase 5.1A backend & booking_design_snapshots migration.
  * Uses Stripe.js from https://js.stripe.com/v3/ (no npm dependency).
  */
+import BookingReferenceGallery from "../../../components/BookingReferenceGallery";
+import BookingDesignAttachment from "../../../components/BookingDesignAttachment";
 import BookingReferenceInput from "../../../components/BookingReferenceInput";
 import { attachBookingImage } from "../../../components/bookingReference";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -71,6 +73,7 @@ export default function FashionEditorBookingModal({
   onSaveProject,
   documentTitle = "Fashion Design",
   previewDataUrl = "",
+  onRetryPreview,
   onComplete,
 }) {
   const theme = useTheme()?.theme ?? "light";
@@ -196,7 +199,7 @@ export default function FashionEditorBookingModal({
   useEffect(() => {
     if (!open) return undefined;
     const escape = (event) => {
-      if (event.key !== "Escape" || busy || appointment.saving) return;
+      if (event.target.closest?.("dialog[open]") || event.key !== "Escape" || busy || appointment.saving) return;
       event.preventDefault();
       event.stopPropagation();
       if (phase === "payment" && !window.confirm("Payment is still pending. Close checkout and return to this booking later?")) return;
@@ -235,7 +238,7 @@ export default function FashionEditorBookingModal({
 
   const createBooking = useCallback(async (event) => {
     event?.preventDefault?.();
-    if (busy) return;
+    if (busy || !previewDataUrl) return;
     setError("");
     if (!/^pk_(test|live)_/.test(PUBLISHABLE_KEY)) {
       setError("Payments are temporarily unavailable. Please try again later.");
@@ -410,8 +413,9 @@ export default function FashionEditorBookingModal({
             <form id="editor-booking-form" onSubmit={createBooking} className="space-y-4">
               <div className={card}>
                 <p className="mb-2 text-xs font-bold text-action">Design attached from Fashion Editor</p>
-                <div className="flex items-center gap-3">
-                  {previewDataUrl ? <img src={previewDataUrl} alt="Current design preview" className="h-24 w-20 shrink-0 rounded-md bg-surface object-contain" /> : null}
+                <div className="min-w-0">
+                  {previewDataUrl ? <BookingReferenceGallery images={[{src:previewDataUrl,label:documentTitle || "Current design preview"}]}/> :
+                    <p role="alert">Could not capture this design. <button type="button" className="underline" onClick={onRetryPreview}>Retry preview</button></p>}
                   <div className="min-w-0"><p className="break-words text-sm font-semibold">{documentTitle}</p><p className="mt-1 text-xs text-muted">A copy of this version will be attached to the booking.</p></div>
                 </div>
               </div>
@@ -447,6 +451,7 @@ export default function FashionEditorBookingModal({
           )}
           {phase === "payment" && (
             <div className="space-y-4">
+              <BookingDesignAttachment previewOnly bookingId={booking.id}/>
               {!stripePaymentSucceeded && !cancelUnconfirmed && <>
                 <AppointmentPicker {...appointment.picker} disabled={busy || paypalPrepared} />
                 <CheckoutMeasurements value={measurements}/>
@@ -487,7 +492,7 @@ export default function FashionEditorBookingModal({
           <button type="button" onClick={phase === "payment" ? onClose : requestClose} disabled={busy || appointment.saving || (phase === "payment" && !stripePaymentSucceeded && !cancelUnconfirmed && appointment.blocked)} className={`${BUTTON} border border-line bg-surface text-muted hover:bg-subtle`}>{phase === "details" ? "Cancel" : phase === "payment" && !stripePaymentSucceeded && !cancelUnconfirmed ? "Pay Later" : "Close"}</button>
           {phase === "payment" && !stripePaymentSucceeded && <button type="button" onClick={cancelCheckout} disabled={busy || appointment.saving} className={`${BUTTON} text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950`}>{cancelUnconfirmed ? "Retry cancellation" : "Cancel Booking"}</button>}
           {(phase === "cancelled" || (cancelUnconfirmed && !busy)) && <Link to="/creator/bookings" className={`${BUTTON} text-action`}>My Bookings</Link>}
-          {phase === "details" && <button type="submit" form="editor-booking-form" disabled={busy || loadingDesigners || !designers.length} className={`${BUTTON} bg-action text-on-action hover:bg-action hover:text-on-action`}>{busy ? "Saving and creating…" : "Save design & continue to payment"}</button>}
+          {phase === "details" && <button type="submit" form="editor-booking-form" disabled={busy || !previewDataUrl || loadingDesigners || !designers.length} className={`${BUTTON} bg-action text-on-action hover:bg-action hover:text-on-action`}>{busy ? "Saving and creating…" : "Save design & continue to payment"}</button>}
           {phase === "payment" && !cancelUnconfirmed && !paypalPrepared && !paypalSelected && <button type="button" onClick={confirmPayment} disabled={busy || !paymentReady || (!stripePaymentSucceeded && appointment.blocked)} className={`${BUTTON} bg-action text-on-action hover:bg-action hover:text-on-action`}>{busy ? "Please wait…" : stripePaymentSucceeded ? "Retry payment verification" : `Pay ${formatDollars(paymentSummary?.totalCharged)}`}</button>}
           {phase === "success" && <Link to={`/creator/bookings/${booking.id}`} className={`${BUTTON} bg-action text-on-action hover:bg-action hover:text-on-action`}>View booking</Link>}
         </footer>

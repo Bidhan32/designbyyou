@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { DesignBook } from "../../components/DesignGalleryImages";
 import { Star, User } from "lucide-react";
 import "./ShowcaseDesignCard.css";
 
@@ -31,7 +31,7 @@ export default function ShowcaseDesignCard({ item, ownerName, ownerAvatar, desig
         </div>
         <div className="showcase-design-actions">
           <button type="button" disabled={!item.slug} onClick={() => onOpen(item.slug)}>View design</button>
-          {bookingUrl && <Link to={bookingUrl} aria-label={`Book ${ownerName}`}>Book</Link>}
+          {bookingUrl && <DesignBook compact owner={ownerName} url={bookingUrl} src={item.watermarked_preview_url || item.preview_url} className="book-cover"/>}
         </div>
       </div>
     </article>

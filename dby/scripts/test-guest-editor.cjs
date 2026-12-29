@@ -60,7 +60,7 @@ test("guest controls require login, then restore the editable design without a g
     await act(async()=>trigger.click());
     assert.equal(document.activeElement,options());
     assert.ok(options().querySelector('[title="Zoom in"]'));
-    const pen=options().querySelector('[title^="Pen only"]');
+    const pen=options().querySelector('[title^="Stylus only"]');
     await act(async()=>pen.click());
     assert.equal(pen.getAttribute("aria-pressed"),"true");
     await act(async()=>window.dispatchEvent(new window.KeyboardEvent("keydown",{key:"Escape"})));
@@ -201,7 +201,7 @@ test("guest controls require login, then restore the editable design without a g
     global.allowSave=true;
     await mount(false);
     assert.equal(document.querySelector('[aria-label="Floating history"]'),null);
-    assert.equal(document.querySelector('[title^="Pen only"]').getAttribute("aria-pressed"),"false");
+    assert.equal(document.querySelector('[title^="Stylus only"]').getAttribute("aria-pressed"),"false");
     assert.deepEqual(JSON.parse(localStorage.getItem("dby:editor-tools:creator:creator-1")).favourites,[]);
     assert.ok(document.querySelector('nav [data-guide="accessories"]'));
     await click("Learn Fashion Editor");
@@ -219,7 +219,7 @@ test("guest controls require login, then restore the editable design without a g
     window.history.replaceState({}, "", "/try/fashion-editor");
     await mount(true);
     assert.ok(document.querySelector('[aria-label="Floating history"]'));
-    assert.equal(document.querySelector('[title^="Pen only"]').getAttribute("aria-pressed"),"true");
+    assert.equal(document.querySelector('[title^="Stylus only"]').getAttribute("aria-pressed"),"true");
     await act(async()=>{
       store.getState().setDocumentName("Designer draft");
       store.getState().addObject({id:"collar",type:"line",points:[10,20,50,60],stroke:"#333333",strokeWidth:4});

@@ -27,7 +27,8 @@ async function sanitizeReference(reference, { allowUpload = false } = {}) {
   const labels = new Set();
   // Reject malformed references before starting any image decoders.
   for (const image of images) {
-    const uploaded = allowUpload && image?.label === "Uploaded reference";
+    const uploaded = allowUpload && (image?.label === "Uploaded reference" ||
+      (!technical && ["Uploaded reference 2","Uploaded reference 3"].includes(image?.label)));
     if ((!uploaded && !views[reference.tool].includes(image?.label)) || labels.has(image.label)) return false;
     if (Object.keys(image).length !== 2 || typeof image.src !== "string" || image.src.length > 380000) return false;
     labels.add(image.label);

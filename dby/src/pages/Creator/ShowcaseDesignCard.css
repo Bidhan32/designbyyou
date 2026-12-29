@@ -56,10 +56,12 @@
 .showcase-design-byline p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 17px; }
 .showcase-design-byline span { display: block; color: var(--ui-muted); font-size: 11px; line-height: 16px; }
 .showcase-design-rating { display: flex; align-items: center; gap: 3px; flex-shrink: 0; font-size: 11px; color: var(--ui-muted); }
-.showcase-design-actions { display: flex; gap: 8px; margin-top: 14px; }
+.showcase-design-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .showcase-design-actions > * { min-height: 36px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--ui-line); border-radius: 6px; font-size: 12px; font-weight: 600; text-decoration: none; cursor: pointer; }
 .showcase-design-actions button { flex: 1; min-width: 0; color: inherit; }
-.showcase-design-actions a { padding: 0 12px; color: var(--ui-on-action); background: var(--ui-action); border-color: var(--ui-line); }
+.showcase-design-actions > div { display: contents; }
+.showcase-design-actions [role="alert"] { flex-basis: 100%; }
+.showcase-design-actions button.book-cover { flex: none; font-size: 13px; font-weight: 600; cursor: pointer; min-height: 44px; border-radius: 6px; padding: 0 12px; color: var(--ui-on-action); background: var(--ui-action); border-color: var(--ui-line); }
 .showcase-design-card :is(button, a):focus-visible { outline: 3px solid var(--ui-action); outline-offset: -3px; }
 .showcase-design-card button:disabled { cursor: default; opacity: .5; }
 
@@ -82,6 +84,6 @@
   .showcase-design-card:hover { border-color: var(--ui-line); }
   .showcase-design-actions button:hover { background: var(--ui-subtle); }
   .dark .showcase-design-actions button:hover { background: var(--ui-subtle); }
-  .showcase-design-actions a:hover { background: var(--ui-action); }
+  .showcase-design-actions button.book-cover:hover { background: var(--ui-action); }
 }
 @media (prefers-reduced-motion: reduce) { .showcase-design-card { transition: none; } }

@@ -605,6 +605,7 @@ function EditorCanvas(
     wheelZoom = true,
     touchGestures = true,
     penOnly = false,
+    onFingerBlocked,
     clipToDocument = true,
 
     minimumHeight = 640,
@@ -659,6 +660,7 @@ function EditorCanvas(
 
   const activeTouchPointersRef = useRef(new Map());
   const penPointer = useRef(null);
+  const singleFinger = useRef(null);
   const navigationTouches = useRef(new Set());
 
   const pinchGestureRef = useRef(null);
@@ -1938,6 +1940,7 @@ function EditorCanvas(
     const finished = type === "pointerup" || type === "pointercancel";
     if (pointerType === "pen") {
       if (down) {
+        singleFinger.current = null;
         penPointer.current = pointerId;
         if (activeTouchPointersRef.current.size) {
           touchQueue.flush();
@@ -1963,7 +1966,10 @@ function EditorCanvas(
       if (down) event.preventDefault();
       return;
     }
-    if (down && penOnly) navigationTouches.current.add(pointerId);
+    if (down && penOnly) {
+      singleFinger.current = navigationTouches.current.size ? null : pointerId;
+      navigationTouches.current.add(pointerId);
+    }
     if (!navigationTouches.current.has(pointerId)) return;
     event.stopPropagation();
     const input = {evt:nativeEvent};
@@ -1972,6 +1978,8 @@ function EditorCanvas(
       beginTouchGesture(input);
     } else if (finished) {
       navigationTouches.current.delete(pointerId);
+      if (penOnly && type === "pointerup" && singleFinger.current === pointerId) onFingerBlocked?.();
+      singleFinger.current = null;
       endTouchGesture(input, type === "pointerup" ? "end" : "cancel");
     } else if (touchGestureActiveRef.current) {
       updateTouchGesture(input);

@@ -16,17 +16,23 @@ export async function bookingPreview(src, maxLength = 380000) {
   throw new Error("Preview unavailable");
 }
 
-export async function attachBookingImage(existing, file) {
-  if (!file) return existing;
-  const url = URL.createObjectURL(file);
-  try {
-    const src = await bookingPreview(url);
-    return { ...existing, tool: existing?.tool || "Uploaded design", images: [
-      ...(existing?.images || []), { label: "Uploaded reference", src },
-    ] };
-  } catch {
-    throw new Error("The reference image could not be prepared. Choose a JPG, PNG or WebP image.");
-  } finally {
-    URL.revokeObjectURL(url);
+export async function attachBookingImage(existing, files) {
+  if (!files || files.length===0) return existing;
+  const images=[...(existing?.images || [])];
+  const uploads=Array.isArray(files)?files:[files];
+  if (uploads.length>3 || (existing?.pack ? uploads.length>1 : images.length+uploads.length>5))
+    throw new Error("Too many reference photos.");
+  // Decode sequentially to bound peak memory on phones.
+  for (const [i,file] of uploads.entries()){
+    const url=URL.createObjectURL(file);
+    try {
+      const src=await bookingPreview(url);
+      images.push({label:i===0?"Uploaded reference":"Uploaded reference "+(i+1),src});
+    } catch {
+      throw new Error("Reference "+(i+1)+" could not be prepared. Choose a JPG, PNG or WebP image.");
+    } finally {
+      URL.revokeObjectURL(url);
+    }
   }
+  return {...existing,tool:existing?.tool || "Uploaded design",images};
 }

@@ -2,7 +2,7 @@ import {saveBookingReference} from "./bookingDrafts";
 import GalleryImage from "./GalleryImage";
 import { gallerySource, useGallerySwipe } from "./galleryHelpers";
 import {useEffect,useRef,useState} from "react";
-import {Link,useNavigate} from "react-router-dom";
+import {useNavigate} from "react-router-dom";
 import {prepareHandoff} from "./toolHandoff";
 import {useAuth} from "../context/AuthContext.helpers.js";
 import {bookingPreview} from "./bookingReference";
@@ -104,7 +104,7 @@ export function EditUpload({images,cover}){
   </div>;
 }
 
-export function DesignBook({url,src,className,position}){
+export function DesignBook({url,src,className,position,compact,owner}){
   const {user}=useAuth();
   const navigate=useNavigate();
   const [state,set]=useState("");
@@ -116,7 +116,7 @@ export function DesignBook({url,src,className,position}){
     if (pending.current) return;
     const token = {};
     pending.current = token;
-    if(!src)return navigate(url);
+    if(!src){pending.current=null;set("failed");return;}
     set("busy");
     try{
       const reference={tool:"Uploaded design",images:[{label:"Result",src:await bookingPreview(src)}]};
@@ -124,10 +124,14 @@ export function DesignBook({url,src,className,position}){
       navigate(saveBookingReference(user.id,reference,url));
     }catch{if(pending.current===token){pending.current=null;set("failed");}}
   }
-  if(!src)return <Link to={url} className={className}>Book this designer &rarr;</Link>;
-  return <div><button type="button" className={className} disabled={state==="busy"} onClick={book}>{state==="busy"?"Preparing image…":"Book this designer →"}</button>
-    <p className="mt-1 text-xs text-muted">Booking image {position}</p>
-    {state==="failed" && <p role="alert">Image unavailable. <button type="button" className="underline" onClick={()=>navigate(url)}>Continue without a preview</button></p>}</div>;
+  return <div>
+    <button type="button" className={className} disabled={state==="busy"}
+      aria-label={compact ? "Book "+owner : undefined} onClick={book}>
+      {state==="busy"?"Preparing image...":compact?"Book":"Book this designer"}
+    </button>
+    {position && <p className="mt-1 text-xs text-muted">Booking image {position}</p>}
+    {state==="failed" && <p role="alert" className="text-xs">Could not attach the image. Retry or open the design again.</p>}
+  </div>;
 }
 
 export function GalleryZoom({images,index,change}){

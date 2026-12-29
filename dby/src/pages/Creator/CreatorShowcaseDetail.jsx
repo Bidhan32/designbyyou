@@ -1183,7 +1183,7 @@ export default function CreatorShowcaseDetail({ audience = "creator" }) {
 
             {bookingUrl && <div className="mt-2 flex flex-wrap items-center gap-3 lg:hidden">
               <span className="min-w-0 break-words text-sm text-muted">By {ownerName}</span>
-              <DesignBook key={currentImage?.url} url={bookingUrl} src={hasGallery ? currentImage?.url : null} position={`${activeImageIndex+1} of ${showcaseImages.length}`} className="inline-flex items-center gap-2 rounded-md bg-action px-3 text-sm font-semibold text-on-action"/>
+              <DesignBook key={currentImage?.url} url={bookingUrl} src={currentImage?.url} position={`${activeImageIndex+1} of ${showcaseImages.length}`} className="inline-flex items-center gap-2 rounded-md bg-action px-3 text-sm font-semibold text-on-action"/>
             </div>}
 
             <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted">
@@ -1568,7 +1568,7 @@ export default function CreatorShowcaseDetail({ audience = "creator" }) {
               </div>}
               {(bookingUrl || canOpenInEditor || (isCreator && currentImage)) && <div className="mt-5 space-y-3 border-t border-line pt-5">
                 {bookingUrl && <div className="hidden space-y-2 lg:block">
-                  <DesignBook key={currentImage?.url} url={bookingUrl} src={hasGallery ? currentImage?.url : null} position={`${activeImageIndex+1} of ${showcaseImages.length}`} className={GOLD_BUTTON}/>
+                  <DesignBook key={currentImage?.url} url={bookingUrl} src={currentImage?.url} position={`${activeImageIndex+1} of ${showcaseImages.length}`} className={GOLD_BUTTON}/>
                   <p className="text-xs leading-5 text-muted">This design will be included with your booking request.</p>
                 </div>}
                 {canOpenInEditor && <>

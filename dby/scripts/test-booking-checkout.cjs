@@ -27,7 +27,7 @@ const user = { id: 'creator', full_name: 'Creator', email: 'creator@example.test
 globalThis.__checkout = {
   user,
   api: {
-    get: async url => ({ data: url.endsWith('/access') ? {tier:'basic',access_cents:0,designer_level:'Bronze',fee_cents:500,discount_percent:1} : url.endsWith('/paypal/config') ? {enabled:paypalEnabled,clientId:"fixture"} : url.endsWith('/appointments') ? { slots: [
+    get: async url => ({ data: url.endsWith('/design-snapshot') ? {data:{tool_references:[{tool:"Uploaded design",images:[{label:"Result",src:"data:image/png;base64,AAAA"}]}]}} : url.endsWith('/access') ? {tier:'basic',access_cents:0,designer_level:'Bronze',fee_cents:500,discount_percent:1} : url.endsWith('/paypal/config') ? {enabled:paypalEnabled,clientId:"fixture"} : url.endsWith('/appointments') ? { slots: [
       {start:slot.toISOString(),available:true},
       {start:new Date(+slot+1800000).toISOString(),available:true},
       {start:later.toISOString(),available:true}
@@ -186,6 +186,16 @@ globalThis.__checkout = {
   console.log('PASS: draft appointment change, exact deadline, conflict, Pay Later, refresh and Project Only without payment.');
   assert.equal(document.querySelector('[role="dialog"]'), null);
   await click('Continue Payment');
+  assert.ok(document.querySelector('[role="dialog"] img[alt="Result"]'));
+  const preview=document.querySelector('[role="dialog"] dialog[aria-label="Full-size booking reference"]');
+  preview.showModal=()=>{preview.open=true;};
+  preview.close=()=>{preview.open=false;preview.dispatchEvent(new Event("close"));};
+  await act(()=>document.querySelector('[role="dialog"] [aria-label="Enlarge Result"]').click());
+  assert.equal(preview.querySelector("img").src,"data:image/png;base64,AAAA");
+  await act(()=>preview.querySelector("button").dispatchEvent(new window.KeyboardEvent("keydown",{key:"Escape",bubbles:true})));
+  assert.ok(preview.isConnected,"Escape inside a reference must leave checkout open");
+  await act(()=>preview.querySelector("button").click());
+  assert.equal(preview.querySelector("img"),null);
   await click('Cancel Booking');
   await click('Keep Booking');
   assert.equal(cancellations, 0);

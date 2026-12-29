@@ -14,6 +14,7 @@ globalThis.__booking = { API: {
       designer_level: "Diamond", access_cents: 30000, unlock_pending: true,
       unlock_is_draft: url.includes("/draft/"), unlock_booking_id: "existing-booking",
     } };
+    if (url.endsWith("/design-snapshot")) return {data:{data:{design_title:"Private sketch",snapshot_data:{bookingPreview:"data:image/png;base64,AAAA"}}}};
     if (url.endsWith("/paypal/config")) return { data: { enabled: false } };
     if (url.endsWith("/appointments")) return { data: { slots: [] } };
     assert.equal(url, "/p2p-bookings/designers");
@@ -75,6 +76,13 @@ async function click(text) { const node = [...host.querySelectorAll("button")].f
   assert.deepEqual(directoryIds, ["designer-1", "designer-2"]);
   await act(() => root.unmount());
   const Modal = await load("../src/pages/sketches/editor/FashionEditorBookingModal.jsx");
+  root=createRoot(host);
+  let retried=false;
+  await act(async()=>root.render(h(MemoryRouter,{},h(Modal,{open:true,onRetryPreview:()=>{retried=true;}}))));
+  assert.ok(host.querySelector('[form="editor-booking-form"]').disabled);
+  await click("Retry preview");
+  assert.ok(retried);
+  await act(()=>root.unmount());
   root = createRoot(host);
   await act(async () => root.render(h(MemoryRouter, {}, h(Modal, { open: true, onClose: () => closes++, previewDataUrl: "data:image/png;base64,AAAA", onSaveProject: async (_, options) => { saves++; assert.equal(options.bookingPreview, "data:image/png;base64,AAAA"); return { id: "123", version: 7 }; } }))));
   const editorIds = Array.from(document.querySelectorAll("#booking-designer option"), option => option.value).filter(Boolean).sort();
@@ -102,13 +110,14 @@ async function click(text) { const node = [...host.querySelectorAll("button")].f
   await act(() => root.unmount());
   root = createRoot(host);
   await act(async () => root.render(h(MemoryRouter, {}, h(Modal, { open: true, onClose: () => closes++,
-    onSaveProject: async () => ({ id: "123", version: 7 }) }))));
+    previewDataUrl:"data:image/png;base64,AAAA", onSaveProject: async () => ({ id: "123", version: 7 }) }))));
   await input("booking-designer", "designer-1");
   await input("booking-brief", "Please create a second prototype for this project.");
   await input("booking-price", "100");
   await input("booking-deadline", new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10));
   await act(async () => host.querySelector("fieldset input[aria-label='Project Only']").click());
   await submit();
+  assert.ok(host.querySelector('img[alt="Private sketch"]'));
   assert.match(host.textContent, /Pay Later/);
   window.confirm = () => true;
   await click("Cancel Booking");
@@ -151,7 +160,7 @@ async function click(text) { const node = [...host.querySelectorAll("button")].f
   };
   root = createRoot(host);
   await act(async () => root.render(h(MemoryRouter, {}, h(Modal, { open: true, onClose: () => closes++,
-    onSaveProject: async () => ({ id: "123", version: 7 }) }))));
+    previewDataUrl:"data:image/png;base64,AAAA", onSaveProject: async () => ({ id: "123", version: 7 }) }))));
   await input("booking-designer", "designer-1");
   await input("booking-brief", "Make a sample with the uploaded artwork.");
   await input("booking-price", "100");

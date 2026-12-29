@@ -1,3 +1,4 @@
+import MaskViewport from "./MaskViewport";
 import { useEffect, useRef, useState } from "react";
 import useModalFocus from "../../../components/useModalFocus";
 import { fabricTile } from "./maskTile";
@@ -35,6 +36,7 @@ function saveLayer({marks,settings,hidden}){
 export default function ImageFabricDialog({source,saved,onClose,onApply,placeCopy=false}){
   const canvas=useRef(null), pen=useRef(null), library=useRef(null);
   const [image,setImage]=useState(null);
+  const [expanded,setExpanded]=useState(false);
   const stack=useMaskLayers(emptyLayer);
   const {layers,index,active,setLayers}=stack;
   const {marks,settings}=active;
@@ -44,7 +46,7 @@ export default function ImageFabricDialog({source,saved,onClose,onApply,placeCop
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
 
-  const dialog=useModalFocus(true,onClose,!busy);
+  const dialog=useModalFocus(true, expanded ? ()=>setExpanded(false) : onClose, !busy);
   const change=patch=>stack.change(old=>({settings:{...old.settings,...patch}}));
   useEffect(()=>{
     let live=true;
@@ -68,7 +70,7 @@ export default function ImageFabricDialog({source,saved,onClose,onApply,placeCop
       const c=canvas.current;
       if(!c)return;
       const {image,layers,index}=latest.current;
-      const ratio=Math.min(1,860/Math.max(image.width,image.height));
+      const ratio=Math.min(1,1536/Math.max(image.width,image.height));
       const w=Math.max(1,Math.round(image.width*ratio)),h=Math.max(1,Math.round(image.height*ratio));
       if(c.width!==w)c.width=w;
       if(c.height!==h)c.height=h;
@@ -122,17 +124,17 @@ export default function ImageFabricDialog({source,saved,onClose,onApply,placeCop
   const incomplete=open && last.points.length<3;
   const unfinished=layers.findIndex(layer=>layer.marks.some(m=>m.type==="outline" && m.points.length<3));
   return <div className="fixed inset-0 z-[200] grid grid-cols-1 place-items-center bg-black/60 md:p-4">
-    <section role="dialog" aria-modal="true" aria-label="Image pattern mask" ref={dialog} tabIndex={-1} className="flex h-dvh pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] w-full max-w-5xl flex-col overflow-hidden bg-surface text-ink md:h-[94dvh] md:rounded-xl">
+    <section style={expanded?{position:"fixed",inset:0,maxWidth:"none",height:"100dvh",maxHeight:"100dvh",borderRadius:0}:undefined} role="dialog" aria-modal="true" aria-label="Image pattern mask" ref={dialog} tabIndex={-1} className="flex h-dvh pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] w-full max-w-5xl flex-col overflow-hidden bg-surface text-ink md:h-[94dvh] md:rounded-xl">
       <header className="flex shrink-0 items-center justify-between border-b border-line px-3 py-1">
         <h2 className="font-semibold">Pattern Mask</h2>
-        <button type="button" className="min-h-11 px-1 text-xs font-semibold text-action md:hidden"
+        <button type="button" className={"min-h-11 px-1 text-xs font-semibold text-action"+(expanded?"":" md:hidden")}
           onClick={()=>library.current?.scrollIntoView({block:"start"})}>Layers</button>
-        <button type="button" className="min-h-11 px-2 text-xs font-semibold text-action md:hidden"
-          onClick={()=>canvas.current?.scrollIntoView({block:"center"})}>Preview</button>
+        <button type="button" className={"min-h-11 px-2 text-xs font-semibold text-action"+(expanded?"":" md:hidden")}
+          onClick={()=>canvas.current?.closest("[data-mask-stage]")?.scrollIntoView({block:"center"})}>Preview</button>
         <button type="button" className={control} disabled={busy} onClick={onClose}>Cancel</button>
       </header>
-      <div className="grid min-h-0 flex-1 overflow-y-auto md:grid-cols-[minmax(0,1fr)_18rem]">
-        <div className="min-w-0 space-y-2 bg-subtle p-2 md:self-start [@media(min-width:768px)_and_(min-height:650px)]:sticky [@media(min-width:768px)_and_(min-height:650px)]:top-0">
+      <div style={expanded?{gridTemplateColumns:"minmax(0,1fr)"}:undefined} className="grid min-h-0 flex-1 overflow-y-auto md:grid-cols-[minmax(0,1fr)_18rem]">
+        <div style={expanded?{position:"static"}:undefined} className="min-w-0 space-y-2 bg-subtle p-2 md:self-start [@media(min-width:768px)_and_(min-height:650px)]:sticky [@media(min-width:768px)_and_(min-height:650px)]:top-0">
           <div className="flex flex-wrap gap-1">
             {["outline","brush","erase"].map(name=><button type="button" key={name} className={control+" capitalize"} disabled={busy || (incomplete && name!=="outline")} aria-pressed={mode===name} onClick={()=>setMode(name)}>{name}</button>)}
             <button type="button" className={control} disabled={busy || !marks.length} onClick={()=>setMarks(open && last.points.length>1 ? [...marks.slice(0,-1),{...last,points:last.points.slice(0,-1)}] : marks.slice(0,-1))}>Undo</button>
@@ -141,10 +143,13 @@ export default function ImageFabricDialog({source,saved,onClose,onApply,placeCop
           {mode==="outline" ? <p className="text-xs">Trace an area or tap corners. The outline closes automatically.</p> :
             <label className="flex items-center gap-3 text-xs">Size {size}%<input type="range" min="1" max="35" value={size} onChange={e=>setSize(+e.target.value)}/></label>}
           {active.hidden && <p className="text-xs" role="status">Show layer {index+1} to draw on it.</p>}
-          <canvas ref={canvas} aria-label="Draw fabric selection" className="mx-auto block max-h-[45dvh] max-w-full touch-none bg-white md:max-h-[min(55dvh,max(112px,calc(100dvh-280px)))]" onPointerDown={e=>append(e,true)} onPointerMove={e=>append(e,false)} onLostPointerCapture={()=>{pen.current=null;}}/>
+          <MaskViewport compact expanded={expanded} setExpanded={setExpanded}
+            onRollback={()=>{pen.current=null;setLayers(layers);}}>
+          <canvas style={expanded?{maxHeight:"max(160px,calc(100dvh - 270px))"}:undefined} ref={canvas} aria-label="Draw fabric selection" className="mx-auto block max-h-[45dvh] max-w-full touch-none bg-white md:max-h-[min(55dvh,max(112px,calc(100dvh-280px)))]" onPointerDown={e=>append(e,true)} onPointerMove={e=>append(e,false)} onLostPointerCapture={()=>{pen.current=null;}}/>
+          </MaskViewport>
           {open && !incomplete && <button type="button" className={control} onClick={()=>setMarks([...marks.slice(0,-1),{...last,closed:true}])}>Finish outline</button>}
         </div>
-        <fieldset className="min-w-0 space-y-3 p-3 text-sm md:max-h-[min(74dvh,max(130px,calc(100dvh-175px)))] md:overflow-y-auto" disabled={busy || !image}>
+        <fieldset style={expanded?{maxHeight:"none"}:undefined} className="min-w-0 space-y-3 p-3 text-sm md:max-h-[min(74dvh,max(130px,calc(100dvh-175px)))] md:overflow-y-auto" disabled={busy || !image}>
           <div data-guide="mask-layers" ref={library}><MaskLayers stack={stack} onSwitch={()=>{pen.current=null;setMode("outline");setError("");}}
             label={({settings:s})=>s.fabric?.id || (s.tile?"Uploaded fabric":"Solid "+s.colour)}/></div>
           <div className="flex flex-wrap gap-1">

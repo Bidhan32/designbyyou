@@ -28,7 +28,8 @@ globalThis.__detail = {
 const h = React.createElement;
 function Probe() { location = useLocation(); return null; }
 (async () => {
-  const built = await esbuild.build({ entryPoints: [path.resolve(__dirname, '../src/pages/Creator/CreatorShowcaseDetail.jsx')],
+  const built = await esbuild.build({ stdin:{resolveDir:path.resolve(__dirname,"../src/pages/Creator"),contents:
+    'export {default} from "./CreatorShowcaseDetail"; export {default as Card} from "./ShowcaseDesignCard"; export {buildBookingUrl} from "./showcaseDesign";'},
     bundle: true, write: false, platform: 'node', format: 'cjs', packages: 'external', jsx: 'automatic', loader: { '.css': 'empty' },
     define: { 'import.meta.env.DEV': 'false' }, plugins: [{ name: 'detail-services', setup(build) {
       build.onResolve({ filter: /api\/axios$/ }, () => ({ path: 'api', namespace: 'mock' }));
@@ -61,8 +62,28 @@ function Probe() { location = useLocation(); return null; }
     fs.writeFileSync(process.env.DETAIL_PREVIEW_FILE, `<html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body>${document.getElementById('root').innerHTML}</body></html>`);
   }
   assert.match(document.body.textContent, /Interactive garment preview/);
-  const booking = [...document.querySelectorAll('a')].find(a => a.textContent.includes('Book this designer'));
-  const params = new URL(booking.href).searchParams;
+  globalThis.sessionStorage = window.sessionStorage;
+  let decoded;
+  globalThis.Image = class {
+    naturalWidth = 400;
+    naturalHeight = 500;
+    async decode(){ decoded = this.src; }
+  };
+  window.HTMLCanvasElement.prototype.getContext = () => ({ drawImage(){} });
+  window.HTMLCanvasElement.prototype.toDataURL = () => "data:image/png;base64,AAAA";
+  await click(button("Book this designer"));
+  const params=new URLSearchParams(location.search);
+  assert.equal(decoded,fixture.watermarked_preview_url);
+  assert.ok(params.get("tool_draft"));
+  decoded=null;
+  await act(()=>root.render(h(MemoryRouter,{},h(module.exports.Card,{item:fixture,ownerName:fixture.owner_name,
+    bookingUrl:module.exports.buildBookingUrl(fixture)}),h(Probe))));
+  await click(document.querySelector(".book-cover"));
+  assert.equal(decoded,fixture.watermarked_preview_url);
+  const direct=new URLSearchParams(location.search);
+  assert.equal(direct.get("design_id"),fixture.design_id);
+  assert.ok(sessionStorage.getItem("booking-tool:viewer:"+direct.get("tool_draft")));
+  await mount("creator");
   assert.equal(params.get('design_id'), fixture.design_id);
   assert.equal(params.get('designer_id'), fixture.designer_id);
   assert.equal(params.get('design_title'), fixture.title);
@@ -83,15 +104,6 @@ function Probe() { location = useLocation(); return null; }
   assert.ok(button("Compare images"));
   await click(button("Compare images"));
   assert.match(document.querySelector('[aria-label="Compare design images"] [aria-pressed="true"]').textContent,/Front/);
-  globalThis.sessionStorage = window.sessionStorage;
-  let decoded;
-  globalThis.Image = class {
-    naturalWidth = 400;
-    naturalHeight = 500;
-    async decode(){ decoded = this.src; }
-  };
-  window.HTMLCanvasElement.prototype.getContext = () => ({ drawImage(){} });
-  window.HTMLCanvasElement.prototype.toDataURL = () => "data:image/png;base64,AAAA";
   await mount("creator",{images,watermarked_preview_url:images[1].image_url});
   await click(button("Images"));
   await click(document.querySelectorAll('[aria-label="Compare design images"] button')[2]);

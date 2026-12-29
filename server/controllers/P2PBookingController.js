@@ -3099,7 +3099,9 @@ exports.getBookingDesignSnapshot = async (req, res) => {
   }
   try {
     const result = await db.query(
-      `SELECT s.id, s.booking_id, s.design_title, s.snapshot_data,
+      `SELECT s.id, s.booking_id, s.design_title,
+              CASE WHEN $3::boolean THEN jsonb_build_object('bookingPreview',s.snapshot_data->'bookingPreview')
+                   ELSE s.snapshot_data END AS snapshot_data,
               s.source_project_version, s.source_schema_version, s.created_at
               , (SELECT snapshot FROM public.booking_measurements WHERE booking_id=b.id) AS measurements
               , (SELECT jsonb_agg(r.reference ORDER BY r.kind DESC)
@@ -3108,7 +3110,7 @@ exports.getBookingDesignSnapshot = async (req, res) => {
          WHERE b.id = $1::uuid
            AND (b.creator_id = $2::uuid OR (b.designer_id = $2::uuid AND b.request_sent_at IS NOT NULL))
          LIMIT 1`,
-      [bookingId, userId],
+      [bookingId, userId, req.query?.preview === "1"],
     );
     if (!result.rows[0]?.id && !result.rows[0]?.tool_references && !result.rows[0]?.measurements) {
       // Do not disclose whether an unrelated booking or private snapshot exists.

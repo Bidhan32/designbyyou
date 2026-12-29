@@ -25,6 +25,8 @@ export default function useModalFocus(open, onClose, canClose = true) {
     const focusFirst = () => (focusable()[0] || panel).focus({ preventScroll: true });
     focusFirst();
     const keydown = event => {
+      const nested = event.target.closest?.("dialog[open]");
+      if (nested && nested !== panel && panel.contains(nested)) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
