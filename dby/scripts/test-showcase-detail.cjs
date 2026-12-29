@@ -23,7 +23,7 @@ globalThis.__detail = {
     if(url.endsWith('/virtual-try-on/history'))return {data:{data:[],allowance:{limit:7,remaining:0,
       next_at:"2030-01-01T00:00:00Z",server_time:"2029-12-31T23:00:00Z"}}};
  if (failLoad) throw new Error('Connection failed'); return { data: { data: record } }; },
-  post: async (...args) => { calls.push(['post', ...args]); if (failOpen) throw new Error('Try opening again'); return { data: { data: { project_id: '123' } } }; },
+  post: async (...args) => { calls.push(['post', ...args]); if (failOpen) throw new Error('Try opening again'); return { data: { data: { project_id: '123', source_image_id:args[1].image_id, source_image_ids:args[1].image_ids } } }; },
 };
 const h = React.createElement;
 function Probe() { location = useLocation(); return null; }
@@ -76,8 +76,13 @@ function Probe() { location = useLocation(); return null; }
   assert.equal(decoded,fixture.watermarked_preview_url);
   assert.ok(params.get("tool_draft"));
   decoded=null;
+  await act(()=>root.render(h(MemoryRouter,{},h(module.exports.Card,{item:fixture,canCustomize:true}),h(Probe))));
+  await click(button("Customize in Fashion Editor"));
+  assert.equal(location.pathname,"/creator/fashion-editor/123");
+  assert.deepEqual(calls.find(c=>c[0]==="post").slice(1,3),["/creators/showcase/"+fixture.design_id+"/open-in-editor",{}]);
   await act(()=>root.render(h(MemoryRouter,{},h(module.exports.Card,{item:fixture,ownerName:fixture.owner_name,
     bookingUrl:module.exports.buildBookingUrl(fixture)}),h(Probe))));
+  assert.ok(!button("Customize in Fashion Editor"));
   await click(document.querySelector(".book-cover"));
   assert.equal(decoded,fixture.watermarked_preview_url);
   const direct=new URLSearchParams(location.search);
@@ -92,10 +97,21 @@ function Probe() { location = useLocation(); return null; }
   const tools = [...picker.querySelectorAll('option')].map(option => option.value);
   assert.ok(tools.includes('image-to-3d') && tools.includes('virtual-try-on'));
   assert.ok(!tools.includes('fashion-editor') && !tools.includes('upload'));
-  await click(button('Open in Fashion Editor'));
+  await click(button('Customize in Fashion Editor'));
   assert.equal(location.pathname, '/creator/fashion-editor/123');
   assert.equal(calls.find(call => call[0] === 'post')[1], `/creators/showcase/${fixture.design_id}/open-in-editor`);
   const images=["Sketch","Final design","Front","Back"].map((image_label,i)=>({id:String(i+1),display_order:i+1,image_label,image_url:"https://example.test/image"+i+".png"}));
+  await mount("creator",{images,preview_3d:null,watermarked_preview_url:images[1].image_url});
+  const selectable=images.map((image,i)=>({...image,id:"00000000-0000-4000-8000-00000000000"+(i+1)}));
+  await mount("creator",{images:selectable,source_type:"upload",preview_3d:null,watermarked_preview_url:selectable[1].image_url});
+  await click(button("Customize image 2"));
+  assert.deepEqual(calls.find(c=>c[0]==="post")[2],{image_id:selectable[1].id});
+  assert.equal(location.pathname,"/creator/fashion-editor/123");
+  await mount("creator",{images:selectable,source_type:"upload",preview_3d:null});
+  await click(button("Select All"));
+  await click(button("Customize 4 selected images"));
+  assert.deepEqual(calls.find(c=>c[0]==="post")[2],{image_ids:selectable.map(i=>i.id)});
+  assert.equal(location.pathname,"/creator/fashion-editor/123");
   await mount("creator",{images,preview_3d:null,watermarked_preview_url:images[1].image_url});
   const grid=document.querySelector('[aria-label="Compare design images"]');
   assert.equal(grid.querySelectorAll("img").length,4);
@@ -139,6 +155,7 @@ function Probe() { location = useLocation(); return null; }
   assert.equal(new URLSearchParams(location.search).get("designer_id"),fixture.designer_id);
   await mount('designer');
   assert.match(document.body.textContent, /Interactive garment preview/);
+  assert.ok(!button("Customize in Fashion Editor"));
   assert.ok(!button('Open in Fashion Editor'));
   assert.ok(!button('Virtual try-on'));
   assert.doesNotMatch(document.body.textContent, /Open in AI Tools/);

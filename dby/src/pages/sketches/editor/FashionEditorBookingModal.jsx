@@ -9,6 +9,7 @@ import AppointmentPicker from "../../../components/AppointmentPicker";
  * Requires Phase 5.1A backend & booking_design_snapshots migration.
  * Uses Stripe.js from https://js.stripe.com/v3/ (no npm dependency).
  */
+import OriginalComparison from "../../../components/OriginalComparison";
 import BookingReferenceGallery from "../../../components/BookingReferenceGallery";
 import BookingDesignAttachment from "../../../components/BookingDesignAttachment";
 import BookingReferenceInput from "../../../components/BookingReferenceInput";
@@ -73,13 +74,15 @@ export default function FashionEditorBookingModal({
   onSaveProject,
   documentTitle = "Fashion Design",
   previewDataUrl = "",
+  original = null,
   onRetryPreview,
   onComplete,
 }) {
   const theme = useTheme()?.theme ?? "light";
   const [designers, setDesigners] = useState([]);
   const [loadingDesigners, setLoadingDesigners] = useState(false);
-  const [designerId, setDesignerId] = useState("");
+  const [chosenDesigner, setDesignerId] = useState("");
+  const designerId=original?.designerId || chosenDesigner;
   const [brief, setBrief] = useState("");
   const [measurements,setMeasurements] = useState(null);
   const [referenceFile, setReferenceFile] = useState(null);
@@ -89,7 +92,7 @@ export default function FashionEditorBookingModal({
   const [scheduledAt, setScheduledAt] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [phase, setPhase] = useState("details");
+  const [phase, setPhase] = useState(original ? "compare" : "details");
   const [cancelUnconfirmed, setCancelUnconfirmed] = useState(false);
   const cancelling = useRef(false);
   const [booking, setBooking] = useState(null);
@@ -287,6 +290,7 @@ export default function FashionEditorBookingModal({
         preparedRequestRef.current = {
           client_request_id: globalThis.crypto.randomUUID(),
           receiver_id: designerId,
+          ...(original ? {original_design_id:original.designId} : {}),
           ...(measurements?.share ? {measurements} : {}),
           booking_type: "commission",
           editor_project_id: editorProjectId,
@@ -319,7 +323,7 @@ export default function FashionEditorBookingModal({
     } finally {
       setBusy(false);
     }
-  }, [applyCheckout, busy, designerId, designers, brief, measurements, referenceFile, price, deadline, scheduledAt, onSaveProject, onComplete, previewDataUrl]);
+  }, [applyCheckout, busy, designerId, designers, brief, measurements, referenceFile, price, deadline, scheduledAt, onSaveProject, onComplete, previewDataUrl, original]);
 
   const confirmPayment = useCallback(async () => {
     if ((!stripePaymentSucceeded && appointment.blocked) || busy || !stripeRef.current || !elementsRef.current || !booking?.id || !paymentReady) return;
@@ -402,30 +406,38 @@ export default function FashionEditorBookingModal({
         <header className="flex shrink-0 items-start justify-between gap-4 border-b border-line p-4">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-action">Private commissioned design</p>
-            <h2 id="editor-booking-title" className="mt-1 text-lg font-bold">Book a Designer</h2>
+            <h2 id="editor-booking-title" className="mt-1 text-lg font-bold">{phase==="compare" ? "Original and customized design" : "Book a Designer"}</h2>
             <p className="mt-1 text-xs text-muted">A private copy of your design is attached to your booking. It will not be posted to Showcase.</p>
           </div>
           <button type="button" onClick={requestClose} disabled={busy} aria-label="Close designer booking" className="rounded-md border border-line min-h-11 min-w-11 px-3 py-1.5 text-lg hover:bg-subtle disabled:opacity-40">×</button>
         </header>
         <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-2 sm:p-4">
           {error && <div role="alert" className="mb-4 rounded-md border border-line bg-subtle p-3 text-xs text-action">{error}</div>}
+          {phase==="compare" && (previewDataUrl ?
+            <OriginalComparison original={original} preview={previewDataUrl}/> :
+            <p role="alert">Could not capture this design. <button type="button" className="underline" onClick={onRetryPreview}>Retry preview</button></p>)}
           {phase === "details" && (
             <form id="editor-booking-form" onSubmit={createBooking} className="space-y-4">
               <div className={card}>
                 <p className="mb-2 text-xs font-bold text-action">Design attached from Fashion Editor</p>
                 <div className="min-w-0">
-                  {previewDataUrl ? <BookingReferenceGallery images={[{src:previewDataUrl,label:documentTitle || "Current design preview"}]}/> :
+                  {original && previewDataUrl ? <OriginalComparison original={original} preview={previewDataUrl}/> : previewDataUrl ? <BookingReferenceGallery images={[{src:previewDataUrl,label:documentTitle || "Current design preview"}]}/> :
                     <p role="alert">Could not capture this design. <button type="button" className="underline" onClick={onRetryPreview}>Retry preview</button></p>}
                   <div className="min-w-0"><p className="break-words text-sm font-semibold">{documentTitle}</p><p className="mt-1 text-xs text-muted">A copy of this version will be attached to the booking.</p></div>
                 </div>
               </div>
               <div>
+                {original ? <div className="rounded-md border border-line p-3">
+                  <p>Original designer &middot; <strong>{original.designerName}</strong></p>
+                  {!loadingDesigners && !selectedDesigner && <p role="alert">This designer is unavailable. Reopen the project to try again.</p>}
+                </div> : <>
                 <label htmlFor="booking-designer" className={LABEL}>Choose an approved designer *</label>
                 <select id="booking-designer" required value={designerId} onChange={(event) => {setMeasurements(null);setScheduledAt("");setDesignerId(event.target.value);}} disabled={loadingDesigners || busy || !!preparedRequestRef.current} className={INPUT}>
                   <option value="">{loadingDesigners ? "Loading designers…" : "Select a designer"}</option>
                   {designers.map((designer) => <option key={designer.id} value={designer.id}>{designer.full_name || "Designer"} {designer.tier ? `(${designer.tier})` : ""}</option>)}
                 </select>
                 {!loadingDesigners && designers.length === 0 && <p className="mt-1 text-xs text-action">No designers are available right now. Please try again later.</p>}
+                </>}
               </div>
               <div>
                 <label htmlFor="booking-brief" className={LABEL}>What should the designer do? *</label>
@@ -492,7 +504,10 @@ export default function FashionEditorBookingModal({
           <button type="button" onClick={phase === "payment" ? onClose : requestClose} disabled={busy || appointment.saving || (phase === "payment" && !stripePaymentSucceeded && !cancelUnconfirmed && appointment.blocked)} className={`${BUTTON} border border-line bg-surface text-muted hover:bg-subtle`}>{phase === "details" ? "Cancel" : phase === "payment" && !stripePaymentSucceeded && !cancelUnconfirmed ? "Pay Later" : "Close"}</button>
           {phase === "payment" && !stripePaymentSucceeded && <button type="button" onClick={cancelCheckout} disabled={busy || appointment.saving} className={`${BUTTON} text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950`}>{cancelUnconfirmed ? "Retry cancellation" : "Cancel Booking"}</button>}
           {(phase === "cancelled" || (cancelUnconfirmed && !busy)) && <Link to="/creator/bookings" className={`${BUTTON} text-action`}>My Bookings</Link>}
-          {phase === "details" && <button type="submit" form="editor-booking-form" disabled={busy || !previewDataUrl || loadingDesigners || !designers.length} className={`${BUTTON} bg-action text-on-action hover:bg-action hover:text-on-action`}>{busy ? "Saving and creating…" : "Save design & continue to payment"}</button>}
+          {phase==="compare" && <button type="button" disabled={!previewDataUrl}
+            onClick={()=>setPhase("details")} className={BUTTON+" bg-action text-on-action"}>
+            Book original designer</button>}
+          {phase === "details" && <button type="submit" form="editor-booking-form" disabled={busy || !previewDataUrl || loadingDesigners || !designers.length || (original && !selectedDesigner)} className={`${BUTTON} bg-action text-on-action hover:bg-action hover:text-on-action`}>{busy ? "Saving and creating…" : "Save design & continue to payment"}</button>}
           {phase === "payment" && !cancelUnconfirmed && !paypalPrepared && !paypalSelected && <button type="button" onClick={confirmPayment} disabled={busy || !paymentReady || (!stripePaymentSucceeded && appointment.blocked)} className={`${BUTTON} bg-action text-on-action hover:bg-action hover:text-on-action`}>{busy ? "Please wait…" : stripePaymentSucceeded ? "Retry payment verification" : `Pay ${formatDollars(paymentSummary?.totalCharged)}`}</button>}
           {phase === "success" && <Link to={`/creator/bookings/${booking.id}`} className={`${BUTTON} bg-action text-on-action hover:bg-action hover:text-on-action`}>View booking</Link>}
         </footer>

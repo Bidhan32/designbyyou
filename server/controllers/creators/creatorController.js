@@ -1,4 +1,5 @@
 "use strict";
+const {editorOriginal}=require("../../services/editorOriginal");
 const classification = require("../../services/designClassification");
 
 /*
@@ -394,7 +395,10 @@ function validateEditorProjectPayload(rawProjectData) {
     };
   }
 
-  const projectData = parsed.value;
+  const projectData = {...parsed.value};
+  // Never accept provenance or booking references from a client or cloned canvas.
+  delete projectData.editorSourceGuard;
+  delete projectData.bookingOriginal;
 
   if (!isPlainObject(projectData.document)) {
     return {
@@ -1372,6 +1376,7 @@ exports.getEditorProject = async (req, res) => {
           schema_version,
           preview_url,
           source_project_id,
+          source_design_id, source_image_id, source_image_ids,
           version,
           created_at,
           updated_at
@@ -1395,9 +1400,10 @@ exports.getEditorProject = async (req, res) => {
       );
     }
 
+    const original=await editorOriginal(db,result.rows[0]);
     return res.status(200).json({
       status: "success",
-      data: result.rows[0],
+      data: {...result.rows[0],original},
     });
   } catch (error) {
     console.error("Creator editor project retrieval failed:", error);
@@ -1467,7 +1473,7 @@ exports.updateEditorProject = async (req, res) => {
           project_data,
           schema_version,
           preview_url,
-          source_project_id,
+          source_project_id, source_design_id, source_image_id, source_image_ids,
           version,
           created_at,
           updated_at
@@ -1557,6 +1563,14 @@ exports.updateEditorProject = async (req, res) => {
       }
 
       nextProjectData = projectValidation.projectData;
+      const guard=existingProject.project_data?.editorSourceGuard;
+      if(guard)nextProjectData.editorSourceGuard=guard;
+      else if(existingProject.source_design_id || existingProject.source_image_id || existingProject.source_image_ids){
+        const original=await editorOriginal(client,existingProject);
+        if(original?.designerId)nextProjectData.editorSourceGuard={
+          designId:original.designId,designerId:original.designerId,
+        };
+      }
       if (existingProject.project_data?.cloudSaveKey) {
         nextProjectData = { ...nextProjectData, cloudSaveKey: existingProject.project_data.cloudSaveKey };
       }
@@ -4902,7 +4916,7 @@ Optional JSON body:
 
 Compatibility alias: source_image_id (do not send both).
 
-No image ID: preserves the Version 5.4 design-level behavior.
+No image ID: use the upload cover or the published editor design.
 Valid image ID: uses image-specific project reuse and always imports
 that exact public Showcase gallery image, not the cover image.
 
@@ -5069,7 +5083,9 @@ exports.openShowcaseDesignInEditor = async (req, res) => {
           d.title,
           d.slug,
           d.watermarked_preview_url,
-          d.canvas_state,
+          CASE WHEN d.source_type = 'fashion_editor' AND
+            (d.owner_id = $2 OR (d.is_editable IS TRUE AND d.allow_remix IS TRUE))
+            THEN d.canvas_state END AS canvas_state,
           d.source_type,
           d.editor_project_id,
           d.is_editable,
@@ -5097,7 +5113,7 @@ exports.openShowcaseDesignInEditor = async (req, res) => {
         LIMIT 1
         FOR SHARE OF d
       `,
-      [designId],
+      [designId, creatorId],
     );
 
     if (sourceResult.rows.length === 0) {
@@ -5173,6 +5189,18 @@ exports.openShowcaseDesignInEditor = async (req, res) => {
       }
     }
 
+    // Use the same private project as the detail page when the cover has a gallery ID.
+    if (!isMultiImageRequest && !effectiveImageId && sourceType === "upload" && sourcePreviewUrl) {
+      const cover = await client.query(
+        `SELECT img.id, img.design_id, img.image_url, img.display_order
+           FROM public.design_images img
+          WHERE img.design_id = $1::uuid AND img.image_url = $2
+          ORDER BY img.display_order, img.id LIMIT 1 FOR SHARE OF img`,
+        [source.id, sourcePreviewUrl],
+      );
+      selectedImage = cover.rows[0] || null;
+    }
+
     if (effectiveImageId) {
       const imageResult = await client.query(
         `
@@ -5223,13 +5251,15 @@ exports.openShowcaseDesignInEditor = async (req, res) => {
        ONLY when no individual gallery image was requested.
        Source project data is never exposed to other Creators.
        ---------------------------------------------------- */
+    const mayCopyLayers = sourceIsOwnedByCreator ||
+      (source.is_editable === true && source.allow_remix === true);
     let sourceEditorProject = null;
 
     if (
       !selectedImage &&
       !isMultiImageRequest &&
       sourceType === "fashion_editor" &&
-      isPositiveBigIntId(source.editor_project_id)
+      mayCopyLayers && isPositiveBigIntId(source.editor_project_id)
     ) {
       const sourceProjectResult = await client.query(
         `
@@ -5394,7 +5424,7 @@ exports.openShowcaseDesignInEditor = async (req, res) => {
       !selectedImage &&
       !isMultiImageRequest &&
       sourceType === "fashion_editor" &&
-      source.canvas_state
+      mayCopyLayers && source.canvas_state
     ) {
       let publishedProjectData = null;
       try {
@@ -5431,6 +5461,11 @@ exports.openShowcaseDesignInEditor = async (req, res) => {
     }
 
     if (!projectValidation) {
+      if (!isMultiImageRequest && !normalizeEditorImageUrl(resolvedPreviewUrl)) {
+        await client.query("ROLLBACK");
+        transactionActive = false;
+        return sendError(res, 409, "This design has no usable public preview. Choose another image.", "SHOWCASE_PREVIEW_UNAVAILABLE");
+      }
       const generatedProject = isMultiImageRequest
         ? createShowcaseMultiImageEditorProject({
             title: projectTitle,
@@ -5458,11 +5493,7 @@ exports.openShowcaseDesignInEditor = async (req, res) => {
 
       projectValidation = generatedValidation;
       sourceProjectId = null;
-      projectMode = isMultiImageRequest
-        ? "multi_image_import"
-        : normalizeEditorImageUrl(resolvedPreviewUrl)
-          ? "image_import"
-          : "blank_import";
+      projectMode = isMultiImageRequest ? "multi_image_import" : "image_import";
     }
 
     /* ----------------------------------------------------
@@ -5470,6 +5501,10 @@ exports.openShowcaseDesignInEditor = async (req, res) => {
        one NULL. Each conflict target uses its own partial unique
        index to prevent duplicate projects on concurrent clicks.
        ---------------------------------------------------- */
+    if(source.owner_role==="designer"){
+      projectValidation.serializedProject=JSON.stringify({...projectValidation.projectData,
+        editorSourceGuard:{designId:source.id,designerId:source.owner_id}});
+    }
     const conflictSql = isMultiImageRequest
       ? `ON CONFLICT (owner_id, source_image_ids)
          WHERE source_image_ids IS NOT NULL DO NOTHING`
@@ -5511,7 +5546,7 @@ exports.openShowcaseDesignInEditor = async (req, res) => {
         )
         ${conflictSql}
         RETURNING
-          id, owner_id, title, project_data, schema_version,
+          id, owner_id, title, schema_version,
           preview_url, source_project_id, source_design_id,
           source_image_id, source_image_ids, version, created_at, updated_at
       `,
@@ -5693,14 +5728,12 @@ exports.remixCreatorShowcaseDesign = async (req, res) => {
           d.is_editable,
           d.allow_remix,
 
-          ep.project_data,
-          ep.schema_version,
-          ep.version AS source_project_version
+          d.canvas_state AS project_data
 
         FROM designs d
 
         INNER JOIN editor_projects ep
-          ON ep.id = d.editor_project_id
+          ON ep.id = d.editor_project_id AND ep.owner_id = d.owner_id
 
         WHERE d.id = $1
           AND d.is_public = TRUE

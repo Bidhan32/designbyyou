@@ -12,7 +12,7 @@ function projection(point, a, b) {
 }
 
 // Retain corners while keeping long freehand seams manageable in anchor mode.
-function simplify(points, tolerance) {
+export function simplify(points, tolerance) {
   const last = points.length - 1;
   const keep = new Set([0, last]);
   const ranges = [[0, last]];

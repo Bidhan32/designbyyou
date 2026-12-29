@@ -77,6 +77,27 @@ async function click(text) { const node = [...host.querySelectorAll("button")].f
   await act(() => root.unmount());
   const Modal = await load("../src/pages/sketches/editor/FashionEditorBookingModal.jsx");
   root=createRoot(host);
+  const original={designerId:"designer-2",designerName:"Second designer",designId:"published",
+    title:"Coat",images:["https://example.test/front.png","https://example.test/back.png"]};
+  await act(async()=>root.render(h(MemoryRouter,{},h(Modal,{open:true,original,
+    previewDataUrl:"data:image/png;base64,AAAA",onSaveProject:async()=>({id:"123",version:8})}))));
+  assert.equal(host.querySelector('img[alt="Published original"]').src,original.images[0]);
+  await click("2");
+  assert.equal(host.querySelector('img[alt="Published original"]').src,original.images[1]);
+  assert.equal(posts.length,0);
+  await click("Book original designer");
+  assert.equal(host.querySelector("#booking-designer"),null);
+  await input("booking-brief","Please create a customized version of this coat.");
+  await input("booking-price","100");
+  await input("booking-deadline",new Date(Date.now()+30*86400000).toISOString().slice(0,10));
+  await act(async()=>host.querySelector("fieldset input[aria-label='Project Only']").click());
+  await submit();
+  assert.equal(posts[0].body.receiver_id,"designer-2");
+  assert.equal(posts[0].body.original_design_id,"published");
+  assert.equal(posts[0].body.editor_project_version,8);
+  posts=[];
+  await act(()=>root.unmount());
+  root=createRoot(host);
   let retried=false;
   await act(async()=>root.render(h(MemoryRouter,{},h(Modal,{open:true,onRetryPreview:()=>{retried=true;}}))));
   assert.ok(host.querySelector('[form="editor-booking-form"]').disabled);
@@ -190,6 +211,17 @@ async function click(text) { const node = [...host.querySelectorAll("button")].f
   root = createRoot(host);
   await act(async () => root.render(h(Attachment, { bookingId: "booking-1" })));
   assert.ok(host.querySelector("img")); assert.match(host.textContent, /Version 7/); assert.match(host.textContent, /Download design file/);
+  globalThis.__booking.API.get=async()=>({data:{data:{snapshot_data:{
+    bookingPreview:"data:image/png;base64,AAAA",bookingOriginal:original
+  }}}});
+  for(const previewOnly of [true,false]){
+    await act(async()=>root.render(h(Attachment,{bookingId:"linked",previewOnly})));
+    assert.equal(host.querySelector('img[alt="Published original"]').src,original.images[0]);
+    assert.equal(host.querySelector('img[alt="Customized design"]').src,"data:image/png;base64,AAAA");
+    await click("2");
+    assert.equal(host.querySelector('img[alt="Published original"]').src,original.images[1]);
+    assert.equal(host.textContent.includes("Download design file"),!previewOnly);
+  }
   globalThis.__booking.API.get = async () => { throw { response: { status: 404 } }; };
   await act(async () => root.render(h(Attachment, { bookingId: "legacy-booking" })));
   assert.equal(host.textContent, "");

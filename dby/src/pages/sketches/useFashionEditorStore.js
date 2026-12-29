@@ -3507,6 +3507,29 @@ export const useFashionEditorStore =
                         return normalizedObject.id;
                     },
 
+                // Keep the reference and all traced contours in one undo step.
+                addGarmentSketch: (image, paths, hideReference) => {
+                    const state = get();
+                    const source = getLayerById(state, image.layerId);
+                    if (state.objects[image.id] !== image || image.type !== "image" ||
+                        image.locked || image.visible === false || !source ||
+                        source.locked || source.visible === false || !source.objectIds.includes(image.id) ||
+                        !paths.length || paths.length > 12) return false;
+                    if (hideReference && (source.objectIds.length !== 1 ||
+                        state.layers.some(layer => layer.clipTo === source.id))) return false;
+                    const layer = createDefaultLayer({name:"Garment sketch"});
+                    const strokes = paths.map(path => normalizeEditorObject(path, layer.id));
+                    layer.objectIds = strokes.map(stroke => stroke.id);
+                    commitContentChange("Create editable sketch", current => ({
+                        layers: [...current.layers.map(item => hideReference && item.id === source.id
+                            ? {...item, visible:false} : item), layer],
+                        objects: {...current.objects, ...Object.fromEntries(strokes.map(item => [item.id,item]))},
+                        activeLayerId: layer.id,
+                        selectedObjectIds: []
+                    }));
+                    return true;
+                },
+
                 addObjects:
                     (
                         objects,

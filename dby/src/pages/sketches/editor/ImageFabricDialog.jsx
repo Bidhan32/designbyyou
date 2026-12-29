@@ -1,3 +1,4 @@
+import SmartParts from "./SmartParts";
 import MaskViewport from "./MaskViewport";
 import { useEffect, useRef, useState } from "react";
 import useModalFocus from "../../../components/useModalFocus";
@@ -16,7 +17,7 @@ async function decode(src){
   await img.decode();
   return img;
 }
-const emptyLayer=()=>({marks:[],settings:{tile:null,colour:"#178f82",scale:22,angle:0,x:0,y:0,opacity:90,shade:true}});
+const emptyLayer=()=>({marks:[],settings:{tile:null,colour:"#178f82",scale:22,angle:0,x:0,y:0,opacity:100,shade:true,lighting:"natural",shadows:90,highlights:65}});
 async function restoreLayer({marks,settings,hidden}){
   const restore=src=>{
     if(!/^data:image\//i.test(src)) throw new Error("Invalid layer image");
@@ -34,20 +35,35 @@ function saveLayer({marks,settings,hidden}){
 }
 
 export default function ImageFabricDialog({source,saved,onClose,onApply,placeCopy=false}){
-  const canvas=useRef(null), pen=useRef(null), library=useRef(null);
+  const canvas=useRef(null), pen=useRef(null), library=useRef(null), fabric=useRef(null);
   const [image,setImage]=useState(null);
   const [expanded,setExpanded]=useState(false);
   const stack=useMaskLayers(emptyLayer);
   const {layers,index,active,setLayers}=stack;
   const {marks,settings}=active;
-  const setMarks=next=>stack.change(old=>({marks:typeof next==="function"?next(old.marks):next}));
+  const lighting=settings.shade ? settings.lighting || "multiply" : "flat";
+  const styles=layers.map((layer,i)=>({layer,i})).filter(({layer,i})=>
+    i!==index && layer.marks.length && !layer.settings.unpainted);
+  const setMarks=next=>stack.change(old=>{
+    const marks=typeof next==="function"?next(old.marks):next;
+    if(!marks.length && old.settings.unpainted)return {marks,settings:{...old.settings,unpainted:false}};
+    return {marks};
+  });
   const [mode,setMode]=useState("outline");
   const [size,setSize]=useState(6);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
 
   const dialog=useModalFocus(true, expanded ? ()=>setExpanded(false) : onClose, !busy);
-  const change=patch=>stack.change(old=>({settings:{...old.settings,...patch}}));
+  const change=patch=>stack.change(old=>({settings:{...old.settings,
+    ...(Object.hasOwn(patch,"tile") || patch.colour ? {unpainted:false} : {}),
+    ...patch}}));
+  function selectRegion(){
+    pen.current=null;
+    setMode("brush");
+    setError("");
+    canvas.current?.closest("[data-mask-stage]")?.scrollIntoView({block:"center"});
+  }
   useEffect(()=>{
     let live=true;
     Promise.all([decode(saved?.source || source),Promise.all((saved?.layers || []).map(restoreLayer))])
@@ -142,6 +158,11 @@ export default function ImageFabricDialog({source,saved,onClose,onApply,placeCop
           </div>
           {mode==="outline" ? <p className="text-xs">Trace an area or tap corners. The outline closes automatically.</p> :
             <label className="flex items-center gap-3 text-xs">Size {size}%<input type="range" min="1" max="35" value={size} onChange={e=>setSize(+e.target.value)}/></label>}
+          {marks[0]?.region && !active.hidden && <div className="flex flex-wrap items-center gap-2 text-xs">
+            <p role="status" className="min-w-32 flex-1"><strong>{marks[0].region}</strong> &middot; {settings.unpainted ? "Teal shows the selection only. Refine with Brush or Erase, then choose a colour or fabric." : settings.fabric?.id || (settings.tile ? "Uploaded fabric" : settings.colour)}</p>
+            <label className="flex items-center gap-1">Colour<input type="color" className="h-11 w-11" value={settings.colour} onChange={e=>change({colour:e.target.value,tile:null,fabric:null})}/></label>
+            <button type="button" className={control} onClick={()=>fabric.current?.scrollIntoView({block:"start"})}>Edit style</button>
+          </div>}
           {active.hidden && <p className="text-xs" role="status">Show layer {index+1} to draw on it.</p>}
           <MaskViewport compact expanded={expanded} setExpanded={setExpanded}
             onRollback={()=>{pen.current=null;setLayers(layers);}}>
@@ -151,18 +172,51 @@ export default function ImageFabricDialog({source,saved,onClose,onApply,placeCop
         </div>
         <fieldset style={expanded?{maxHeight:"none"}:undefined} className="min-w-0 space-y-3 p-3 text-sm md:max-h-[min(74dvh,max(130px,calc(100dvh-175px)))] md:overflow-y-auto" disabled={busy || !image}>
           <div data-guide="mask-layers" ref={library}><MaskLayers stack={stack} onSwitch={()=>{pen.current=null;setMode("outline");setError("");}}
-            label={({settings:s})=>s.fabric?.id || (s.tile?"Uploaded fabric":"Solid "+s.colour)}/></div>
+            label={({settings:s,marks})=>marks[0]?.region || s.fabric?.id || (s.tile?"Uploaded fabric":"Solid "+s.colour)}/></div>
+          {image && <SmartParts image={image} stack={stack} createLayer={emptyLayer} onSelect={selectRegion} disabled={busy || unfinished>=0}/>}
           <div className="flex flex-wrap gap-1">
-            <button type="button" className={control} onClick={()=>{setMarks([{type:"auto",mask:silhouette(image)}]);setMode("brush");}}>Detect garment</button>
-            <button type="button" className={control} onClick={()=>{setMarks([{type:"all"}]);setMode("erase");}}>Entire image</button>
+            <button type="button" className={control} onClick={()=>{stack.change({marks:[{type:"auto",mask:silhouette(image)}],settings:{...settings,unpainted:false}});setMode("brush");}}>Detect garment</button>
+            <button type="button" className={control} onClick={()=>{stack.change({marks:[{type:"all"}],settings:{...settings,unpainted:false}});setMode("erase");}}>Entire image</button>
           </div>
           <p className="text-xs text-muted">Detection works best on plain backgrounds. Check the edges with Brush and Erase. Entire image includes the background.</p>
+          <div ref={fabric} className="space-y-2 border-t border-line pt-3">
+          <h3 className="font-semibold">{marks[0]?.region || "Layer "+(index+1)} style</h3>
+          {styles.length>0 && <label className="block text-xs">Copy style from
+            <select className="block min-h-11 w-full rounded-md border border-line bg-surface px-2 text-sm" value=""
+              onChange={e=>{
+                if(e.target.value==="")return;
+                const from=layers[Number(e.target.value)];
+                stack.change({settings:{...from.settings,unpainted:false}});
+              }}>
+              <option value="">Choose a layer</option>
+              {styles.map(({layer,i})=><option key={i} value={i}>{i+1}. {layer.marks[0]?.region || layer.settings.fabric?.id || (layer.settings.tile?"Uploaded fabric":layer.settings.colour)}</option>)}
+            </select>
+          </label>}
+          {marks[0]?.region && <button type="button" className={control} disabled={settings.unpainted} onClick={()=>change({unpainted:true,tile:null,fabric:null})}>Restore original fabric</button>}
           <label className="flex items-center gap-3">Solid colour<input type="color" className="h-10" value={settings.colour} onChange={e=>change({tile:null,fabric:null,colour:e.target.value})}/></label>
-          <div><FabricPicker selected={settings.fabric} onChoose={(fabric,tile)=>{
+          <button type="button" className={control} disabled={!settings.tile && !settings.unpainted}
+            onClick={()=>change({tile:null,fabric:null,colour:settings.colour})}>Use solid colour</button>
+          </div>
+          <FabricPicker key={index} selected={settings.fabric} onChoose={(fabric,tile)=>{
             change({fabric,tile}); setError("");
-          }}/></div>
-          <label className="flex items-center gap-2"><input type="checkbox" checked={settings.shade} onChange={e=>change({shade:e.target.checked})}/>Keep outlines and shadows</label>
-          {[["opacity","Opacity",5,100],...(settings.tile ? [["scale","Repeat size",3,100],["angle","Rotation",-180,180],["x","Horizontal offset",-100,100],["y","Vertical offset",-100,100]] : [])].map(([key,label,min,max])=><label className="block" key={key}>{label} · {settings[key]}{key==="angle"?"°":"%"}<input type="range" min={min} max={max} value={settings[key]} className="block h-8 w-full" onChange={e=>change({[key]:+e.target.value})}/></label>)}
+          }}/>
+          <label className="block">Lighting
+            <select className="block min-h-11 w-full rounded-md border border-line bg-surface px-2" value={lighting}
+              onChange={e=>change({lighting:e.target.value,shade:e.target.value!=="flat"})}>
+              <option value="natural">Natural folds</option>
+              <option value="multiply">Multiply original colour</option>
+              <option value="flat">Flat</option>
+            </select>
+          </label>
+          {[
+            ...(lighting==="natural" ? [["shadows","Shadows",0,100,90],["highlights","Highlights",0,100,65]] : []),
+            ["opacity","Opacity",5,100],
+            ...(settings.tile ? [["scale","Repeat size",3,100],["angle","Rotation",-180,180],["x","Horizontal offset",-100,100],["y","Vertical offset",-100,100]] : [])
+          ].map(([key,label,min,max,fallback])=><label className="block" key={key}>
+            <span className="flex justify-between">{label}<span>{settings[key]??fallback}{key==="angle"?<>&deg;</>:"%"}</span></span>
+            <input type="range" aria-label={label} min={min} max={max} value={settings[key]??fallback}
+              className="block h-10 w-full" onChange={e=>change({[key]:+e.target.value})}/>
+          </label>)}
           <p className="text-xs text-muted">{placeCopy?"Place a fabric copy to keep the original paint layers editable.":"Apply saves the layers. Reopen Pattern Mask to edit them."}</p>
         </fieldset>
       </div>

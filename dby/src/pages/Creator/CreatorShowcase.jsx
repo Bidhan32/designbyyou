@@ -3,7 +3,8 @@ import { Link } from "react-router-dom";
 import { ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, Pause, Play, X } from "lucide-react";
 import API from "../../api/axios";
 import garmentFile from "./garmentFile";
-import { buildBookingUrl, getOwnerName } from "./showcaseDesign";
+import CustomizeDesign from "./CustomizeDesign";
+import { buildBookingUrl, getOwnerName, isDesignerOwned } from "./showcaseDesign";
 import "./ShowcaseCampaign.css";
 
 import DesignCategories from "./DesignCategories";
@@ -128,6 +129,7 @@ function ShowcaseCampaign({audience}) {
         <div className="campaign-looks">{published.map(look=><article key={look.key}>
           <Link to={"/"+audience+"/showcase/"+encodeURIComponent(look.slug)}><div className="campaign-print"><img loading="lazy" src={look.photo} alt={look.title}/></div>
           <h3>{look.title}</h3></Link><p>{getOwnerName(look.item)}</p>
+          {creator && look.item.design_id && isDesignerOwned(look.item) && <CustomizeDesign designId={look.item.design_id}/>}
           {creator && <button className="campaign-text-action" onClick={e=>open(look,e)}>Try this look <ArrowRight size={14}/></button>}
         </article>)}</div></section>}
       {!!styles?.length && <section><h2>Explore by style</h2><div className="campaign-styles">{styles.slice(0,8).map(s=><Link key={s.slug} to={gallery+"?term="+encodeURIComponent(s.slug)}>{s.name} <ArrowUpRight size={14}/></Link>)}</div></section>}

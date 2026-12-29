@@ -1645,58 +1645,24 @@ exports.remixEditorProject = async (req, res) => {
 
     const sourceResult = await client.query(
       `
-            SELECT
-              ep.id,
-              ep.owner_id,
-              ep.title,
-              ep.project_data,
-              ep.schema_version,
-              ep.preview_url,
-              ep.version,
-
-              d.id AS source_design_id,
-              d.slug AS source_design_slug,
-              d.allow_remix
-
-            FROM editor_projects ep
-
-            JOIN LATERAL (
-              SELECT
-                id,
-                slug,
-                allow_remix
-
-              FROM designs
-
-              WHERE editor_project_id =
-                    ep.id
-
-                AND source_type =
-                    'fashion_editor'
-
-                AND is_editable =
-                    TRUE
-
-                AND allow_remix =
-                    TRUE
-
-                AND is_public =
-                    TRUE
-
-                AND is_published =
-                    TRUE
-
-              ORDER BY
-                updated_at DESC
-
-              LIMIT 1
-            ) d ON TRUE
-
-            WHERE ep.id = $1
-
-            LIMIT 1
-
-            FOR UPDATE OF ep
+            SELECT ep.id, ep.owner_id, d.title,
+                   d.canvas_state AS project_data,
+                   d.watermarked_preview_url AS preview_url,
+                   d.id AS source_design_id,
+                   d.slug AS source_design_slug
+              FROM editor_projects ep
+              JOIN designs d ON d.editor_project_id = ep.id AND d.owner_id = ep.owner_id
+              JOIN users u ON u.id = d.owner_id
+             WHERE ep.id = $1
+               AND d.source_type = 'fashion_editor'
+               AND d.is_editable IS TRUE
+               AND d.allow_remix IS TRUE
+               AND d.is_public IS TRUE
+               AND d.is_published IS TRUE
+               AND (u.role = 'creator' OR (u.role = 'designer' AND u.approval_status = 'approved'))
+             ORDER BY d.updated_at DESC
+             LIMIT 1
+             FOR SHARE OF d, ep
           `,
       [sourceProjectId],
     );
@@ -1734,7 +1700,7 @@ exports.remixEditorProject = async (req, res) => {
 
     const timestamp = new Date().toISOString();
 
-    if (isPlainObject(clonedProjectData.document)) {
+    if (isPlainObject(clonedProjectData?.document)) {
       clonedProjectData.document = {
         ...clonedProjectData.document,
 
@@ -1748,7 +1714,12 @@ exports.remixEditorProject = async (req, res) => {
       };
     }
 
-    clonedProjectData.exportedAt = timestamp;
+    if (isPlainObject(clonedProjectData)) clonedProjectData.exportedAt = timestamp;
+    const published = validateProjectPayload(clonedProjectData);
+    if (published.error) {
+      await rollbackQuietly(client);
+      return sendError(res, 409, "The published design cannot be remixed.");
+    }
 
     const insertResult = await client.query(
       `
@@ -1789,8 +1760,8 @@ exports.remixEditorProject = async (req, res) => {
       [
         ownerId,
         remixTitle,
-        JSON.stringify(clonedProjectData),
-        sourceProject.schema_version,
+        published.serializedProject,
+        published.schemaVersion,
         sourceProject.preview_url,
         sourceProject.id,
       ],

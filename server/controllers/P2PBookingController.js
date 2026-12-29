@@ -1,4 +1,5 @@
 "use strict";
+const {editorOriginal,matchesOriginal}=require("../services/editorOriginal");
 
 const { sanitizeReference } = require("../services/bookingToolReference");
 const Stripe = require("stripe");
@@ -2133,13 +2134,18 @@ exports.createP2PBooking = async (req, res) => {
     // The same reference is checked again under a database lock in the transaction.
     if (editorProjectId) {
       const projectCheck = await db.query(
-        `SELECT id, version FROM public.editor_projects
+        `SELECT id, version, source_design_id, source_image_id, source_image_ids,
+                project_data->'editorSourceGuard' AS source_guard FROM public.editor_projects
          WHERE id = $1::bigint AND owner_id = $2::uuid LIMIT 1`,
         [editorProjectId, creatorId],
       );
       if (!projectCheck.rows.length) {
         return sendError(res, 404, "This Fashion Editor project is not available to your account.",
           "EDITOR_PROJECT_NOT_FOUND");
+      }
+      const original=await editorOriginal(db,projectCheck.rows[0]);
+      if(!matchesOriginal(original,receiverId,body.original_design_id)){
+        return sendError(res,409,"The original designer or design is unavailable or has changed. Reopen the project.","EDITOR_SOURCE_CHANGED");
       }
       if (Number(projectCheck.rows[0].version) !== editorProjectVersion) {
         return sendError(res, 409, "The Fashion Editor project has changed. Save and retry the booking.",
@@ -2449,10 +2455,11 @@ exports.createP2PBooking = async (req, res) => {
           }
         }
 
-        let editorSnapshotSource = null;
+        let editorSnapshotSource = null, verifiedOriginal = null;
         if (editorProjectId) {
           const projectResult = await client.query(
-            `SELECT id, owner_id, title, project_data, schema_version, version
+            `SELECT id, owner_id, title, project_data, schema_version, version,
+                    source_design_id, source_image_id, source_image_ids
              FROM public.editor_projects
              WHERE id = $1::bigint AND owner_id = $2::uuid
              LIMIT 1 FOR SHARE`,
@@ -2466,6 +2473,12 @@ exports.createP2PBooking = async (req, res) => {
             return sendError(res, 409,
               "The Editor project was changed or removed before booking. Save and retry.",
               "EDITOR_PROJECT_VERSION_CONFLICT");
+          }
+          verifiedOriginal=await editorOriginal(client,editorSnapshotSource,true);
+          if(!matchesOriginal(verifiedOriginal,receiverId,body.original_design_id)){
+            await rollbackQuietly(client);
+            await cancelPaymentIntentQuietly(paymentIntent.id);
+            return sendError(res,409,"The original design changed. Reopen your project.","EDITOR_SOURCE_CHANGED");
           }
           const state = editorSnapshotSource.project_data;
           const validState = state && typeof state === "object" && !Array.isArray(state) &&
@@ -2582,7 +2595,7 @@ exports.createP2PBooking = async (req, res) => {
             [bookingId, creatorId, editorProjectId,
              editorProjectVersion, Number(editorSnapshotSource.schema_version),
              editorSnapshotSource.title,
-             JSON.stringify(editorSnapshotSource.project_data)],
+             JSON.stringify({...editorSnapshotSource.project_data,bookingOriginal:verifiedOriginal || undefined})],
           );
         }
 
@@ -3100,7 +3113,8 @@ exports.getBookingDesignSnapshot = async (req, res) => {
   try {
     const result = await db.query(
       `SELECT s.id, s.booking_id, s.design_title,
-              CASE WHEN $3::boolean THEN jsonb_build_object('bookingPreview',s.snapshot_data->'bookingPreview')
+              CASE WHEN $3::boolean THEN jsonb_build_object('bookingPreview',s.snapshot_data->'bookingPreview',
+                   'bookingOriginal',s.snapshot_data->'bookingOriginal')
                    ELSE s.snapshot_data END AS snapshot_data,
               s.source_project_version, s.source_schema_version, s.created_at
               , (SELECT snapshot FROM public.booking_measurements WHERE booking_id=b.id) AS measurements

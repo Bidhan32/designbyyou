@@ -502,9 +502,9 @@ export default function EditorShowcaseDialog({
                         </span>
 
                         <span className="mt-1 block text-[10px] leading-5 text-muted">
-                          Other Creators may make their own private editable
-                          copy from the Showcase. Your original project is never
-                          changed.
+                          Creators can customize a private copy of your public preview.
+                          Enable this to share the published project layers too.
+                          Your original project stays private.
                         </span>
                       </span>
                     </label>

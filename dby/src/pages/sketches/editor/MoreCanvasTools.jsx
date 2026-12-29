@@ -5,7 +5,7 @@ import useModalFocus from "../../../components/useModalFocus";
 const item="flex min-h-11 min-w-0 items-center justify-center gap-1 rounded-lg border border-line px-1 text-xs font-semibold aria-pressed:bg-action aria-pressed:text-on-action";
 
 export default function MoreCanvasTools({groups,activeTool,onChoose,onSettings,grid,toggleGrid,
-  desktop,tools,shortcuts,hasBefore,onCompare,onClear,comparisonBusy,comparisonStatus}){
+  desktop,tools,shortcuts,hasBefore,onCompare,onClear,compareOriginal,comparisonBusy,comparisonStatus}){
   const [open,setOpen]=useState(false);
   const [manage,setManage]=useState(false);
   const close=()=>{setOpen(false);setManage(false);};
@@ -48,6 +48,8 @@ export default function MoreCanvasTools({groups,activeTool,onChoose,onSettings,g
         {quick("Favourites",favourites)}
         {quick("Recently used",recent.filter(id=>!favourites.includes(id)))}
         <div className="mb-3 grid grid-cols-2 gap-1">
+          {compareOriginal && <button type="button" disabled={comparisonBusy} className={item+" col-span-2"}
+            onClick={()=>{close();compareOriginal();}}>Compare with original</button>}
           <button type="button" disabled={comparisonBusy} className={item} onClick={()=>{close();onCompare();}}>
             {hasBefore?"Compare changes":"Set before view"}</button>
           {hasBefore && <button type="button" disabled={comparisonBusy} className={item} onClick={onClear}>Clear before view</button>}

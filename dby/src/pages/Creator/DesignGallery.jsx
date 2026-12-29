@@ -116,6 +116,7 @@ function Gallery({ audience, location, discovery }) {
     {error && <p role="alert">{error} <button className="underline" onClick={()=>setRetry(n=>n+1)}>Retry</button></p>}
     <div className="gallery-grid">{items.map(item=><ShowcaseDesignCard key={item.slug} item={item}
       ownerName={getOwnerName(item)} ownerAvatar={getOwnerAvatar(item)} designerOwned={isDesignerOwned(item)} rating={getDesignerRating(item)}
+      canCustomize={audience==="creator" && isDesignerOwned(item) && Boolean(item.design_id)}
       bookingUrl={audience==="creator"?buildBookingUrl(item):null} onOpen={open}><ShowcaseThumbnail item={item}/></ShowcaseDesignCard>)}</div>
     {terms.categories && (loading ? <p role="status" className="gallery-feedback">Loading designs...</p> : !error && (more ? <button className="gallery-more" onClick={()=>setTarget(loaded.current+1)}>Load more designs <ArrowDown size={16}/></button> : !items.length && (
       <div className="gallery-feedback" role="status">

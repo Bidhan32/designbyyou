@@ -61,7 +61,8 @@ import React, {
 
 } from "react";
 
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import useShowcaseEditor from "./useShowcaseEditor";
+import { Link, useLocation, useParams } from "react-router-dom";
 
 import {
 
@@ -522,7 +523,6 @@ export default function CreatorShowcaseDetail({ audience = "creator" }) {
 
   const { slug } = useParams();
 
-  const navigate = useNavigate();
 
   const [item, setItem] = useState(null);
 
@@ -530,9 +530,7 @@ export default function CreatorShowcaseDetail({ audience = "creator" }) {
 
   const [error, setError] = useState("");
 
-  const [openingEditor, setOpeningEditor] = useState(false);
-
-  const [editorError, setEditorError] = useState("");
+  const {openEditor,openingEditor,editorError,setEditorError}=useShowcaseEditor(item?.design_id);
 
   // Preview state
 
@@ -643,23 +641,10 @@ export default function CreatorShowcaseDetail({ audience = "creator" }) {
 
   const tags = Array.isArray(item?.tags) ? item.tags.filter(Boolean) : [];
 
-  const editorActionLabel = is3D
-
-    ? "Open in Fashion Editor"
-
-    : selectedCount > 1
-
-      ? `Open ${selectedCount} Images in Fashion Editor`
-
-      : selectedCount === 1
-
-        ? "Open Selected Image in Fashion Editor"
-
-        : hasGallery
-
-          ? `Edit Image ${selectedImageNumber} in Fashion Editor`
-
-          : "Open in Fashion Editor";
+  const editorActionLabel = is3D || (!hasGallery && !selectedCount)
+    ? (designerOwned ? "Customize in Fashion Editor" : "Open in Fashion Editor")
+    : selectedCount ? "Customize "+selectedCount+" selected image"+(selectedCount===1?"":"s")
+    : "Customize image "+selectedImageNumber+" in Fashion Editor";
 
   /* =====================================================
 
@@ -815,7 +800,7 @@ export default function CreatorShowcaseDetail({ audience = "creator" }) {
 
     return () => controller.abort();
 
-  }, [slug, retry]);
+  }, [slug, retry, setEditorError]);
 
   /* =====================================================
 
@@ -887,194 +872,25 @@ export default function CreatorShowcaseDetail({ audience = "creator" }) {
 
   ===================================================== */
 
-  const handleOpenInEditor = async () => {
-    if (!canOpenInEditor) return;
-
-    if (openingEditor) {
-
-      return;
-
-    }
-
-    const designId = cleanText(item?.design_id);
-
-    if (!designId) {
-
-      setEditorError(
-
-        "This Showcase design cannot be opened in Fashion Editor.",
-
-      );
-
-      return;
-
-    }
-
-    // In 3D mode, open the garment design itself,
-
-    // not an image selected in the 2D gallery.
-
-    //
-
-    // The server enforces access and determines
-
-    // whether an original or private copy is used.
-
-    const requestedIds = is3D ? [] : selectedImages.map((image) => image.id);
-
-    if (!is3D && hasGallery && requestedIds.length === 0 && !currentImageId) {
-
-      setEditorError(
-
-        "The gallery image cannot be identified. Refresh and try again.",
-
-      );
-
-      return;
-
-    }
-
-    const payload =
-
-      requestedIds.length > 1
-
-        ? {
-
-            image_ids: requestedIds,
-
-          }
-
-        : requestedIds.length === 1
-
-          ? {
-
-              image_id: requestedIds[0],
-
-            }
-
-          : !is3D && currentImageId
-
-            ? {
-
-                image_id: currentImageId,
-
-              }
-
-            : {};
-
-    setEditorError("");
-
-    setOpeningEditor(true);
-
-    try {
-
-      const response = await API.post(
-
-        `/creators/showcase/${encodeURIComponent(designId)}/open-in-editor`,
-
-        payload,
-
-      );
-
-      const record = response?.data?.data || {};
-
-      // Confirm that the backend handled the full
-
-      // multi-image selection before navigating.
-
-      if (requestedIds.length > 1) {
-
-        const returned = Array.isArray(record.source_image_ids)
-
-          ? record.source_image_ids.map(String)
-
-          : [];
-
-        if (
-
-          returned.length !== requestedIds.length ||
-
-          !requestedIds.every((id) => returned.includes(id))
-
-        ) {
-
-          throw new Error(
-
-            "Multi-image opening needs the updated creatorController.js backend. " +
-
-              "The server has not confirmed your selection.",
-
-          );
-
-        }
-
-      }
-
-      const projectId = cleanText(record.project_id || record.id);
-
-      if (!/^[1-9]\d*$/.test(projectId)) {
-
-        throw new Error("The Fashion Editor project ID was not returned.");
-
-      }
-
-      navigate(`/creator/fashion-editor/${encodeURIComponent(projectId)}`);
-
-    } catch (requestError) {
-
-      if (import.meta.env.DEV) {
-
-        console.error(
-
-          "Open Showcase design in Fashion Editor failed:",
-
-          requestError,
-
-        );
-
-      }
-
-      const status = requestError?.response?.status;
-
-      const serverMessage = requestError?.response?.data?.message;
-
-      setEditorError(
-
-        status === 401
-
-          ? "Please sign in again to open this design in Fashion Editor."
-
-          : status === 403
-
-            ? serverMessage ||
-
-              "Only Creator accounts can open Showcase designs in Fashion Editor."
-
-            : status === 404
-
-              ? serverMessage || "This Showcase design is no longer available."
-
-              : status === 409
-
-                ? serverMessage ||
-
-                  "This Showcase source is no longer available."
-
-                : serverMessage ||
-
-                  requestError?.message ||
-
-                  "This design could not be opened in Fashion Editor right now.",
-
-      );
-
-    } finally {
-
-      setOpeningEditor(false);
-
-    }
-
-  };
+  function handleOpenInEditor() {
+    if (!canOpenInEditor || openingEditor) return;
+    // Open the published project for a garment, even if the 2D tab had a selection.
+    if (is3D || (!hasGallery && item.source_type === "fashion_editor")) return openEditor();
+    if (selectedCount) return openEditor(selectedImages.map(image=>image.id));
+    if (currentImageId) return openEditor([currentImageId]);
+    if (hasGallery) return setEditorError("This gallery image is unavailable. Refresh and try again.");
+    return openEditor();
+  }
+
+  const customizeAction = canOpenInEditor && <>
+    <button type="button" disabled={openingEditor} onClick={handleOpenInEditor}
+      className={bookingUrl ? OUTLINE_BUTTON+" w-full" : GOLD_BUTTON}>
+      {openingEditor ? <Loader2 size={16} className="shrink-0 animate-spin" /> : <MousePointer2 size={16} className="shrink-0" />}
+      <span>{openingEditor ? "Opening editor..." : editorActionLabel}</span>
+    </button>
+    <p className="text-xs leading-5 text-muted">Your edits stay in My Projects. Reopen this selection to continue.</p>
+    {editorError && <p role="alert" className="rounded-md bg-canvas p-3 text-sm text-action">{editorError}</p>}
+  </>;
 
   useEffect(() => {
     const previous = document.title;
@@ -1181,6 +997,7 @@ export default function CreatorShowcaseDetail({ audience = "creator" }) {
 
             </h1>
 
+            {canOpenInEditor && <div className="mt-3 space-y-2 lg:hidden">{customizeAction}</div>}
             {bookingUrl && <div className="mt-2 flex flex-wrap items-center gap-3 lg:hidden">
               <span className="min-w-0 break-words text-sm text-muted">By {ownerName}</span>
               <DesignBook key={currentImage?.url} url={bookingUrl} src={currentImage?.url} position={`${activeImageIndex+1} of ${showcaseImages.length}`} className="inline-flex items-center gap-2 rounded-md bg-action px-3 text-sm font-semibold text-on-action"/>
@@ -1571,17 +1388,10 @@ export default function CreatorShowcaseDetail({ audience = "creator" }) {
                   <DesignBook key={currentImage?.url} url={bookingUrl} src={currentImage?.url} position={`${activeImageIndex+1} of ${showcaseImages.length}`} className={GOLD_BUTTON}/>
                   <p className="text-xs leading-5 text-muted">This design will be included with your booking request.</p>
                 </div>}
-                {canOpenInEditor && <>
-                  <button type="button" disabled={openingEditor} onClick={handleOpenInEditor}
-                    className={bookingUrl ? `${OUTLINE_BUTTON} w-full` : GOLD_BUTTON}>
-                    {openingEditor ? <Loader2 size={16} className="shrink-0 animate-spin" /> : <MousePointer2 size={16} className="shrink-0" />}
-                    <span>{openingEditor ? "Opening editor…" : editorActionLabel}</span>
-                  </button>
-                  <p className="text-xs leading-5 text-muted">Continue in your private workspace. Other creators’ published designs stay unchanged.</p>
-                </>}
+                {canOpenInEditor && <div className="hidden space-y-2 lg:block">{customizeAction}</div>}
                 {isCreator && currentImage && <ToolHandoffAction key={currentImage.url} aiOnly owner={user?.id}
                   options={[{ label: "Selected gallery image", src: currentImage.url }]} />}
-                {editorError && <p role="alert" className="rounded-md bg-canvas p-3 text-sm text-action dark:bg-subtle">{editorError}</p>}
+
               </div>}
               {designerOwned && item.designer_bio && <details className="mt-5 border-t border-line pt-4">
                 <summary className="cursor-pointer text-sm font-medium">About the designer</summary>
@@ -1801,12 +1611,9 @@ export default function CreatorShowcaseDetail({ audience = "creator" }) {
                 </div>
 
                 {isCreator && <p className="mt-3 text-xs text-muted">
-
-                  Maximum 6 images per editing session. Original Showcase
-
-                  designs remain unchanged.
-
+                  Choose up to six images. Each one opens on its own layer.
                 </p>}
+                {selectedCount>0 && <div className="mt-3 space-y-2">{customizeAction}</div>}
 
               </section>
 

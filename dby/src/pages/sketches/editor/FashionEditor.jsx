@@ -186,6 +186,7 @@ const MockupStudio = React.lazy(() => import("./MockupStudio"));
 const IllustrationLibrary = React.lazy(() => import("./IllustrationLibrary"));
 const DesignWorkspace = React.lazy(() => import("../../Creator/DesignWorkspace"));
 const FashionBrushDialog = React.lazy(() => import("./FashionBrushDialog"));
+const GarmentSketchDialog = React.lazy(() => import("./GarmentSketchDialog"));
 const ImageFabricDialog = React.lazy(() => import("./ImageFabricDialog"));
 const GarmentMaskDialog = React.lazy(() => import("./GarmentMaskDialog"));
 const toolFallback = <div role="status" className="fixed inset-x-0 bottom-20 z-[150] mx-auto w-fit rounded-lg bg-surface px-4 py-3 text-sm text-ink shadow-lg">Opening tool...</div>;
@@ -680,6 +681,7 @@ function FashionEditor({ guest = false, designer = false }) {
   // Phase 4.3: the clothing catalog is a modal, not a narrow sidebar list.
   // This is UI state only; saved garment selection and artwork stay unchanged.
   const [garmentLibraryOpen, setGarmentLibraryOpen] = useState(false);
+  const [traceImageId,setTraceImageId] = useState(null);
   const [maskImageId,setMaskImageId] = useState(null);
   const [mockup,setMockup] = useState(null);
   const [studioFront,setStudioFront]=useState(null);
@@ -702,6 +704,9 @@ function FashionEditor({ guest = false, designer = false }) {
     isPositiveProjectId(routeProjectId) ? String(routeProjectId) : null,
   );
 
+  const [sourceRecord,setSourceRecord]=useState(null);
+  const original=!designer && !guest && sourceRecord?.projectId===cloudProjectId
+    ? sourceRecord?.original : null;
   const [cloudProjectVersion, setCloudProjectVersion] = useState(null);
 
   const [projectLoading, setProjectLoading] = useState(Boolean(routeProjectId));
@@ -2005,6 +2010,7 @@ function FashionEditor({ guest = false, designer = false }) {
         setSaveConflict(false);
         setEditorViewMode("2d");
 
+        setSourceRecord({projectId:String(projectRecord.id),original:projectRecord.original});
         setCloudProjectId(String(projectRecord.id));
 
         const loadedVersion = Number(projectRecord.version);
@@ -2759,6 +2765,10 @@ function FashionEditor({ guest = false, designer = false }) {
   const handleOpenDesignerBooking = useCallback(() => {
     if (designer || requireCreator()) return;
     setMobileMenuOpen(false);
+    if (original?.unavailable) {
+      showToast("The original publication is unavailable. You can still edit and save your copy.","error");
+      return;
+    }
     if (projectLoading || projectSaving || saveInFlightRef.current || showcaseSharing) return;
     if (objectCount <= 0) {
       showToast("Create or add a design before booking a designer.", "error");
@@ -2772,7 +2782,7 @@ function FashionEditor({ guest = false, designer = false }) {
       setDesignerBookingPreview("");
     }
     setDesignerBookingOpen(true);
-  }, [designer, requireCreator, projectLoading, projectSaving, showcaseSharing, objectCount, showToast, documentData.width, documentData.height, captureStagePngDataUrl]);
+  }, [original, designer, requireCreator, projectLoading, projectSaving, showcaseSharing, objectCount, showToast, documentData.width, documentData.height, captureStagePngDataUrl]);
 
   async function openImageStudio(){
     if(!selectedImageObject || selectedImageLocked)return;
@@ -8202,6 +8212,17 @@ function FashionEditor({ guest = false, designer = false }) {
                           )}
                         </div>
 
+                        {!selectedClothingTemplate && <button type="button" disabled={selectedImageLocked}
+                          className="min-h-11 w-full rounded-md bg-action px-3 py-2 text-sm font-semibold text-on-action disabled:opacity-50"
+                          onClick={()=>handleEditorToolSelection(EDITOR_TOOLS.PATTERN_MASK)}>
+                          Pattern Mask &middot; Smart regions
+                        </button>}
+                        {!selectedClothingTemplate && <button type="button" disabled={selectedImageLocked}
+                          className="min-h-11 w-full rounded-md border border-line px-3 text-sm font-semibold disabled:opacity-50"
+                          onClick={()=>{setPanelDrawerOpen(false);setTraceImageId(selectedImageObject.id);}}>
+                          Convert to editable sketch
+                        </button>}
+
                         {selectedClothingEditable && (
                           <div className="rounded-md border border-line bg-subtle p-3">
                             <div className="flex items-start justify-between gap-3">
@@ -10304,6 +10325,7 @@ function FashionEditor({ guest = false, designer = false }) {
     },
     onSettings:openToolProperties,grid:ui.showGrid,toggleGrid,
     ...comparison.menu,
+    compareOriginal:original?.designerId ? handleOpenDesignerBooking : null,
   };
   return (
     <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-surface text-ink pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pt-[env(safe-area-inset-top)]">
@@ -10449,7 +10471,7 @@ function FashionEditor({ guest = false, designer = false }) {
               title="Save the current private design and book an approved designer"
               className="border-line bg-subtle text-ink hover:bg-action hover:text-on-action"
             >
-              Book a Designer
+              {original?.designerId ? "Compare & book" : "Book a Designer"}
             </HeaderButton>}
 
             {!designer && <HeaderButton
@@ -10609,7 +10631,7 @@ function FashionEditor({ guest = false, designer = false }) {
                 disabled={projectLoading || projectSaving || showcaseSharing || objectCount <= 0}
                 className="flex min-h-9 w-full items-center rounded-md px-3 text-left text-sm font-semibold text-action hover:bg-subtle disabled:opacity-40"
               >
-                Book a Designer
+                {original?.designerId ? "Compare & book" : "Book a Designer"}
               </button>}
 
               <button
@@ -10708,6 +10730,11 @@ function FashionEditor({ guest = false, designer = false }) {
           <button type="button" className="shrink-0 rounded-lg px-2 text-xs font-semibold text-action"
             onClick={openImageStudio}>
             Paint &amp; Liquify
+          </button>}
+        {selectedImageObject && !selectedClothingTemplate && !selectedImageLocked &&
+          <button type="button" className="min-h-11 shrink-0 rounded-lg px-2 text-xs font-semibold text-action"
+            onClick={()=>{setPanelDrawerOpen(false);setTraceImageId(selectedImageObject.id);}}>
+            Editable sketch
           </button>}
         {!designer && selectedImageObject && signedInUser?.role==="creator" && <button type="button"
           onClick={()=>openDesignWorkspace(true)} className="shrink-0 rounded-lg px-2 text-xs font-semibold text-action">Design workspace</button>}
@@ -11820,6 +11847,7 @@ function FashionEditor({ guest = false, designer = false }) {
         onClose={handleCloseDesignerBooking}
         onSaveProject={handleSaveProject}
         documentTitle={documentData.name}
+        original={original}
         previewDataUrl={designerBookingPreview}
         onRetryPreview={handleOpenDesignerBooking}
         onComplete={({ type }) => {
@@ -11946,6 +11974,17 @@ function FashionEditor({ guest = false, designer = false }) {
           placementWidth:documentData.width*.8,placementHeight:documentData.height*.8,
         }});
       }}/>}
+      {traceImageId && selectedImageObject?.id === traceImageId && <GarmentSketchDialog
+        image={selectedImageObject} layers={layers}
+        onClose={()=>setTraceImageId(null)}
+        onCreate={(paths,hide)=>{
+          if(!useFashionEditorStore.getState().addGarmentSketch(selectedImageObject,paths,hide))return false;
+          setTraceImageId(null);
+          setActiveTool(EDITOR_TOOLS.PEN);
+          setShapeSettings({penMode:"add"});
+          showToast("Sketch created. Drag an anchor to reshape, or tap the line to add one.");
+          return true;
+        }}/>}
       {maskImageId && selectedImageObject?.id === maskImageId && <ImageFabricDialog
         saved={selectedImageObject.metadata?.fabricMask}
         placeCopy={Boolean(selectedImageObject.metadata?.paintStudio)}

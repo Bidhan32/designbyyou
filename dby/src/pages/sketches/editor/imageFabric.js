@@ -1,3 +1,4 @@
+import {sourceLight,regionTone,lightFabric} from "./fabricLight.js";
 import { isSheer } from "../brushes/TextileBrush.js";
 
 // Paths are normalized to the original image so a responsive preview and export share one mask.
@@ -57,14 +58,46 @@ export function drawFabricLayers(canvas,image,layers,active=null){
     buffers={layer:surface(w,h)};
     previewBuffers.set(canvas,buffers);
   }
+  // The dialog uses an immutable decoded image and replaces changed layers.
+  // Cache at most one flattened prefix while the user edits an upper layer.
+  const reusable=preview && image.src && buffers.image===image && buffers.src===image.src;
+  if(!reusable){
+    buffers.image=image;
+    buffers.src=image.src;
+    buffers.light=null;
+    buffers.prefix=null;
+  }
+  if(!buffers.light && layers.some(({hidden,marks,settings:s})=>
+    !hidden && marks.length && !s.unpainted && s.shade && s.lighting==="natural"))
+    buffers.light=sourceLight(ctx,w,h);
+  const cached=buffers.prefix;
+  const reuse=cached && cached.length===active && cached.every((layer,i)=>layer===layers[i]);
+  if(reuse){
+    ctx.clearRect(0,0,w,h);
+    ctx.drawImage(buffers.base,0,0);
+  }
   for (const [i,item] of layers.entries()) {
-    if (!item.hidden && item.marks.length) composite(ctx,image,item,buffers,w,h,preview,i);
+    if(reuse && i<active)continue;
+    if(!reuse && i===active && active>0 && image.src){
+      const base=buffers.base ||= surface(w,h);
+      const baseCtx=base.getContext("2d");
+      baseCtx.clearRect(0,0,w,h);
+      baseCtx.drawImage(canvas,0,0);
+      buffers.prefix=layers.slice(0,active);
+    }
+    if (item.hidden || !item.marks.length)continue;
+    // Unpainted regions are selections. Only the active one gets a preview tint.
+    if (item.settings.unpainted)continue;
+    composite(ctx,image,item,buffers,w,h,preview,i);
+  }
+  const selected=layers[active];
+  if(preview && selected?.settings.unpainted && !selected.hidden && selected.marks.length){
+    composite(ctx,image,{marks:selected.marks,settings:{colour:"#00b89a",opacity:55}},buffers,w,h,true,active);
   }
   if(preview && !layers[active]?.hidden) drawGuide(ctx,layers[active]?.marks || [],w,h);
 }
 
-function composite(ctx,image,{marks,settings},buffers,w,h,preview,index) {
-  const layer=buffers.layer, paint=layer.getContext("2d");
+export function drawSelection(paint,marks,w,h){
   paint.globalCompositeOperation="source-over";
   paint.fillStyle="#000";
   paint.clearRect(0,0,w,h);
@@ -84,7 +117,14 @@ function composite(ctx,image,{marks,settings},buffers,w,h,preview,index) {
       paint.stroke();
     }
   }
-  if(!preview && !paint.getImageData(0,0,w,h).data.some((value,i)=>i%4===3 && value>0))
+}
+
+function composite(ctx,image,{marks,settings},buffers,w,h,preview,index) {
+  const layer=buffers.layer, paint=layer.getContext("2d");
+  drawSelection(paint,marks,w,h);
+  const natural=settings.shade && settings.lighting==="natural";
+  const maskData=natural || !preview ? paint.getImageData(0,0,w,h).data : null;
+  if(!preview && !maskData.some((value,i)=>i%4===3 && value>0))
     throw new Error(`Layer ${index+1} is empty. Draw a selection or clear that layer.`);
   paint.globalCompositeOperation="source-in";
   paint.fillStyle=settings.colour;
@@ -99,7 +139,9 @@ function composite(ctx,image,{marks,settings},buffers,w,h,preview,index) {
   paint.fillRect(0,0,w,h);
   ctx.save();
   ctx.globalAlpha=settings.opacity/100;
-  if(settings.shade){
+  if(natural){
+    lightFabric(paint,buffers.light,regionTone(maskData,buffers.light),settings);
+  }else if(settings.shade){
     // Shade the fabric before compositing inside the original alpha.
     paint.globalCompositeOperation="multiply";
     const mask=buffers.mask ||= surface(w,h);

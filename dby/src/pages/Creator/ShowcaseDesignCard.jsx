@@ -1,8 +1,9 @@
+import CustomizeDesign from "./CustomizeDesign";
 import { DesignBook } from "../../components/DesignGalleryImages";
 import { Star, User } from "lucide-react";
 import "./ShowcaseDesignCard.css";
 
-export default function ShowcaseDesignCard({ item, ownerName, ownerAvatar, designerOwned, rating, bookingUrl, onOpen, children }) {
+export default function ShowcaseDesignCard({ item, ownerName, ownerAvatar, designerOwned, rating, bookingUrl, canCustomize, onOpen, children }) {
   const title = item.title || "Untitled design";
   return (
     <article className="showcase-design-card">
@@ -29,6 +30,7 @@ export default function ShowcaseDesignCard({ item, ownerName, ownerAvatar, desig
             <Star size={12} fill="currentColor" aria-hidden="true" />{rating.toFixed(1)}
           </span>}
         </div>
+        {canCustomize && <CustomizeDesign key={item.design_id} designId={item.design_id}/>}
         <div className="showcase-design-actions">
           <button type="button" disabled={!item.slug} onClick={() => onOpen(item.slug)}>View design</button>
           {bookingUrl && <DesignBook compact owner={ownerName} url={bookingUrl} src={item.watermarked_preview_url || item.preview_url} className="book-cover"/>}

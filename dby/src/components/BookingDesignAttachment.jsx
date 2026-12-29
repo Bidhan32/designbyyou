@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import API from "../api/axios";
 import { MeasurementSummary } from "../pages/Creator/MyMeasurements";
 import BookingReferenceGallery from "./BookingReferenceGallery";
+import OriginalComparison from "./OriginalComparison";
 import PackReview from "./PackReview";
 
 export default function BookingDesignAttachment({ bookingId, previewOnly=false }) {
@@ -26,9 +27,16 @@ function Attachment({ bookingId, previewOnly }) {
   const preview = snapshot.snapshot_data?.bookingPreview;
   const safePreview = typeof preview === "string" && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(preview) ? preview : null;
   const design=safePreview ? [{src:safePreview,label:snapshot.design_title || "Attached Fashion Editor design"}] : [];
-  if(previewOnly)return <BookingReferenceGallery compact images={[
-    ...design,...(snapshot.tool_references || []).flatMap(ref=>ref.images || [])
-  ]}/>;
+  const original=snapshot.snapshot_data?.bookingOriginal;
+  const comparison=original?.designerId && Array.isArray(original.images) &&
+    typeof original.title==="string" && typeof original.designerName==="string"
+    ? <OriginalComparison original={original} preview={safePreview}/> : null;
+  if(previewOnly)return <>
+    {comparison}
+    <BookingReferenceGallery compact images={[
+      ...(comparison?[]:design),...(snapshot.tool_references || []).flatMap(ref=>ref.images || [])
+    ]}/>
+  </>;
   const download = () => {
     const url = URL.createObjectURL(new Blob([JSON.stringify(snapshot.snapshot_data)], { type: "application/json" }));
     const link = document.createElement("a");
@@ -51,7 +59,8 @@ function Attachment({ bookingId, previewOnly }) {
     <h3 className="font-semibold">Attached design</h3>
     <p className="mt-1 text-sm">{snapshot.design_title}</p>
     <p className="mt-1 text-xs text-muted">Version {snapshot.source_project_version}, saved when this booking was created. Visible only to you and the other participant.</p>
-    <BookingReferenceGallery title="Saved preview" images={design}/>
+    {comparison ||
+      <BookingReferenceGallery title="Saved preview" images={design}/> }
     <button type="button" onClick={download} className="mt-4 rounded-md border border-line px-4 py-2 text-sm font-semibold">Download design file</button>
     <p className="mt-2 text-xs text-muted">The file includes the saved layers and objects.</p>
   </section>}</>;
