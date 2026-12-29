@@ -14,7 +14,10 @@ export function traceGarment({w,h,labels,alpha},part=0,detail=2){
     if(!x || !inside(i-1))edges[p+stride]|=8;
   }
   const step=[1,stride,-1,-stride], loops=[];
-  const minimum=Math.max(8,w*h*.00035);
+  // Judge dust relative to the selected part, not the entire photograph.
+  let selected=0;
+  if(part)for(let i=0;i<labels.length;i++)if(inside(i))selected++;
+  const minimum=Math.max(8,Math.min(w*h*.00035,part ? selected*.01 : Infinity));
   for(let start=0;start<edges.length;start++){
     while(edges[start]){
       let p=start,d=31-Math.clz32(edges[start]),area=0;
@@ -35,10 +38,11 @@ export function traceGarment({w,h,labels,alpha},part=0,detail=2){
   }
   const paths=[];
   let budget=600;
-  for(const {points} of loops.sort((a,b)=>b.area-a.area).slice(0,12)){
+  for(const {points,area} of loops.sort((a,b)=>b.area-a.area).slice(0,12)){
     points.push(points[0]);
-    let tolerance=Math.max(.8,Math.max(w,h)*detail/768);
+    let tolerance=Math.max(.8,Math.min(Math.max(w,h)*detail/768,Math.sqrt(area)*.08));
     let nodes=simplify(points,tolerance);
+    if(nodes.length<4 && tolerance>.8)nodes=simplify(points,.8);
     while(nodes.length>160)nodes=simplify(points,tolerance*=1.5);
     if(nodes.length<4 || nodes.length>budget)continue;
     budget-=nodes.length;

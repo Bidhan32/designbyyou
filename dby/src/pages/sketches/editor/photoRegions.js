@@ -42,7 +42,14 @@ function partition(rgb,mask,w,h,assign){
     const shoulders=upper.filter(r=>r.y>=top+.07*height && r.y<top+.45*height);
     const wide=shoulders.filter(r=>a-r.a>width*.1 && r.b-b>width*.1);
     if(width>10 && width>(right-left)*.28 && wide.length>shoulders.length*.26 && wide.length>=3){
-      const start=wide[0].y;
+      // The shoulder evidence window starts below the top edge. Include
+      // contiguous sleeve pixels above it so the shoulder isn't left behind.
+      let start=wide[0].y;
+      for(let i=upper.indexOf(wide[0])-1;i>=0;i--){
+        const row=upper[i];
+        if(row.y!==start-1 || (row.a>=a-width*.1 && row.b<=b+width*.1))break;
+        start=row.y;
+      }
       // End the sleeve at a sustained return to torso width. Avoid skirt flare.
       let end=split,run=0;
       for(const row of upper){

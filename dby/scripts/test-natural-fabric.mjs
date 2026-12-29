@@ -20,6 +20,22 @@ rect(base,30,10,"#fceded");
 rect(mask,0,30,"white");
 const marks=[{type:"auto",mask}];
 const settings={lighting:"natural",colour:"#f0b090",opacity:100,shade:true};
+test("large renders keep shading continuous across strip boundaries and cache stable mask tones",()=>{
+  const source=createCanvas(1024,1050),out=createCanvas(1024,1050);
+  const ctx=source.getContext("2d");
+  ctx.fillStyle="#333";ctx.fillRect(0,0,1024,1050);
+  ctx.fillStyle="#999";ctx.fillRect(0,1030,1024,20);
+  const img=new Image();img.src=source.toDataURL();
+  const selection=[{type:"all"}];
+  for(const colour of ["#f0b090","#00ff00"]){
+    drawFabricLayers(out,img,[{marks:selection,settings:{...settings,colour}}],0);
+    const at=y=>Array.from(out.getContext("2d").getImageData(3,y,1,1).data);
+    assert.deepEqual(at(511),at(512));
+    assert.deepEqual(at(0),at(1024));
+    assert.ok(at(1049)[2]>at(0)[2]);
+  }
+  assert.deepEqual(pixel(out,1),[0,255,0,255]);
+});
 test("navy to peach keeps folds, does not tint the background and supports flat or legacy shading",()=>{
   const out=make();
   const render=patch=>drawFabricLayers(out,base,[{marks,settings:{...settings,...patch}}]);

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {createCanvas} from "canvas";
 import {detectRegions} from "../src/pages/sketches/editor/photoRegions.js";
 import {partMask,photoParts} from "../src/pages/sketches/editor/detectPhotoParts.js";
-import {drawFabricLayers} from "../src/pages/sketches/editor/imageFabric.js";
+import {drawFabricLayers,silhouette} from "../src/pages/sketches/editor/imageFabric.js";
 
 globalThis.document={createElement:()=>createCanvas(1,1)};
 const w=160,h=180;
@@ -22,6 +22,7 @@ const shirt=(x,y)=>y>=12 && y<155 && (x>=45 && x<115 || y>=20 && y<68 && x>=10 &
 
 test("flat shirt separates visible sleeves and neckline and leaves transparent pixels clear",()=>{
   const {name,result}=sample(shirt);
+  assert.equal(name(25,20),"Left sleeve");
   assert.equal(name(25,40),"Left sleeve");
   assert.equal(name(125,40),"Right sleeve");
   assert.equal(name(80,29),"Neckline");
@@ -30,6 +31,15 @@ test("flat shirt separates visible sleeves and neckline and leaves transparent p
   assert.equal(name(22,90),undefined);
   for(let y=0;y<h;y++)for(let x=0;x<w;x++)
     assert.equal(result.alpha[y*w+x],shirt(x,y)?255:0);
+});
+
+test("one corner touching the garment cannot turn its colour into background",()=>{
+  const image=createCanvas(90,100),ctx=image.getContext("2d");
+  ctx.fillStyle="white";ctx.fillRect(0,0,90,100);
+  ctx.fillStyle="navy";ctx.fillRect(0,0,40,30);ctx.fillRect(20,10,45,80);
+  const mask=silhouette(image).getContext("2d");
+  assert.equal(mask.getImageData(35,50,1,1).data[3],255);
+  assert.equal(mask.getImageData(70,50,1,1).data[3],0);
 });
 
 test("use visible seams or a physical gap without splitting plain material",()=>{

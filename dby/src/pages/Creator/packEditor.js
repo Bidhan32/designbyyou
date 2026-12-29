@@ -13,11 +13,24 @@ export function garmentViews(available){
   return available.filter(name=>measurementViews.includes(name));
 }
 
-async function embed(src,budget,cover){
+async function encode(canvas,type){
+  if(!canvas.toBlob || typeof FileReader==="undefined")return canvas.toDataURL(type,.95);
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,type,.95));
+  if(!blob)return "";
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(reader.result);
+    reader.onerror=()=>reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function embed(src,budget,cover,signal){
   const image=new Image();
   image.crossOrigin="anonymous";
   image.src=src;
   await image.decode();
+  signal?.throwIfAborted();
   const w=image.naturalWidth,h=image.naturalHeight;
   if(!w || !h)throw Error("No pixels");
   const canvas=document.createElement("canvas");
@@ -31,13 +44,14 @@ async function embed(src,budget,cover){
       thumbnail=canvas.toDataURL("image/webp",.82);
     }
     if(raster.test(src) && src.length<=budget && Math.max(w,h)<=2048)return {src,w,h,thumbnail};
-    for(const side of [2048,1440,1024,768,512]){
+    for(const side of new Set([2048,1440,1024,768,512].map(n=>Math.min(n,Math.max(w,h))))){
       const scale=Math.min(1,side/Math.max(w,h));
       canvas.width=Math.max(1,Math.round(w*scale));
       canvas.height=Math.max(1,Math.round(h*scale));
       canvas.getContext("2d").drawImage(image,0,0,canvas.width,canvas.height);
       for(const type of ["image/png","image/webp"]){
-        const encoded=canvas.toDataURL(type,.95);
+        const encoded=await encode(canvas,type);
+        signal?.throwIfAborted();
         if(raster.test(encoded) && encoded.length<=budget)
           return {src:encoded,w:canvas.width,h:canvas.height,thumbnail};
       }
@@ -48,7 +62,7 @@ async function embed(src,budget,cover){
 
 // Transfer only selected pixels. Never copy measurements, private notes,
 // account details or temporary blob URLs into a shareable editor project.
-export async function packEditorProject(style,figures,selected){
+export async function packEditorProject(style,figures,selected,{signal,progress}={}){
   const allowed=editorViews(figures);
   if(!selected.length || selected.length>6 || new Set(selected).size!==selected.length ||
     selected.some(key=>!allowed.includes(key)))throw Error("Choose one to six available views.");
@@ -62,8 +76,13 @@ export async function packEditorProject(style,figures,selected){
   let thumbnail;
   for(const [i,name] of selected.entries()){
     let asset;
-    try{asset=await embed(figures[name],budget,i===0);}
-    catch{throw Error("Could not prepare "+name+". Replace that image or deselect it and try again.");}
+    signal?.throwIfAborted();
+    progress?.(i+1);
+    try{asset=await embed(figures[name],budget,i===0,signal);}
+    catch{
+      signal?.throwIfAborted();
+      throw Error("Could not prepare "+name+". Replace that image or deselect it and try again.");
+    }
     const {src,w,h}=asset;
     if(i===0)thumbnail=asset.thumbnail;
     const scale=Math.min((cell-64)/w,(height-64)/h);

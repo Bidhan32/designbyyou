@@ -11,6 +11,12 @@ const region=(fn,w=100,h=100)=>({
   w,h,labels:Uint8Array.from({length:w*h},(_,i)=>fn(i%w,Math.floor(i/w))),alpha:new Uint8Array(w*h).fill(255)
 });
 const shirt=region((x,y)=>x>=30 && x<70 ? 1 : y<25 && x<30 ? 2 : 0);
+test("a thin selected neckline survives simple tracing on a large photo",()=>{
+  const image=region((x,y)=>x>310 && x<350 && y>=100 && y<103 ? 2 : 0,768,768);
+  const paths=traceGarment(image,2,5);
+  assert.equal(paths.length,1);
+  assert.equal(paths[0].length,5);
+});
 test("tracing closes the silhouette and isolates a single sleeve",()=>{
   const paths=traceGarment(shirt);
   assert.equal(paths.length,1);

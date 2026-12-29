@@ -104,8 +104,29 @@ async function click(text) { const node = [...host.querySelectorAll("button")].f
   await click("Retry preview");
   assert.ok(retried);
   await act(()=>root.unmount());
+  // Start with the same private project used by the pack picker, reload it
+  // through the editor store, then exercise the booking form against the mock API.
+  const {packEditorProject}=await import("../src/pages/Creator/packEditor.js");
+  const {useFashionEditorStore:store}=await import("../src/pages/sketches/useFashionEditorStore.js");
+  const {Image,createCanvas}=require("canvas");
+  const previousImage=globalThis.Image;
+  globalThis.Image=class extends Image {async decode(){assert.ok(this.width);}};
+  const view=createCanvas(40,80).toDataURL();
+  const {project_data:copy}=await packEditorProject("Jacket",{Front:view,Back:view},["Front","Back"]);
+  globalThis.Image=previousImage;
+  store.getState().loadProject(copy);
+  const backId=copy.layers[1].objectIds[0];
+  store.getState().updateObject(backId,{x:155},"Reposition back");
+  store.getState().loadProject(JSON.parse(JSON.stringify(store.getState().getProjectData({compact:true}))));
   root = createRoot(host);
-  await act(async () => root.render(h(MemoryRouter, {}, h(Modal, { open: true, onClose: () => closes++, previewDataUrl: "data:image/png;base64,AAAA", onSaveProject: async (_, options) => { saves++; assert.equal(options.bookingPreview, "data:image/png;base64,AAAA"); return { id: "123", version: 7 }; } }))));
+  await act(async () => root.render(h(MemoryRouter, {}, h(Modal, { open: true, onClose: () => closes++, previewDataUrl: view, onSaveProject: async (_, options) => {
+    saves++;
+    const project=store.getState().getProjectData({compact:true});
+    assert.equal(project.objects[backId].x,155);
+    assert.equal(project.layers.length,2);
+    assert.equal(options.bookingPreview,view);
+    return { id: "123", version: 7 };
+  } }))));
   const editorIds = Array.from(document.querySelectorAll("#booking-designer option"), option => option.value).filter(Boolean).sort();
   assert.deepEqual(editorIds, directoryIds);
   console.log("PASS The unfiltered creator directory and Fashion Editor display the same two designer IDs");
@@ -115,6 +136,9 @@ async function click(text) { const node = [...host.querySelectorAll("button")].f
   await submit(); assert.equal(saves, 0); assert.match(host.textContent,/Choose an appointment/);
   await act(async ()=>host.querySelector("fieldset input[aria-label='Project Only']").click());
   await submit(); assert.equal(saves, 1); assert.equal(posts.length, 1);
+  assert.equal(posts[0].body.editor_project_id,"123");
+  assert.equal(posts[0].body.receiver_id,"designer-1");
+  assert.equal(posts[0].body.original_design_id,undefined);
   await submit(); assert.equal(saves, 1); assert.deepEqual(posts[0], posts[1]); assert.equal(posts[0].body.editor_project_version, 7);
   console.log("PASS Validation, current design save with preview, and identical booking retry");
   window.confirm = () => false;

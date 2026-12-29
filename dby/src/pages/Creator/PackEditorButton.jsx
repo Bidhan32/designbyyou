@@ -36,6 +36,7 @@ function Picker({style,figures,available,view,close}){
   const dialog=useRef(null),request=useRef(null),pending=useRef(null);
   const [selected,select]=useState(()=>[available.includes(view)?view:available[0]]);
   const [busy,setBusy]=useState(false);
+  const [step,setStep]=useState(0);
   const [error,setError]=useState("");
   const [link,setLink]=useState("");
   useEffect(()=>{
@@ -60,10 +61,12 @@ function Picker({style,figures,available,view,close}){
     controller.signal.addEventListener("abort",()=>tab?.close(),{once:true});
     try{
       if(!request.current){
-        const project=await packEditorProject(style,figures,selected);
+        const project=await packEditorProject(style,figures,selected,{signal:controller.signal,progress:setStep});
+        controller.signal.throwIfAborted();
         request.current={...project,client_save_id:crypto.randomUUID()};
       }
       controller.signal.throwIfAborted();
+      setStep(0);
       const response=await API.post("/creators/editor-projects",request.current,{signal:controller.signal});
       controller.signal.throwIfAborted();
       const id=String(response.data?.data?.id || "");
@@ -80,7 +83,7 @@ function Picker({style,figures,available,view,close}){
       setBusy(false);
     }
   }
-  return <dialog ref={dialog} aria-labelledby="pack-editor-title" onCancel={e=>{e.preventDefault();if(!busy)close();}}
+  return <dialog ref={dialog} aria-labelledby="pack-editor-title" onCancel={e=>{e.preventDefault();if(!busy || step)close();}}
     className="no-print fixed inset-0 m-auto max-h-[94dvh] w-[94vw] max-w-xl overflow-hidden rounded-xl border border-line bg-surface p-0 text-ink backdrop:bg-black/65">
     <div className="flex max-h-[93dvh] flex-col">
     <div className="min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-4">
@@ -112,11 +115,12 @@ function Picker({style,figures,available,view,close}){
     </div>
     {!link && <div className="shrink-0 border-t border-line p-3 pb-[max(.75rem,env(safe-area-inset-bottom))]">
       {error && <p className="mb-2 max-h-[15dvh] overflow-auto text-sm" role="alert">{error}</p>}
-      <p role="status" className="mb-2 text-xs">{selected.length} of 6 selected{selected.length===6 && available.length>6?" · Deselect a view to choose another.":""}</p>
+      <p role="status" className="mb-2 text-xs">{busy ? (step ? "Preparing view "+step+" of "+selected.length : "Saving private copy...") :
+        selected.length+" of 6 selected"+(selected.length===6 && available.length>6?". Deselect a view to choose another.":"")}</p>
       <div className="flex flex-wrap items-center justify-end gap-2">
-        <button type="button" className={button} disabled={busy} onClick={close}>Cancel</button>
+        <button type="button" className={button} disabled={busy && !step} onClick={close}>Cancel</button>
         <button type="button" className={button+" bg-action text-on-action"} disabled={busy || !selected.length} onClick={create}>
-          {busy?"Preparing...":"Save copy & open"}
+          {busy?"Working...":"Save copy & open"}
         </button>
       </div>
     </div>}

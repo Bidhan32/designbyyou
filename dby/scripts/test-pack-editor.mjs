@@ -64,6 +64,14 @@ test("invalid or unreadable images cannot create a partial copy",async()=>{
   await assert.rejects(packEditorProject("",{Front:front,Back:"data:image/png;base64,AAAA"},["Front","Back"]),/prepare Back/);
 });
 
+test("cancelling stops the next view before a private project is created",async()=>{
+  const controller=new AbortController(),steps=[];
+  await assert.rejects(packEditorProject("Coat",figures,["Front","Back flat"],{
+    signal:controller.signal,progress(step){steps.push(step);controller.abort();}
+  }),{name:"AbortError"});
+  assert.deepEqual(steps,[1]);
+});
+
 test("toolbar handles blocked tabs and retries with the same save ID",async()=>{
   const {window}=new JSDOM("<main></main>",{url:"https://example.test/creator/projects/technical-packs"});
   Object.assign(globalThis,{window,document:window.document,IS_REACT_ACT_ENVIRONMENT:true});

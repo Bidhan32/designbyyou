@@ -1,4 +1,4 @@
-import {useEffect,useMemo,useState} from "react";
+import {useEffect,useMemo,useRef,useState} from "react";
 import useModalFocus from "../../../components/useModalFocus";
 import {photoParts} from "./detectPhotoParts";
 import {drawSelection} from "./imageFabric";
@@ -33,6 +33,11 @@ async function selection(image,layer){
 const field="min-h-11 rounded-md border border-line bg-surface px-2 text-sm";
 export default function GarmentSketchDialog({image,layers,onClose,onCreate}){
   const ref=useModalFocus(true,onClose,true);
+  const previewPanel=useRef(null),settingsPanel=useRef(null);
+  function jump(panel){
+    panel.current?.scrollIntoView({block:"start"});
+    panel.current?.focus({preventScroll:true});
+  }
   const src=image.src || image.dataUrl || image.source || image.imageSource || image.asset?.dataUrl;
   const masks=image.metadata?.fabricMask?.layers;
   const canHide=layers.find(l=>l.id===image.layerId)?.objectIds.length===1 &&
@@ -65,12 +70,12 @@ export default function GarmentSketchDialog({image,layers,onClose,onCreate}){
   return <div className="fixed inset-0 z-[200] grid place-items-center bg-black/60 sm:p-4">
     <section role="dialog" aria-modal="true" aria-label="Convert to editable sketch" ref={ref} tabIndex={-1}
       className="flex max-h-dvh w-full max-w-3xl flex-col overflow-hidden bg-surface text-sm text-ink sm:max-h-[94dvh] sm:rounded-xl">
-      <header className="flex items-center justify-between gap-2 border-b border-line p-3">
+      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-line p-3 pt-[max(.75rem,env(safe-area-inset-top))]">
         <h2 className="font-semibold">Convert to editable sketch</h2>
         <button type="button" className={field} onClick={onClose}>Cancel</button>
       </header>
-      <div className="grid min-h-0 gap-4 overflow-y-auto p-3 md:grid-cols-[1fr_17rem]">
-        <div className="min-w-0 space-y-2">
+      <div className="grid min-h-0 gap-4 overflow-y-auto overscroll-contain p-3 md:grid-cols-[minmax(0,1fr)_17rem]">
+        <div ref={previewPanel} tabIndex={-1} className="min-w-0 space-y-2">
           <svg viewBox={`0 0 ${w} ${h}`} className="h-[36dvh] w-full rounded-lg bg-white md:h-[52dvh]" role="img" aria-label="Sketch preview">
             {overlay && <image href={src} width={w} height={h} preserveAspectRatio="none" opacity=".45"/>}
             {paths.map((points,i)=><polyline key={i} points={points.map(p=>[p.x*w,p.y*h].join(",")).join(" ")}
@@ -81,7 +86,7 @@ export default function GarmentSketchDialog({image,layers,onClose,onCreate}){
             paths.reduce((n,p)=>n+p.length-1,0)+" editable anchors. Use Pen to adjust the sketch.":
             "No clear outline. Select an area in Pattern Mask, apply it and try that saved region.")}</p>
         </div>
-        <div className="flex min-w-0 flex-col gap-3">
+        <div ref={settingsPanel} tabIndex={-1} className="flex min-w-0 flex-col gap-3">
           <label>Trace from
             <select className={field+" block w-full"} value={mode} onChange={e=>{setError("");setMode(e.target.value);setPart(0);}}>
               <option value="auto">Detect clothing</option>
@@ -105,9 +110,11 @@ export default function GarmentSketchDialog({image,layers,onClose,onCreate}){
           <p className="text-xs text-muted">Creates a new Pen layer. The original stays in Layers. Fine prints and interior seams may need hand drawing.</p>
         </div>
       </div>
-      <footer className="border-t border-line p-3 pb-[max(.75rem,env(safe-area-inset-bottom))]">
+      <footer className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line p-2 pb-[max(.5rem,env(safe-area-inset-bottom))]">
+        <button type="button" className="min-h-11 px-1 font-semibold text-action md:hidden" onClick={()=>jump(previewPanel)}>Preview</button>
+        <button type="button" className="min-h-11 px-1 font-semibold text-action md:hidden" onClick={()=>jump(settingsPanel)}>Settings</button>
         <button type="button" disabled={!paths.length} onClick={create}
-          className="min-h-11 w-full rounded-md bg-action font-semibold text-on-action disabled:opacity-50">Create sketch layer</button>
+          className="min-h-11 min-w-32 flex-1 rounded-md bg-action px-2 font-semibold text-on-action disabled:opacity-50">Create sketch layer</button>
       </footer>
     </section>
   </div>;

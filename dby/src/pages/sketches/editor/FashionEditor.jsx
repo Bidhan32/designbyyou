@@ -1796,6 +1796,11 @@ function FashionEditor({ guest = false, designer = false }) {
           );
         }
 
+        // A retry can recover a previous create, without saving the current canvas.
+        // Keep that project ID for the next versioned save, but never book it yet.
+        if (options.bookingPreview && response.data?.reused) {
+          throw new Error("Recovered an earlier project save. Retry to attach your latest design.");
+        }
         return savedRecord;
       } catch (error) {
         const detail = getApiErrorMessage(error, "The Fashion Editor project could not be saved.");
@@ -1815,6 +1820,7 @@ function FashionEditor({ guest = false, designer = false }) {
         setSaveError(normalizedError);
         setEditorError(normalizedError);
 
+        if (options.bookingPreview) throw normalizedError;
         if (!silent) {
           showToast(message, "error");
         }

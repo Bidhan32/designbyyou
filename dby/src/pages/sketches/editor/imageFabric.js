@@ -19,8 +19,14 @@ export function silhouette(image) {
   const p=data.data;
   const queue=new Int32Array(w*h), seen=new Uint8Array(w*h);
   let head=0,tail=0;
-  const corners=[0,w-1,w*(h-1),w*h-1].map(i=>p.slice(i*4,i*4+4));
-  const transparent=corners.some(c=>c[3]<32);
+  const samples=[0,w-1,w*(h-1),w*h-1].map(i=>p.slice(i*4,i*4+4));
+  const similar=(a,b)=>Math.max(Math.abs(a[0]-b[0]),Math.abs(a[1]-b[1]),Math.abs(a[2]-b[2]))<30;
+  // A sleeve or a watermark can reach one corner. Prefer corroborated
+  // background colours and tolerate a single transparent corner on a photo.
+  const solid=samples.filter(c=>c[3]>=32);
+  const supported=solid.filter(a=>solid.some(b=>b!==a && similar(a,b)));
+  const corners=supported.length ? supported : solid;
+  const transparent=solid.length<=2 || (solid.length<4 && !supported.length);
   function visit(i) {
     if(seen[i])return;
     seen[i]=1;
@@ -51,8 +57,6 @@ export function drawFabricLayers(canvas,image,layers,active=null){
   const preview=active!==null;
   const {width:w,height:h}=canvas;
   const ctx=canvas.getContext("2d");
-  ctx.clearRect(0,0,w,h);
-  ctx.drawImage(image,0,0,w,h);
   let buffers=previewBuffers.get(canvas);
   if(!buffers || buffers.layer.width!==w || buffers.layer.height!==h){
     buffers={layer:surface(w,h)};
@@ -66,14 +70,19 @@ export function drawFabricLayers(canvas,image,layers,active=null){
     buffers.src=image.src;
     buffers.light=null;
     buffers.prefix=null;
+    buffers.tones=new WeakMap();
   }
-  if(!buffers.light && layers.some(({hidden,marks,settings:s})=>
-    !hidden && marks.length && !s.unpainted && s.shade && s.lighting==="natural"))
-    buffers.light=sourceLight(ctx,w,h);
   const cached=buffers.prefix;
   const reuse=cached && cached.length===active && cached.every((layer,i)=>layer===layers[i]);
+  const needsLight=!buffers.light && layers.some(({hidden,marks,settings:s})=>
+    !hidden && marks.length && !s.unpainted && s.shade && s.lighting==="natural");
+  ctx.clearRect(0,0,w,h);
+  if(!reuse || needsLight){
+    ctx.drawImage(image,0,0,w,h);
+    if(needsLight)buffers.light=sourceLight(ctx,w,h);
+  }
   if(reuse){
-    ctx.clearRect(0,0,w,h);
+    if(needsLight)ctx.clearRect(0,0,w,h);
     ctx.drawImage(buffers.base,0,0);
   }
   for (const [i,item] of layers.entries()) {
@@ -123,9 +132,14 @@ function composite(ctx,image,{marks,settings},buffers,w,h,preview,index) {
   const layer=buffers.layer, paint=layer.getContext("2d");
   drawSelection(paint,marks,w,h);
   const natural=settings.shade && settings.lighting==="natural";
-  const maskData=natural || !preview ? paint.getImageData(0,0,w,h).data : null;
-  if(!preview && !maskData.some((value,i)=>i%4===3 && value>0))
-    throw new Error(`Layer ${index+1} is empty. Draw a selection or clear that layer.`);
+  let mid=preview && natural ? buffers.tones.get(marks) : undefined;
+  if(!preview || (natural && mid===undefined)){
+    mid=regionTone(paint,natural ? buffers.light : null);
+    if(!preview && mid===null)
+      throw new Error(`Layer ${index+1} is empty. Draw a selection or clear that layer.`);
+    if(preview)buffers.tones.set(marks,mid);
+  }
+  if(natural && mid===null)return;
   paint.globalCompositeOperation="source-in";
   paint.fillStyle=settings.colour;
   if(settings.tile){
@@ -140,7 +154,7 @@ function composite(ctx,image,{marks,settings},buffers,w,h,preview,index) {
   ctx.save();
   ctx.globalAlpha=settings.opacity/100;
   if(natural){
-    lightFabric(paint,buffers.light,regionTone(maskData,buffers.light),settings);
+    lightFabric(paint,buffers.light,mid,settings);
   }else if(settings.shade){
     // Shade the fabric before compositing inside the original alpha.
     paint.globalCompositeOperation="multiply";
