@@ -843,6 +843,17 @@ function FashionEditor({ guest = false, designer = false }) {
     [layers, selectedImageObject],
   );
 
+  const packViews = useMemo(() => {
+    const views=[];
+    for(const layer of layers)for(const id of layer.objectIds){
+      const image = objects[id];
+      if (image?.type !== "image" || typeof image.metadata?.technicalPackView !== "string") continue;
+      views.push({id, layerId:layer.id, name:layer.name || image.metadata.technicalPackView,
+        hidden:layer.visible === false || image.visible === false, locked:layer.locked || image.locked});
+    }
+    return views;
+  }, [layers, objects]);
+
   const selectedImageLocked = Boolean(
     selectedImageObject &&
     (selectedImageObject.locked ||
@@ -10706,6 +10717,23 @@ function FashionEditor({ guest = false, designer = false }) {
 
         <div className="hidden h-5 w-px shrink-0 bg-subtle sm:block" />
 
+        {packViews.length>0 && <label className="flex min-w-0 shrink-0 items-center gap-2 text-xs">
+          Pack view
+          <select className="h-11 max-w-[54vw] rounded-md border border-line bg-surface px-2 text-ink sm:max-w-48"
+            value={packViews.find(view=>view.id===selectedImageObject?.id)?.id || ""}
+            onChange={event=>{
+              const view=packViews.find(item=>item.id===event.target.value);
+              if(!view || view.hidden || view.locked)return;
+              setActiveTool(EDITOR_TOOLS.SELECT);
+              setActiveLayer(view.layerId);
+              useFashionEditorStore.getState().selectObjects([view.id]);
+            }}>
+            <option value="" disabled>Select a layer</option>
+            {packViews.map(view=><option key={view.id} value={view.id} disabled={view.hidden || view.locked}>
+              {view.name}{view.hidden?" (hidden)":view.locked?" (locked)":""}
+            </option>)}
+          </select>
+        </label>}
         <button type="button" aria-pressed={penOnly}
           title="Stylus only (palm rejection). Choose a drawing tool and use a stylus or mouse. Two fingers pan and zoom."
           onClick={()=>{

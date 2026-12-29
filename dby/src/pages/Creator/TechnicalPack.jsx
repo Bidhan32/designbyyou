@@ -6,6 +6,7 @@ import {bookingPreview} from "../../components/bookingReference";
 import DrawingSplit from "./DrawingSplit";
 import PackGenerator,{GenerateButton} from "./PackGenerator";
 import PackStudio from "./PackStudio";
+import PackEditorButton from "./PackEditorButton";
 import {forBooking,pagesFor,usedFigures,closeUps} from "./packPages";
 import {Undo2,Redo2} from "lucide-react";
 import {useState,useRef} from "react";
@@ -187,6 +188,7 @@ export default function TechnicalPack({materialSource,pack,update:commit,storage
           <button className={secondary} type="button" aria-label="Redo edit" disabled={!future.length} onClick={()=>{restore(future.at(-1));redoStack(future.slice(0,-1));undoStack([...past,current]);}}><Redo2 size={18}/></button>
         </>}
         <button className={secondary} type="button" onClick={()=>{show(!preview);say("");}}>{preview?"Edit specifications":"Preview pack"}</button>
+        <PackEditorButton style={pack.style} figures={figures} view={kind==="drawings"?"Front flat":pages[index].view}/>
         <button className={secondary} type="button" disabled={missingImage} onClick={()=>save()}>{cloud?"Save changes":"Save to My Projects"}</button>
         {cloud&&<button type="button" className={secondary} disabled={missingImage} onClick={()=>save(true)}>Save a copy</button>}
         {storageKey&&<button className={secondary} type="button" onClick={saveLocal}>Save specs on device</button>}
