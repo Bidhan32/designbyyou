@@ -3,7 +3,7 @@ import FabricCategory,{FabricSwatch} from "./FabricCategory";
 import {FabricFinishControls,ShelfControls,useFabricShelf} from "./FabricShelf";
 import { trimFamily } from "../brushes/TrimStyles";
 import { studFinishes } from "./decorativeStuds";
-import { eyeletRows } from "../brushes/GarmentLaces";
+import { eyeletRows,waistBand } from "../brushes/GarmentLaces";
 import { trimGroups } from "../brushes/CoutureTrims";
 import { blendModes, samplesArtwork, shapedShade } from "../brushes/ShadingBrush";
 import { memo, useLayoutEffect, useEffect, useRef, useState } from "react";
@@ -274,8 +274,8 @@ export default function FashionBrushDialog({ initial, fabrics = [], editing, onA
               <input type="color" value={value.hardware||"#be975d"} className="size-11 rounded"
                 onChange={event=>change({hardware:event.target.value})}/>
             </label>
-            {range("weight","Cord thickness",.5,2,.05,"%")}
-            {range("spacing",eyeletRows(value.id)?"Eyelet spacing":"Cord separation",.55,3,.05,"%")}
+            {range("weight",waistBand(value.id)?"Belt width":"Cord thickness",.5,2,.05,"%")}
+            {range("spacing",waistBand(value.id)?"Detail spacing":eyeletRows(value.id)?"Eyelet spacing":"Cord separation",.55,3,.05,"%")}
           </>}
           {value.id.startsWith("zip-") && <>
             <label className="flex items-center justify-between text-xs font-medium">Hardware colour

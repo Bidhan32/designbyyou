@@ -186,13 +186,13 @@ test("shared trim controls preview, apply and insert new styles", async t => {
   await select("front");
   await click("Lacing");
   const laces=document.querySelectorAll('[aria-label="Lacing styles"] button');
-  assert.equal(laces.length,11);
+  assert.equal(laces.length,16);
   const laceImages=new Set();
   for(const option of laces){
     await act(()=>option.click());
     laceImages.add(studPreview());
   }
-  assert.equal(laceImages.size,11);
+  assert.equal(laceImages.size,16);
   assert.ok(mod.exports.findAccessories("waist laces").some(e=>e.key==="Lacing/cord-waist"));
   assert.equal(mod.exports.accessoryLabel({metadata:{trimKey:"Lacing/classic"}}).name,"Cross lacing");
   await select("cord-waist");
@@ -289,6 +289,41 @@ test("shared trim controls preview, apply and insert new styles", async t => {
     await click("Favourites");
     assert.equal(results().querySelectorAll("button").length,count);
   }
+  const trimProps={onClose(){},onInsert(file,region,settings,size,position,trimKey,recipe){
+    inserted={file,region,settings,trimKey,recipe};
+  }};
+  for(const recipe of [
+    {version:1,id:"cord-satin",color:"#ee5533",weight:1.15,count:8,hardware:"#113355",spacing:1.45,laceBend:.4},
+    {version:1,id:"stud-star",color:"#bfc7d1",studFinish:"Silver",studAccent:"#33ccff",align:true,
+      count:9,mode:"curve",gap:105,studSize:46,sweep:135}
+  ]){
+    await act(()=>root.render(h(Accessories,{...trimProps,key:recipe.id,initial:{recipe}})));
+    const original=preview();
+    assert.equal(document.querySelector('[data-guide="trim-place"]').textContent,"Apply changes");
+    assert.ok(!document.querySelector('[aria-label="Place on"]'));
+    await apply();
+    assert.deepEqual(inserted.recipe,recipe);
+    const layer={id:"detail",source:original,trimRecipe:recipe,rotation:20,scale:.5};
+    const panel=mod.exports.normalizeRegionArtworkStack(JSON.parse(JSON.stringify({logos:[layer]})));
+    assert.deepEqual(panel.logos[0].trimRecipe,recipe);
+    assert.equal(panel.logos[0].rotation,20);
+    let selected;
+    await act(()=>root.render(h(Accessories,{key:"panel-"+recipe.id,regions:[{id:"front",label:"Front"}],
+      garment:{metadata:{clothingArtworkLayers:{front:panel}}},onClose(){},
+      onEditPanel:(region,logo)=>{selected={region,logo};}})));
+    await click("1. Front");
+    assert.equal(selected.region,"front");
+    await act(()=>root.render(h(Accessories,{...trimProps,key:"restore-"+recipe.id,initial:{recipe:selected.logo.trimRecipe}})));
+    assert.equal(preview(),original);
+    const handle=document.querySelector('[aria-label="Curve handle"]');
+    await act(()=>{
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set.call(handle,"-60");
+      handle.dispatchEvent(new Event("input",{bubbles:true}));
+    });
+    assert.notEqual(preview(),original);
+    await apply();
+    assert.equal(inserted.recipe.laceBend??inserted.recipe.sweep,recipe.mode?-60:-.6);
+  }
   const upload={id:"fabric-test",name:"My red silk",src:"data:image/png;base64,AA=="};
   let custom;
   await act(async()=>root.render(h(Brushes,{owner:"creator:8",fabrics:[upload],initial:{id:"linen",name:"Linen",color:"#ff0000"},
@@ -376,6 +411,18 @@ test("placed illustration accessories retain their colours and position across u
   assert.deepEqual(shoe.metadata.illustrationAccessory,settings);
   assert.equal(shoe.x,23);
   assert.equal(shoe.width,86);
+  const recipe={version:1,id:"cord-belt",count:8,weight:1,spacing:1,laceBend:.4,color:"#72432d",hardware:"#be975d"};
+  const belt=createImageObject({id:"belt",layerId:"art",bounds:{x:30,y:25,width:200,height:35},
+    asset:{dataUrl:"data:image/png;base64,AAAA",trimKey:"Lacing/cord-belt",trimRecipe:recipe}});
+  state().addObject(belt);
+  state().updateObject("belt",{metadata:{...belt.metadata,trimRecipe:{...recipe,laceBend:-.7}}});
+  state().undo();
+  assert.deepEqual(state().objects.belt.metadata.trimRecipe,recipe);
+  state().redo();
+  state().loadProject(JSON.parse(JSON.stringify(state().getProjectData({compact:true}))));
+  assert.deepEqual(state().objects.belt.metadata.trimRecipe,{...recipe,laceBend:-.7});
+  assert.equal(state().objects.belt.x,30);
+  assert.equal(state().objects.belt.width,200);
   const fitted={...settings,footwear:true,finish:"suede",pose:"Runway",side:"pair",
     widthPct:104,lengthPct:92,heelMm:61,yaw:42,tilt:9};
   state().updateObject("shoe",{metadata:{illustrationAccessory:fitted}});

@@ -10,14 +10,79 @@ export const garmentLaces=[
   ["ladder","Ladder lace","#365673","side seam parallel"],
   ["spiral","Spiral lace","#73583e","bodice diagonal"],
   ["shoe","Shoe lace","#53586a","sneaker boot footwear"],
+  ["belt","Buckle belt","#72432d","leather waist trousers"],
+  ["ringbelt","Ring belt","#252631","gold waist skirt"],
+  ["sash","Fabric sash","#176464","tie belt waist dress"],
+  ["satin","Ribbon belt","#983752","bow satin waist"],
+  ["fringe","Tassel belt","#673e58","fringe tassels waist"],
 ].map(([key,name,color,keywords])=>({
   id:"cord-"+key,name,color,keywords,group:"Trims",size:42,pitch:.68,
   spacing:1,weight:1,opacity:1,hardware:"#be975d"
 }));
 
 export const eyeletRows=id=>["cord-corset","cord-ladder","cord-spiral","cord-shoe"].includes(id);
+export const waistBand=id=>["cord-belt","cord-ringbelt","cord-sash","cord-satin","cord-fringe"].includes(id);
+
+function paintBelt(c,points,{id,color,hardware="#be975d",weight},width,pitch,repeatAlong){
+  const band=width*.55*Math.max(.5,Math.min(2,Number(weight)||1));
+  const metal=id==="cord-belt"||id==="cord-ringbelt";
+  const marks=[];
+  repeatAlong(points,pitch,(x,y,a)=>marks.push({x,y,a}));
+  if(!marks.length)return;
+  const anchors=[];
+  repeatAlong(points,1e7,(x,y,a)=>anchors.push({x,y,a}));
+  const centre=anchors[0];
+  c.beginPath();
+  for(let i=0;i<points.length-1;i+=2)c.lineTo(points[i],points[i+1]);
+  c.lineCap=metal?"butt":"round";
+  for(const [ink,size] of [["#17121599",band+width*.04],[color,band],["#fff6d529",band*.65],[color,band*.54]]){
+    c.strokeStyle=ink;c.lineWidth=size;c.stroke();
+  }
+  for(const {x,y,a} of marks){
+    if(Math.hypot(x-centre.x,y-centre.y)<band*.95)continue;
+    c.save();c.translate(x,y);c.rotate(a);
+    if(metal){
+      c.beginPath();c.arc(0,0,band*.09,0,Math.PI*2);
+      c.fillStyle="#211811";c.fill();c.strokeStyle=hardware;c.lineWidth=band*.04;c.stroke();
+    }else if(id==="cord-fringe"){
+      c.fillStyle=hardware;c.fillRect(-band*.09,band*.49,band*.18,band*.28);
+      for(let j=-3;j<=3;j++){
+        c.beginPath();c.moveTo(0,band*.76);c.lineTo(j*band*.063,band*1.38);
+        c.lineWidth=band*.07;c.strokeStyle=color;c.stroke();
+      }
+    }else{
+      c.beginPath();c.moveTo(-band*.15,-band*.28);c.lineTo(band*.15,band*.28);
+      c.lineWidth=band*.05;c.strokeStyle="#fff8";c.stroke();
+    }
+    c.restore();
+  }
+  c.save();c.translate(centre.x,centre.y);c.rotate(centre.a);c.scale(band,band);
+  c.lineCap="round";
+  if(metal){
+    c.beginPath();
+    if(id==="cord-ringbelt")c.arc(0,0,.69,0,Math.PI*2);
+    else c.rect(-.82,-.62,1.64,1.24);
+    c.moveTo(-.7,0);c.lineTo(.42,0);
+    for(const [ink,size] of [["#23191488",.24],[hardware,.18],["#ffffff88",.045]]){
+      c.lineWidth=size;c.strokeStyle=ink;c.stroke();
+    }
+  }else{
+    for(const s of [-1,1]){
+      c.beginPath();c.moveTo(0,0);
+      if(id==="cord-satin")c.bezierCurveTo(2*s,-1.6,2*s,.9,0,0);
+      c.quadraticCurveTo(.32*s,.5,s*.85,s===1?1.18:.94);
+      for(const [ink,size] of [["#110b0866",.49],[color,.42],["#ffffff40",.1]]){
+        c.lineWidth=size;c.strokeStyle=ink;c.stroke();
+      }
+    }
+    c.fillStyle=id==="cord-fringe"?hardware:color;c.fillRect(-.32,-.52,.64,1.04);
+    c.strokeStyle=hardware;c.lineWidth=.055;c.strokeRect(-.32,-.52,.64,1.04);
+  }
+  c.restore();
+}
 
 export function paintLaces(c,points,settings,width,pitch,repeatAlong){
+  if(waistBand(settings.id))return paintBelt(c,points,settings,width,pitch,repeatAlong);
   const {id,color,hardware="#be975d"}=settings;
   const rows=eyeletRows(id);
   const bow=id==="cord-bow"||id==="cord-ribbon";

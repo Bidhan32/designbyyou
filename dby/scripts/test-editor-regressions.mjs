@@ -11,13 +11,13 @@ import { newPack, campaignPrompt, viewForm } from "../src/pages/Creator/studioDe
 test("garment laces render distinct editable paths and keep hardware and cord settings",async()=>{
   const {createCanvas}=await import("canvas");
   const laces=fashionBrushes.filter(b=>b.id.startsWith("cord-"));
-  assert.equal(laces.length,10);
+  assert.equal(laces.length,15);
   const render=(settings,path=[60,40,70,90,110,135,115,200])=>{
     const canvas=createCanvas(180,250);
     paintFashion(canvas.getContext("2d"),path,settings);
     return canvas.toDataURL();
   };
-  assert.equal(new Set(laces.map(lace=>render(lace))).size,10);
+  assert.equal(new Set(laces.map(lace=>render(lace))).size,15);
   for(const lace of laces){
     const settings={...lace,weight:1.25,hardware:"#cc0000",spacing:1.45};
     const image=render(settings);

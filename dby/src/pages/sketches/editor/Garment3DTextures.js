@@ -8,6 +8,7 @@
  */
 
 import * as THREE from "three";
+import {trimRecipe} from "./trimRecipe.js";
 import {fabricMaterial} from "../brushes/fabricMaterial.js";
 import { clipOutline, validOutline, validPanelBox } from "./garmentMask.js";
 import { getPatternLayers, withPatternLayers } from "./GarmentPatternLayers";
@@ -254,6 +255,7 @@ export function normalizeRegionArtworkStack(value, legacyEntry = null) {
       if (prefix === "pattern" && entry.outline != null && !validOutline(entry.outline)) return null;
       return {
         id: String(entry.id || `${prefix}-${Date.now()}`).slice(0, 100),
+        ...(prefix==="logo"&&entry.trimRecipe?{trimRecipe:trimRecipe(entry.trimRecipe)}:{}),
         ...(prefix === "pattern" && entry.outline ? { outline: entry.outline } : {}),
         ...(prefix === "pattern" && validPanelBox(entry.panelBox) ? {
           panelBox: entry.panelBox,

@@ -187,6 +187,8 @@ const GarmentBuilder = React.lazy(() => import("./GarmentBuilder"));
 const FashionEditorBookingModal = React.lazy(() => import("./FashionEditorBookingModal"));
 const EditorShowcaseDialog = React.lazy(() => import("./EditorShowcaseDialog"));
 const EditorPreviewDialog = React.lazy(() => import("./EditorPreviewDialog"));
+import {trimRecipe} from "./trimRecipe.js";
+import {waistBand} from "../brushes/GarmentLaces.js";
 const TrimsDialog = React.lazy(() => import("./TrimsDialog"));
 const MockupStudio = React.lazy(() => import("./MockupStudio"));
 const IllustrationLibrary = React.lazy(() => import("./IllustrationLibrary"));
@@ -3761,7 +3763,8 @@ function FashionEditor({ guest = false, designer = false }) {
               metadata: {
                 ...(currentObject.metadata || {}),
                 illustrationAccessory: operation?.illustrationAccessory || null,
-                trimKey:null,
+                trimKey:operation?.trimKey||null,
+                trimRecipe:operation?.trimRecipe||null,
                 inspiration: null,
                 paintStudio: operation?.mockup || null,
                 fabricMask: operation?.fabricMask || null,
@@ -3781,10 +3784,10 @@ function FashionEditor({ guest = false, designer = false }) {
 
               updatedAt: new Date().toISOString(),
             },
-            operation?.illustrationAccessory ? "Edit accessory" : operation?.mockup ? "Edit paint layers" : operation ? "Apply image fabric" : "Replace image",
+            operation?.illustrationAccessory || operation?.trimRecipe ? "Edit accessory" : operation?.mockup ? "Edit paint layers" : operation ? "Apply image fabric" : "Replace image",
           );
 
-          showToast(operation?.illustrationAccessory ? "Accessory updated." : operation?.mockup ? "Artwork applied." : operation ? "Fabric applied." : "Image replaced.");
+          showToast(operation?.illustrationAccessory || operation?.trimRecipe ? "Accessory updated." : operation?.mockup ? "Artwork applied." : operation ? "Fabric applied." : "Image replaced.");
 
           return;
         }
@@ -4937,7 +4940,7 @@ function FashionEditor({ guest = false, designer = false }) {
   );
 
   const handle3DArtworkUpload = useCallback(
-    async (regionId, type, file) => {
+    async (regionId, type, file, recipe=null, replaceId=null) => {
       if (
         !file ||
         !selectedImageObject ||
@@ -4981,7 +4984,8 @@ function FashionEditor({ guest = false, designer = false }) {
           showToast("This garment region supports up to 24 pattern layers.", "error");
           return false;
         }
-        if (!isPattern && stack.logos.length >= 24) {
+        if (replaceId&&!stack.logos.some(logo=>logo.id===replaceId&&logo.trimRecipe))return false;
+        if (!replaceId && !isPattern && stack.logos.length >= 24) {
           showToast(
             "This garment region supports up to 24 logo layers.",
             "error",
@@ -4993,6 +4997,7 @@ function FashionEditor({ guest = false, designer = false }) {
             globalThis.crypto?.randomUUID?.() ||
             `art-${Date.now()}-${Math.random().toString(36).slice(2)}`,
           type: isPattern ? "pattern" : "image",
+          ...(recipe&&{trimRecipe:recipe}),
           source: asset.dataUrl,
           scale: isPattern ? 1 : 0.45,
           rotation: 0,
@@ -5003,7 +5008,8 @@ function FashionEditor({ guest = false, designer = false }) {
         };
         const nextStack = isPattern
           ? withPatternLayers(stack, [...getPatternLayers(stack), entry])
-          : { ...stack, logos: [...stack.logos, entry] };
+          : { ...stack, logos: replaceId?stack.logos.map(logo=>logo.id===replaceId?
+              {...logo,source:entry.source,trimRecipe:recipe}:logo):[...stack.logos, entry] };
         const flattened = await flattenRegionArtworkStack(
           selectedClothingTemplate?.id || "tshirt",
           regionId,
@@ -5024,7 +5030,7 @@ function FashionEditor({ guest = false, designer = false }) {
         );
         if (saved)
           showToast(
-            `${isPattern ? "Pattern" : "Logo"} added without replacing other layers.`,
+            replaceId?"Accessory updated.":`${isPattern ? "Pattern" : "Logo"} added without replacing other layers.`,
           );
         return saved;
       } catch (error) {
@@ -10962,6 +10968,11 @@ function FashionEditor({ guest = false, designer = false }) {
         {selectedImageObject?.metadata?.inspiration?.base && !selectedImageLocked &&
           <button type="button" className="min-h-11 shrink-0 rounded-md border border-line px-3 text-xs font-semibold"
             onClick={()=>openInspiration(true)}>Edit inspiration piece</button>}
+        {trimRecipe(selectedImageObject?.metadata?.trimRecipe) && !selectedImageLocked &&
+          <button type="button" className="shrink-0 min-h-11 rounded-lg px-2 text-xs font-semibold text-action"
+            onClick={()=>setTrimsOpen({recipe:selectedImageObject.metadata.trimRecipe,objectId:selectedImageObject.id})}>
+            Edit trim
+          </button>}
         {selectedImageObject?.metadata?.illustrationAccessory && !selectedImageLocked &&
           <button type="button" className="shrink-0 min-h-10 rounded-lg px-2 text-xs font-semibold text-action"
             onClick={()=>setTrimsOpen({accessory:selectedImageObject.metadata.illustrationAccessory,objectId:selectedImageObject.id})}>
@@ -12000,6 +12011,8 @@ function FashionEditor({ guest = false, designer = false }) {
               onLock={()=>{useFashionEditorStore.getState().setObjectFlag(selectedObjectIds,"locked",true);showToast("Locked. Unlock in Layers.","info");}}
               onEdit={()=>{
                 if(selectedStroke)return openFashionBrushes(selectedStroke);
+                if(trimRecipe(selectedImageObject?.metadata?.trimRecipe))
+                  return setTrimsOpen({recipe:selectedImageObject.metadata.trimRecipe,objectId:selectedImageObject.id});
                 const accessory=selectedImageObject?.metadata?.illustrationAccessory;
                 if(accessory)return setTrimsOpen({accessory,objectId:selectedImageObject.id});
                 if(selectedImageObject?.metadata?.inspiration?.base)return openInspiration(true);
@@ -12283,7 +12296,8 @@ function FashionEditor({ guest = false, designer = false }) {
           applyFashionBrush(settings,null,false,edge,selectedImageObject);
           if(!edge)showToast("Draw on the canvas to place studs along your stroke.");
         }}
-        key={guest?"guest":guideRole+signedInUser?.id}
+        key={trimsOpen.panelId||trimsOpen.objectId||(guest?"guest":guideRole+signedInUser?.id)}
+        onEditPanel={(region,logo)=>setTrimsOpen({recipe:logo.trimRecipe,panelId:logo.id,region,objectId:selectedImageObject.id})}
         owner={!guest&&signedInUser?.id?guideRole+":"+signedInUser.id:null}
         getOutfit={()=>captureArtwork(trimsOpen.objectId)}
         figure={figure && layers.some(layer=>layer.id===figure.layerId && layer.visible!==false) ? figure : null}
@@ -12292,7 +12306,17 @@ function FashionEditor({ guest = false, designer = false }) {
         regions={selectedClothingArtworkEditable && !selectedImageLocked ? selectedClothingArtworkRegions : []}
         onClose={()=>setTrimsOpen(false)}
         canPin={Boolean(selectedClothingTemplate && getGarment3DConfig(selectedClothingTemplate.id)?.url)}
-        onInsert={async (file,region,accessory,size,position,trimKey)=>{
+        onInsert={async (file,region,accessory,size,position,trimKey,recipe)=>{
+          if(trimsOpen.recipe){
+            if(!recipe||trimsOpen.objectId!==selectedImageObject?.id||selectedImageLocked)
+              throw Error("Select the unlocked accessory again.");
+            if(trimsOpen.panelId){
+              if(!await handle3DArtworkUpload(trimsOpen.region,"image",file,recipe,trimsOpen.panelId))
+                throw Error("Select the garment again to edit this trim.");
+              return;
+            }
+            return importImageFile(file,{mode:"replace",objectId:trimsOpen.objectId,trimKey,trimRecipe:recipe});
+          }
           if (region && accessory) {
             const panel=selectedClothingArtworkRegions.find(p=>p.id===region);
             if (!panel || !selectedImageObject || selectedImageLocked) throw new Error("Choose an unlocked garment panel.");
@@ -12308,7 +12332,7 @@ function FashionEditor({ guest = false, designer = false }) {
             return importImageFile(file,{mode:"replace",objectId:trimsOpen.objectId,illustrationAccessory:accessory});
           }
           if (region) {
-            if (!await handle3DArtworkUpload(region,"image",file)) throw new Error("Choose an unlocked garment panel.");
+            if (!await handle3DArtworkUpload(region,"image",file,recipe)) throw new Error("Choose an unlocked garment panel.");
           } else {
             if (!activeLayer || activeLayer.locked || activeLayer.visible===false) throw new Error("Choose a visible, unlocked layer.");
             if(accessory?.footwear && position){
@@ -12329,7 +12353,8 @@ function FashionEditor({ guest = false, designer = false }) {
             await importImageFile(file,{mode:"place",placement:{
               ...(accessory && {illustrationAccessory:accessory}),
               ...(trimKey && {trimKey}),
-              placementWidth: edge || Math.max(24,width*.16),
+              ...(recipe&&{trimRecipe:recipe}),
+              placementWidth: edge || Math.max(24,width*(waistBand(recipe?.id) ? .52 : .16)),
               placementHeight: edge || Math.max(24,height*.56),
             }});
           }

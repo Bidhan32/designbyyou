@@ -2330,6 +2330,7 @@ export function createImageObject({
             ...(asset.modularGarment ? asset.modularGarment : {}),
             ...(asset.illustrationAccessory ? {illustrationAccessory:asset.illustrationAccessory} : {}),
             ...(asset.trimKey ? {trimKey:asset.trimKey} : {}),
+            ...(asset.trimRecipe ? {trimRecipe:asset.trimRecipe} : {}),
                 ...(asset.paintStudio ? {paintStudio:asset.paintStudio} : {}),
             ...(asset.fabricMask ? {fabricMask:asset.fabricMask} : {}),
             tool:
