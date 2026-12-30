@@ -22,7 +22,7 @@ test("shared trim controls preview, apply and insert new styles", async t => {
       export {normalizeRegionArtworkStack} from "./Garment3DTextures";
       export {editorMaterials} from "../../Creator/editorPackMaterials";
       export {default as Accessories} from "./TrimsDialog";
-      export {accessoryLabel} from "./accessoryCatalog.js";
+      export {accessoryLabel,findAccessories} from "./accessoryCatalog.js";
     `,resolveDir:path.resolve(__dirname,"../src/pages/sketches/editor")},
     bundle:true,platform:"node",packages:"external",jsx:"automatic",write:false,format:"cjs",
     plugins:[{name:"unused-image", setup(b){
@@ -61,6 +61,16 @@ test("shared trim controls preview, apply and insert new styles", async t => {
   }
   assert.equal(document.querySelector('[aria-label="Opening"]').value,"0.5");
   const zipper=current;
+  await click("Lacing");
+  await click("Waist bow");
+  assert.ok(document.querySelector('[aria-label="Cord separation"]'));
+  await click("Use brush");
+  assert.equal(current.id,"cord-bow");
+  await click("Corset cross");
+  assert.ok(document.querySelector('[aria-label="Eyelet spacing"]'));
+  await click("Apply along edge");
+  assert.equal(current.id,"cord-corset");
+  assert.equal(edge.label,"Front hem");
   await act(()=>root.render(h(Brushes,{key:"edit",editing:true,initial:{id:"stud-star",name:"Star stud",
     size:37,color:"#bfc7d1",spacing:1.35,align:false,studFinish:"Silver"},onApply:settings=>current=settings})));
   const metal=document.querySelector('[aria-label="Metal finish"]');
@@ -174,6 +184,30 @@ test("shared trim controls preview, apply and insert new styles", async t => {
   assert.deepEqual(returned,studPath.brush);
   await click("Straight");
   await select("front");
+  await click("Lacing");
+  const laces=document.querySelectorAll('[aria-label="Lacing styles"] button');
+  assert.equal(laces.length,11);
+  const laceImages=new Set();
+  for(const option of laces){
+    await act(()=>option.click());
+    laceImages.add(studPreview());
+  }
+  assert.equal(laceImages.size,11);
+  assert.ok(mod.exports.findAccessories("waist laces").some(e=>e.key==="Lacing/cord-waist"));
+  assert.equal(mod.exports.accessoryLabel({metadata:{trimKey:"Lacing/classic"}}).name,"Cross lacing");
+  await select("cord-waist");
+  const bend=document.querySelector('[aria-label="Bend"]');
+  const original=studPreview();
+  await act(()=>{
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set.call(bend,"0.8");
+    bend.dispatchEvent(new Event("input",{bubbles:true}));
+  });
+  assert.notEqual(studPreview(),original);
+  await click("Straighten");
+  assert.equal(studPreview(),original);
+  await click("Draw along a path");
+  assert.equal(returned.id,"cord-waist");
+  await placeStud("front","Lacing/cord-waist");
   const previews=new Set();
   for(const kind of ["Shoes","Jewellery","Decorations"]){
     await click(kind);

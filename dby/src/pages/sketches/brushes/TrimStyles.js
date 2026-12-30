@@ -35,6 +35,7 @@ export const extraTrims = [
 ];
 
 export function trimFamily(id) {
+  if(id.startsWith("cord-"))return "Lacing";
   if(id.startsWith("stud-"))return "Studs";
   if (id.startsWith("zip") || ["open","pull","stop"].includes(id)) return "Zippers";
   if (id.startsWith("btn-") || ["button","snap"].includes(id)) return "Buttons";

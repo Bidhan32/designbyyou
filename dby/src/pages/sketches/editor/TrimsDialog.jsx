@@ -1,4 +1,5 @@
 import { paintFashion } from "../brushes/StampBrush";
+import {eyeletRows} from "../brushes/GarmentLaces.js";
 import {catalog,findAccessories,readChoices,styles} from "./accessoryCatalog.js";
 import {paintStudRow,studFamilies,studFinishes,studs,studBrushes} from "./decorativeStuds.js";
 import {edgeStroke,garmentEdges} from "./garmentEdges.js";
@@ -29,6 +30,21 @@ function paintStyle(canvas,settings) {
   const {kind,style,colour,count,spacing,hardware,slider,weight,density}=settings;
   const buttons=kind==="Button";
   const length=buttons ? (count-1)*spacing : count*40;
+  if(kind==="Lacing"){
+    const curve=(settings.laceBend||0)*Math.min(length*.32,80);
+    const pad=70,mid=pad+Math.max(0,-curve);
+    canvas.width=Math.ceil(2*(2*pad+Math.abs(curve)));
+    canvas.height=2*(length+2*pad);
+    const ctx=canvas.getContext("2d");
+    ctx.scale(2,2);
+    const path=[];
+    for(let i=0;i<=48;i++){
+      const t=i/48;
+      path.push(mid+4*curve*t*(1-t),pad+length*t);
+    }
+    paintFashion(ctx,path,{...style,color:colour,spacing:density,hardware,weight});
+    return;
+  }
   canvas.width=208;
   canvas.height=2*(length+112);
   const c=canvas.getContext("2d");
@@ -182,6 +198,8 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
   const [count,setCount]=useState(defaultCounts[kind]);
   const [spacing,setSpacing]=useState(96);
   const [bend,setBend]=useState(0);
+  const [laceBend,setLaceBend]=useState(0);
+  const lacing=kind==="Lacing"&&!!style;
   const [stud,setStud]=useState(initialStud||studs[0]);
   const [family,setFamily]=useState("");
   const [finish,setFinish]=useState(studFinishes.find(([name])=>name===initial?.studFinish)||null);
@@ -262,9 +280,9 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
     else if(pathMode&&mode==="freehand")pathPreview(canvas.current,brush,[20,10,65,25,96,53,105,86,95,120,58,147,26,180,20,211,31,238,65,258,110,260]);
     else if(pathMode&&outline?.points)pathPreview(canvas.current,brush,outline.points);
     else if(kind==="Stud")paintStudRow(canvas.current,{stud,finish:finishName,colour:surface,accent:inset,count:pathMode?1:fixedCount,spacing,size:studSize,mode,sweep:arc,align});
-    else if (style) paintStyle(canvas.current,{kind,style,colour,count,spacing,hardware,slider,weight,density});
+    else if (style) paintStyle(canvas.current,{kind,style,colour,count,spacing,hardware,slider,weight,density,laceBend});
     else paintTrim(canvas.current,{kind,colour,count,spacing,bend,holes});
-  },[kind,style,colour,count,spacing,bend,holes,hardware,slider,weight,density,item,accent,mirror,fitting,stud,finishName,surface,inset,studSize,mode,arc,align,fixedCount,pathMode,outline,brush]);
+  },[kind,style,colour,count,spacing,bend,holes,hardware,slider,weight,density,item,accent,mirror,fitting,stud,finishName,surface,inset,studSize,mode,arc,align,fixedCount,pathMode,outline,brush,laceBend]);
   async function insert(){
     if(!ready||busy)return;
     setBusy(true);setError("");
@@ -412,6 +430,23 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
               <label className="flex items-center justify-between">Accent<input type="color" className="h-10" value={accent} onChange={e=>setAccent(e.target.value)}/></label>
               <button type="button" aria-pressed={mirror} className={control+" w-full min-h-11 aria-pressed:bg-action aria-pressed:text-on-action"} onClick={()=>setMirror(!mirror)}>Mirror</button>
             </>}
+            {lacing&&<>
+              <label className="flex items-center justify-between gap-1">Hardware colour
+                <input type="color" className="size-11 shrink-0" value={hardware} onChange={e=>setHardware(e.target.value)}/>
+              </label>
+              {[
+                ["Length",count,setCount,2,14,1],
+                ["Cord thickness",weight,setWeight,.5,2,.05],
+                [eyeletRows(style.id)?"Eyelet spacing":"Cord separation",density,setDensity,.55,3,.05],
+                ["Bend",laceBend,setLaceBend,-1,1,.05],
+              ].map(([title,value,set,min,max,step])=><label key={title} className="block">
+                {title} · {step===1?value:Math.round(value*100)+"%"}
+                <input type="range" aria-label={title} min={min} max={max} step={step} value={value}
+                  className="block h-11 w-full touch-pan-y" onChange={e=>set(+e.target.value)}/>
+              </label>)}
+              <button type="button" className={control+" w-full"} onClick={()=>setLaceBend(0)}>Straighten</button>
+              <p className="text-xs text-muted">Place as artwork, or choose Draw along a path below to draw an editable lace from the first eyelets to the ends.</p>
+            </>}
             {style && kind==="Zipper" && <>
               <label className="flex items-center justify-between">Hardware colour<input type="color" className="h-10" value={hardware} onChange={e=>setHardware(e.target.value)}/></label>
               {style.id!=="zip-two" && <label className="block">{style.id==="zip-half"?"Opening":"Slider position"}
@@ -421,11 +456,11 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
             {kind==="Stitch" && <label className="block">Thread weight
               <input type="range" className="block h-9 w-full" min=".5" max="2" step=".05" value={weight} onChange={e=>setWeight(+e.target.value)}/>
             </label>}
-            {style && kind!=="Button" && !["zip-hidden","zip-sealed"].includes(style.id) && <label className="block">Spacing
+            {style && !lacing && kind!=="Button" && !["zip-hidden","zip-sealed"].includes(style.id) && <label className="block">Spacing
               <input type="range" className="block h-9 w-full" min=".55" max="3" step=".05" value={density} onChange={e=>setDensity(+e.target.value)}/>
             </label>}
             {kind==="Button" && !style && <label className="flex justify-between">Holes<select className={control+" bg-surface"} value={holes} onChange={e=>setHoles(+e.target.value)}><option>2</option><option>4</option></select></label>}
-            {!item && !pathMode && !(kind==="Stud"&&mode==="single") && <><label className="block">{["Zipper","Stitch"].includes(kind)?"Length":"Count"} · {fixedCount}<input className="block h-9 w-full" type="range" min={kind==="Stud"&&(circle||mode==="curve")?3:["Lacing","Chain","Zipper"].includes(kind)?2:1} max={kind==="Chain"?32:14} value={fixedCount} onChange={e=>setCount(+e.target.value)}/></label>
+            {!item && !lacing && !pathMode && !(kind==="Stud"&&mode==="single") && <><label className="block">{["Zipper","Stitch"].includes(kind)?"Length":"Count"} · {fixedCount}<input className="block h-11 w-full" type="range" min={kind==="Stud"&&(circle||mode==="curve")?3:["Lacing","Chain","Zipper"].includes(kind)?2:1} max={kind==="Chain"?32:14} value={fixedCount} onChange={e=>setCount(+e.target.value)}/></label>
             {kind==="Chain" ? <label className="block">Curve<input className="block h-9 w-full" type="range" min={-count*7} max={count*7} value={Math.max(-count*7,Math.min(count*7,bend))} onChange={e=>setBend(+e.target.value)}/></label> :
               fixedCount>1 && !["Zipper","Stitch"].includes(kind) && <label className="block">Spacing {kind==="Stud"&&spacing}<input aria-label={kind==="Stud"?"Stud spacing":"Spacing"} className="block h-11 w-full" type="range" min="72" max="144" value={spacing} onChange={e=>setSpacing(+e.target.value)}/></label>}
           </>}
@@ -436,6 +471,7 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
             spacing:Math.max(.55,Math.min(3,Math.round(spacing/studSize/brush.pitch*20)/20)),straight:mode==="straight"})}>Open Fashion brushes</button>}
         {!item && kind!=="Stud" && onBrushes && <button type="button" disabled={busy} onClick={()=>onBrushes(style ? {
             ...style, color:colour, hardware, slider, weight, spacing:density,
+            ...(lacing&&initial?.id===style.id&&{size:initial.size,opacity:initial.opacity,reverse:initial.reverse,straight:initial.straight}),
           } : null)}
           className="mt-3 min-h-11 w-full rounded-lg bg-subtle text-sm font-semibold text-action">Draw along a path · Fashion brushes</button>}
       </div>

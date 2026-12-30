@@ -3,6 +3,7 @@ import FabricCategory,{FabricSwatch} from "./FabricCategory";
 import {FabricFinishControls,ShelfControls,useFabricShelf} from "./FabricShelf";
 import { trimFamily } from "../brushes/TrimStyles";
 import { studFinishes } from "./decorativeStuds";
+import { eyeletRows } from "../brushes/GarmentLaces";
 import { trimGroups } from "../brushes/CoutureTrims";
 import { blendModes, samplesArtwork, shapedShade } from "../brushes/ShadingBrush";
 import { memo, useLayoutEffect, useEffect, useRef, useState } from "react";
@@ -30,7 +31,8 @@ const Preview = memo(function Preview({ settings, tile, large = false }) {
     ctx.clearRect(0,0,w,h);
     ctx.globalAlpha = settings.opacity ?? 1;
     const group = fashionPreset(settings.id).group;
-    const size = large ? Math.sqrt(settings.size/(group==="Trims"?100:300))*(group==="Trims"?48:66)
+    const lace=settings.id.startsWith("cord-");
+    const size = large ? Math.sqrt(settings.size/(group==="Trims"?100:300))*(lace?40:group==="Trims"?48:66)
       : Math.min(settings.size,group==="Trims"?18:34);
     if(group!=="Trims") {
       ctx.save();
@@ -48,7 +50,7 @@ const Preview = memo(function Preview({ settings, tile, large = false }) {
     const points = [];
     for (let i=0;i<=80;i++) {
       const t = i/80;
-      points.push(edge + (w-2*edge)*t,h/2 + (settings.straight ? 0 : Math.sin(2*Math.PI*t)*(large ? 13 : 5)));
+      points.push(edge + (w-2*edge)*t,h/2 + (settings.straight ? 0 : Math.sin(2*Math.PI*t)*(lace?5:large ? 13 : 5)));
     }
     if(group==="Fabrics") {
       const scale = large ? (tile ? 1 : .8) : .5;
@@ -215,7 +217,7 @@ export default function FashionBrushDialog({ initial, fabrics = [], editing, onA
             {!shelf.tab&&!shelf.query.trim()&&<FabricCategory value={textile} onChange={selectTextile}/>}
           </div>}
           {family && <div role="group" aria-label="Trim type" className="grid shrink-0 grid-cols-3 gap-1 px-2 pb-1 min-[370px]:grid-cols-5">
-            {["Zippers","Stitches","Buttons","Studs","Details",...trimGroups].map(label=>
+            {["Zippers","Stitches","Buttons","Studs","Lacing","Details",...trimGroups].map(label=>
               <button key={label} type="button" aria-pressed={family===label} onClick={()=>selectFamily(label)}
                 className="min-h-11 rounded-md text-[11px] font-medium aria-pressed:bg-surface aria-pressed:text-action aria-pressed:shadow">
                 {label==="Folds"?"Ruffles & pleats":label}
@@ -267,6 +269,14 @@ export default function FashionBrushDialog({ initial, fabrics = [], editing, onA
               className="min-h-11 flex-1 rounded-md text-xs font-semibold aria-pressed:bg-surface aria-pressed:shadow"
               onClick={()=>change({straight:Boolean(i)})}>{mode}</button>)}
           </div>
+          {family==="Lacing"&&<>
+            <label className="flex items-center justify-between text-xs font-medium">Hardware colour
+              <input type="color" value={value.hardware||"#be975d"} className="size-11 rounded"
+                onChange={event=>change({hardware:event.target.value})}/>
+            </label>
+            {range("weight","Cord thickness",.5,2,.05,"%")}
+            {range("spacing",eyeletRows(value.id)?"Eyelet spacing":"Cord separation",.55,3,.05,"%")}
+          </>}
           {value.id.startsWith("zip-") && <>
             <label className="flex items-center justify-between text-xs font-medium">Hardware colour
               <input type="color" value={value.hardware || "#c1c5cc"} className="h-10 w-12 rounded"
@@ -315,7 +325,7 @@ export default function FashionBrushDialog({ initial, fabrics = [], editing, onA
             {range("taper","End taper",0,1,.01,"%",.55)}
           </>}
           {range("size","Size",3,group==="Trims"?100:300,1," px")}
-          {!["zip-hidden","zip-sealed"].includes(value.id) && range("spacing",family==="Zippers" && value.id.startsWith("zip-") ? "Tooth spacing" : group==="Fabrics"?"Repeat size":group==="Shading"?"Softness":"Spacing",group==="Trims" ? .55 : .25,3,.05,"%")}
+          {family!=="Lacing"&&!["zip-hidden","zip-sealed"].includes(value.id) && range("spacing",family==="Zippers" && value.id.startsWith("zip-") ? "Tooth spacing" : group==="Fabrics"?"Repeat size":group==="Shading"?"Softness":"Spacing",group==="Trims" ? .55 : .25,3,.05,"%")}
           {textile && range("fabricAngle","Fabric rotation",-180,180,1,"°",0)}
           {textile&&!isCustomFabric(value.id)&&<FabricFinishControls finish={value.finish} onChange={finish=>change({finish})}/>}
           {mixer && range("strength","Strength",.01,1,.01,"%",.5)}

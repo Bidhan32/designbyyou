@@ -6222,6 +6222,7 @@ function FashionEditor({ guest = false, designer = false }) {
     if (shapedShade(id)) Object.assign(fashion,{light,flip,taper,lightPosition});
     if (fashionPreset(id)?.group==="Fabrics") fashion.fabricAngle=fabricAngle;
     if(finish&&fashionPreset(id)?.group==="Fabrics"&&!isCustomFabric(id))fashion.finish=finish;
+    if (id.startsWith("cord-") && hardware) fashion.hardware=hardware;
     if (id.startsWith("zip-")) {
       if (hardware) fashion.hardware = hardware;
       if (slider != null && id !== "zip-two") fashion.slider = slider;

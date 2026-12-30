@@ -8,6 +8,27 @@ import { useFashionEditorStore } from "../src/pages/sketches/useFashionEditorSto
 import assert from "node:assert/strict";
 import { newPack, campaignPrompt, viewForm } from "../src/pages/Creator/studioDesign.js";
 
+test("garment laces render distinct editable paths and keep hardware and cord settings",async()=>{
+  const {createCanvas}=await import("canvas");
+  const laces=fashionBrushes.filter(b=>b.id.startsWith("cord-"));
+  assert.equal(laces.length,10);
+  const render=(settings,path=[60,40,70,90,110,135,115,200])=>{
+    const canvas=createCanvas(180,250);
+    paintFashion(canvas.getContext("2d"),path,settings);
+    return canvas.toDataURL();
+  };
+  assert.equal(new Set(laces.map(lace=>render(lace))).size,10);
+  for(const lace of laces){
+    const settings={...lace,weight:1.25,hardware:"#cc0000",spacing:1.45};
+    const image=render(settings);
+    assert.equal(render(JSON.parse(JSON.stringify(settings))),image);
+    assert.equal(render({...settings,reverse:true}),render(settings,[115,200,110,135,70,90,60,40]));
+    for(const key of ["weight","hardware","spacing"]){
+      assert.notEqual(image,render({...settings,[key]:lace[key]}),lace.id+" "+key);
+    }
+  }
+});
+
 test("stud bends and rings preserve spacing including the closing gap",()=>{
   for(const count of [3,6,14]){
     for(const [mode,bend] of [["curve",-170],["curve",0],["curve",170],["circle",360]]){

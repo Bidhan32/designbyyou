@@ -4,6 +4,7 @@ import {trimFamily} from "../brushes/TrimStyles.js";
 import {studs} from "./decorativeStuds.js";
 
 export const styles = {
+  Lacing: fashionBrushes.filter(item=>item.id.startsWith("cord-")),
   Button: fashionBrushes.filter(item=>item.group==="Trims" && trimFamily(item.id)==="Buttons" && item.id!=="button"),
   Zipper: fashionBrushes.filter(item=>item.id.startsWith("zip-")),
   Stitch: fashionBrushes.filter(item=>item.group==="Trims" && trimFamily(item.id)==="Stitches"),
@@ -29,8 +30,9 @@ const aliases={strand:"pearl necklace",chandelier:"earrings",trainer:"trainers s
 export function findAccessories(query,keys){
   const words=query.toLowerCase().trim().replace(/jewelry/g,"jewellery").split(/[\s-]+/);
   const entries=keys?keys.map(key=>byKey.get(key)).filter(Boolean):catalog;
-  return entries.filter(({kind,name,item,stud})=>{
-    const text=[kind,name,aliases[item?.id]||"",stud?"decorative studs "+stud.family:""].join(" ").toLowerCase();
+  return entries.filter(({kind,name,item,stud,style})=>{
+    const text=[kind,name,aliases[item?.id]||"",stud?"decorative studs "+stud.family:"",
+      kind==="Lacing"?"laces "+(style?.keywords||""):""].join(" ").toLowerCase();
     return words.every(word=>text.includes(word)||word.length>3&&word.endsWith("s")&&text.includes(word.slice(0,-1)));
   });
 }
