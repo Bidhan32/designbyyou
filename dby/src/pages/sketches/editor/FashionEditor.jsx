@@ -6430,7 +6430,7 @@ function FashionEditor({ guest = false, designer = false }) {
           <>
             {selectedObjectIds.length>0&&<div className="sticky top-0 z-10 flex items-center justify-between gap-1 border-b border-line bg-surface px-3 text-xs">
               <button type="button" className="min-h-11" onClick={()=>useFashionEditorStore.getState().clearSelection()}>Deselect all</button>
-              <button type="button" className="min-h-11 font-semibold text-action" onClick={()=>removeItems()}>Delete selected ({selectedObjectIds.length})</button>
+              <button type="button" data-guide="delete-selection" className="min-h-11 font-semibold text-action" onClick={()=>removeItems()}>Delete selected ({selectedObjectIds.length})</button>
             </div>}
             <PanelSection
               title="Layers"
@@ -6450,7 +6450,7 @@ function FashionEditor({ guest = false, designer = false }) {
                     className="min-h-11 w-full rounded-lg border border-line text-xs font-semibold text-action disabled:opacity-50"
                     onClick={()=>useFashionEditorStore.getState().setLayerClip(activeLayer.id,null)}>Release clipping mask</button>}
                   <button type="button" className="min-h-11 w-full rounded-lg border border-line px-2 text-xs font-semibold text-action hover:bg-subtle"
-                    onClick={()=>createClippedPaint()}>+ Clip paint to layer</button>
+                    data-guide="clip-paint" onClick={()=>createClippedPaint()}>+ Clip paint to layer</button>
                   {maskTarget && <button type="button" className="min-h-11 w-full rounded-lg bg-action px-2 text-xs font-semibold text-on-action"
                     onClick={()=>createClippedPaint(maskTarget.id)}>+ Clip to selected {maskTarget.metadata?.panelFill?"panel":"object"}</button>}
                   <p className="text-xs text-muted">Paint inside visible pixels. Stack masks to narrow the area, or select one filled panel.</p>
@@ -10771,9 +10771,9 @@ function FashionEditor({ guest = false, designer = false }) {
               <button type="button" data-guide="projects" onClick={handleOpenProjects} disabled={projectLoading || projectSaving}
                 className="flex min-h-9 w-full items-center rounded-md px-3 text-left text-sm hover:bg-subtle lg:hidden">My projects</button>
               <button type="button" className="w-full rounded-md px-3 text-left text-sm font-semibold text-action hover:bg-subtle" onClick={openGuide}>Interactive guides</button>
-              {editorViewMode==="2d" && <button type="button" disabled={projectLoading} onClick={()=>openInspiration()}
+              {editorViewMode==="2d" && <button type="button" data-guide="inspiration" disabled={projectLoading} onClick={()=>openInspiration()}
                 className="min-h-11 w-full rounded-md px-3 text-left text-sm font-semibold text-action hover:bg-subtle">Inspiration Studio</button>}
-              {editorViewMode==="2d" && <button type="button" disabled={projectLoading} onClick={openLibrary}
+              {editorViewMode==="2d" && <button type="button" data-guide="library" disabled={projectLoading} onClick={openLibrary}
                 className="min-h-11 w-full rounded-md px-3 text-left text-sm font-semibold hover:bg-subtle">Design library</button>}
               {editorViewMode==="2d" && <button type="button" data-guide="upload" disabled={imageImporting || !activeLayer || activeLayer.locked || activeLayer.visible===false}
                 onClick={()=>{setMobileMenuOpen(false);handleChooseImage("place");}} className="w-full rounded-md px-3 text-left text-sm hover:bg-subtle">Add image</button>}
@@ -10840,6 +10840,7 @@ function FashionEditor({ guest = false, designer = false }) {
 
               {!designer && <button
                 type="button"
+                data-guide="book-design"
                 onClick={handleOpenDesignerBooking}
                 disabled={projectLoading || projectSaving || showcaseSharing || objectCount <= 0}
                 className="flex min-h-9 w-full items-center rounded-md px-3 text-left text-sm font-semibold text-action hover:bg-subtle disabled:opacity-40"

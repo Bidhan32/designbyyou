@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from "react";
 import {ArrowUp,ChevronRight,Trash2} from "lucide-react";
 import API from "../api/axios";
 import {detectLanguage,localReply} from "./helpAnswers";
+import {editorLinks} from "./helpTasks";
 
 const text={
   en:{
@@ -75,15 +76,19 @@ export default function HelpChat({role,scope,topics,current,onGuide,prefs}){
   const ui=text[lang];
   // Resolve navigation from local allowlists only. Provider text is never used as a URL.
   if(scope==="workspace"){
-    const links=["save","garment","draw","layers","mask","custom","paint","trim","hardware","reshape","rotate","export"];
+    const links=[...editorLinks,"stylus","clip","shade","compare",...(role==="creator"?["campaign","preview"]:[])];
     topics=[...topics,...links.map(id=>({id,editorGuide:id,path:"/"+role+"/fashion-editor",title:"Fashion Editor"}))];
   }
   const signedIn=role==="creator" || role==="designer";
   const recent=turns.slice().reverse().find(t=>t.guide && topics.some(g=>g.id===t.guide));
   const context=recent?.guide || current;
-  const samples=scope==="3d"?["hardware","reshape","rotate"]:scope==="editor"?["mask","custom","hardware"]:
+  const samples=scope==="3d"?["panel","hardware","reshape"]:scope==="editor"?["fabrics","mask","builder"]:
     role==="designer"?["inventory","projects","bookings"]:["projects","tools/sketch-to-image","rewards"];
   const suggestions=[...new Set([current,...samples].filter(Boolean))].map(id=>topics.find(t=>t.id===id)).filter(Boolean).slice(0,3);
+  const query=input.trim();
+  const suggested=query.length>=3&&!privateContent(query)&&!unavailable(query,role)&&!complex.test(query)
+    ? localReply(query,topics,lang,context,scope):null;
+  const shortcut=topics.find(t=>t.id===suggested?.guide);
   useEffect(()=>()=>request.current?.abort(),[]);
   useEffect(()=>{
     if(log.current)log.current.scrollTop=log.current.scrollHeight;
@@ -95,7 +100,7 @@ export default function HelpChat({role,scope,topics,current,onGuide,prefs}){
     setTurns([]);
     write("");
   }
-  async function ask(raw,force=false,sourceLang){
+  async function ask(raw,force=false,sourceLang,guideId){
     const question=raw.trim();
     if(!question || request.current || question.length>500)return;
     const language=sourceLang || detectLanguage(question,preference,last?.language);
@@ -115,7 +120,7 @@ export default function HelpChat({role,scope,topics,current,onGuide,prefs}){
     const local=localReply(question,topics,language,context,scope);
     const localTopic=topics.find(t=>t.id===local?.guide);
     const lastTopic=topics.find(t=>t.id===context);
-    const follow=/^(next|what next|then|ani|ani pachi|how)[ ?!.]*$/i.test(question);
+    const follow=/^(next|what next|then|ani|ani pachi|how|अब|त्यसपछि|अनि)[ ?!.]*$/i.test(question);
     if(follow && recent && !force){
       const guide=topics.find(t=>t.id===recent.guide);
       if(language==="en" && guide?.steps?.length){
@@ -125,20 +130,22 @@ export default function HelpChat({role,scope,topics,current,onGuide,prefs}){
       }
     }
     // Use reviewed copy for costs and checkout. Never guess a live payment state.
-    if(local && (["wallet/credits","bookings/new","rewards"].includes(local.guide) ||
+    if(local && (["wallet","wallet/credits","bookings/new","rewards"].includes(local.guide) ||
        /\b(?:payment|refund|balance|paid|fee|pricing|price|cost)\b/i.test(question))){
       return append(local.answer,local.guide,"guide");
     }
-    if(!force && local && (!signedIn || (!complex.test(question) && question.length<=90 && !(follow && recent))))return append(local.answer,local.guide);
+    const command=/^(?:compare changes|compare (?:&|and) book|pen only|stylus only)[?.!]*$/i.test(question);
+    if(!force && local && (!signedIn || command || (!complex.test(question) && question.length<=90 && !(follow && recent))))return append(local.answer,local.guide);
     if(!signedIn)return append(copy.guest);
     if(retryAt.current>Date.now())return append(local?copy.limit+"\n"+local.answer:copy.limit,local?.guide,"fallback");
-    const focus=localTopic || lastTopic;
+    const focus=topics.find(t=>t.id===guideId) || localTopic || lastTopic;
     const controller=new AbortController();
     request.current=controller;
     wait(question);
     try{
       const {data}=await API.post("/users/assistant",{
-        question,scope,language,page:current || null,previous:focus?.id || null
+        question,scope,language,page:current || null,previous:focus?.id || null,
+        ...(force&&focus?{detail:true}:{})
       },{signal:controller.signal,timeout:24000});
       if(controller.signal.aborted)return;
       if(typeof data?.answer!=="string" || !data.answer.trim() || data.answer.length>1200 || unsafeReply(data.answer,role))throw Error("Invalid answer");
@@ -184,11 +191,13 @@ export default function HelpChat({role,scope,topics,current,onGuide,prefs}){
             {labels.show}<ChevronRight size={15}/></button>}
           {topic && signedIn && turn.source==="local" && turn===last &&
             <button type="button" className="text-sm underline" disabled={busy}
-              onClick={()=>ask(turn.question,true,turn.language)}>{labels.more}</button>}
+              onClick={()=>ask(turn.question,true,turn.language,turn.guide)}>{labels.more}</button>}
         </div>;
       })}
       {busy && <p role="status">{busy}<br/>DBY AI …</p>}
     </div>
+    {shortcut&&!busy&&<button type="button" className="w-full break-words bg-subtle px-2 text-left text-sm text-action"
+      onClick={()=>onGuide(shortcut)}>{ui.show} · {shortcut.title}<ChevronRight size={15}/></button>}
     <form className="flex items-end gap-2" onSubmit={event=>{event.preventDefault();ask(input);}}>
       <textarea className="min-w-0 flex-1 resize-none rounded-lg border border-line bg-subtle p-2 text-base"
         aria-label="Ask DBY" value={input} onChange={e=>write(e.target.value)} rows={2} maxLength={500} placeholder={ui.hint}

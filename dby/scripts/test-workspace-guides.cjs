@@ -119,6 +119,34 @@ test("creator and designer guidance stays within role and asks before switching 
     const count=calls.length;
     assert.equal(all.some(topic=>topic.id==="wallet/credits"),role==="creator");
     const logText=()=>document.querySelector('[role="log"]').textContent;
+    for(const [question,expected] of [
+      ["How do I change my name?",/Save Profile/],
+      ["Where is the fabric library?",/Thread density|thread density/],
+      ["fabric panel ma kasari lagaune?",/Choose fabric/],
+      ["बाहुला कसरी फेर्ने?",/Garment Builder/],
+      ["how do I save variations?",/only in this browser/],
+      ["delete selected objects",/Unlock the item/],
+      ["Where are shoes?",/Accessories/],
+      ["Pen only",/Stylus only/],
+      ["How to add shadows?",/Multiply/],
+      ["clipping mask",/Clip paint to layer/],
+      ["compare changes",/Set before view/],
+      ...(role==="creator"?[
+        ["How to open technical pack views?",/separate layers/],
+        ["how do I remove the background?",/AI Background Remover/],
+        ["where is my generation history?",/My Images/],
+        ["campaign studio",/model photo/],
+        ["body measurements",/Save measurements/],
+        ["open gallery design in editor",/original designer/],
+        ["change subscription",/one-time purchase/]
+      ]:[["published designs",/Published designs/]])
+    ]){
+      await ask(question);
+      assert.match(logText(),expected,question);
+      assert.equal(calls.length,count);
+      await click("Clear conversation");
+    }
+    assert.equal(current,initial);
     await ask("Why is my credit top-up missing?");
     assert.match(logText(),role==="creator"?/Purchase history/:/not available in this workspace/);
     await ask("How do I book a designer for Project Only?");
@@ -177,6 +205,17 @@ test("creator and designer guidance stays within role and asks before switching 
     await click("Finish");
     assert.ok(document.querySelector('[aria-label="Completed"]'));
     await click("Exit guide");
+    assert.equal(document.querySelector(".dby-help"),null);
+    await click("Help and walkthroughs");
+    await click("Ask DBY");
+    await ask("Fabric finish");
+    await click("Ask AI for more detail");
+    assert.equal(calls.at(-1).body.detail,true);
+    assert.equal(calls.at(-1).body.previous,"fabrics");
+    await click("Show me how");
+    assert.equal(current,"/"+role+"/designs");
+    await click("Open page and guide");
+    assert.equal(current,"/"+role+"/fashion-editor");
     assert.equal(document.querySelector(".dby-help"),null);
   }
   assert.deepEqual(workspaceTopics("guest","/"),[]);

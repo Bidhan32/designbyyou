@@ -134,6 +134,8 @@ export default function Walkthrough({title,topics,prefs,onClose,pathname,onVisit
     }
     if(t.path && t.path!==pathname){
       onVisit(t.path,t.editorGuide?{state:{editorGuide:t.editorGuide}}:undefined);
+      // The editor owns its steps and resolves targets after its canvas mounts.
+      if(t.editorGuide){onClose();return;}
     }
     requestVisit(null);
     setIndex(0);
@@ -175,7 +177,11 @@ export default function Walkthrough({title,topics,prefs,onClose,pathname,onVisit
     prefs.update({completed:updated});
     menu();
   }
-  const matches=topics.filter(t=>[t.title,t.description,t.group].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
+  const words=query.trim().toLowerCase().split(/\s+/);
+  const matches=topics.filter(t=>{
+    const keywords=[t.title,t.description,t.group,...t.steps.map(step=>step.text)].join(" ").toLowerCase();
+    return words.every(word=>keywords.includes(word));
+  });
   const view=useViewport();
   const {panel:position,arrow,below,side}=guidePlacement(box,view,mini,topic);
   const Arrow=side==="left"?ArrowRight:side==="right"?ArrowLeft:below?ArrowUp:ArrowDown;

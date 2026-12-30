@@ -1,3 +1,4 @@
+import {toolTasks} from "./helpTasks";
 const step=(target,text,hint="This control is unavailable here. Check the page status or try the next step.")=>({target,text,hint});
 const named=(label,text,hint)=>step('[aria-label="'+label+'"]',text,hint);
 const byId=(id,text,hint)=>step('[data-help="'+id+'"]',text,hint);
@@ -91,5 +92,30 @@ export function workspaceTopics(role,pathname){
     ...(creator?[step("#subscription","Compare plan benefits and included credits before subscribing."),
       byId("transactions","Check transaction history for recent activity.")]:
       [named("Payout method","Review the available payout options and account details. Submit only after checking the amount and destination.","Payout options depend on your account status.")]));
+  add("projects/uploads","Change a Showcase cover","Uploaded designs and gallery images",
+    step("main h1","Find your uploaded design. Look for the row of images under it."),
+    step('button[aria-label*="Showcase cover"]',"Choose a thumbnail to change the cover. Wait for the selection indicator.","Open a design with multiple images."));
+  if(creator){
+    add("settings","Save body measurements","Measurements for bookings and technical packs",
+      step("#measurements","Choose your unit and enter the measurements you know. Use the tape illustration to check placement."),
+      step("#measurements","Choose Save measurements. Review what you include in a booking or pack."));
+    add("projects/images","Find My Images","Saved results and generation history",
+      named("Search My Images","Search for the name you saved. For unsaved results check the original tool’s history."),
+      named("Filter by tool","Filter by the tool that created your image."));
+    add("projects/technical-packs","Use a technical pack","Fabric pages, editable copies, history and revisions",
+      step("main h1","Choose a saved pack to review its measurements and materials. History lets you restore an older revision as a copy."),
+      step('[data-help="pack-editor"]',"Choose Open in Fashion Editor to copy individual views.","Open a saved pack with images first."),
+      named("Views to copy","Select the views to copy as separate layers. The original pack stays unchanged."));
+    for(const [id,,answer,,,title] of toolTasks){
+      add("tools",title,answer.split(". ").slice(1).join(". "),
+        named("Search creative tools","Clear filters, then search for "+title+"."),
+        named("Open "+title,answer,"Clear search and choose All to see the tool."));
+      topics.at(-1).id=id;
+    }
+  }else add("projects/published","Reopen published work","Published designs in Fashion Editor",
+    step("main h1","Find the design in your published work. Choose Open in Fashion Editor when available."));
+  add(creator?"settings":"profile-settings","Edit your profile name","Rename your account and save profile changes",
+    step(creator?'main input[name="full_name"]':"#designer-public-name","Edit your name in profile settings. Choose Save Profile and check your profile afterward.","Open the profile editing section to change your name."));
+  topics.at(-1).id="profileName";
   return topics.sort((a,b)=>Number(b.path===pathname)-Number(a.path===pathname));
 }

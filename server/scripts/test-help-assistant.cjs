@@ -20,6 +20,24 @@ function enabled(t){
     if(flag===undefined)delete process.env.DBY_ASSISTANT_ENABLED;else process.env.DBY_ASSISTANT_ENABLED=flag;
   });
 }
+test("new tours are limited to the correct role and editor mode",()=>{
+  const context=(role,scope,previous)=>prepare({...body,scope,previous},role);
+  for(const role of ["designer","creator"]){
+    for(const id of ["fabrics","library","inspiration","remove","back","panel","builder"]){
+      assert.ok(context(role,"editor",id)?.facts[id]);
+      assert.ok(context(role,"workspace",id)?.facts[id]);
+    }
+    assert.ok(context(role,"3d","panel"));
+    assert.equal(context(role,"3d","builder"),null);
+    for(const id of ["campaign","bookDesign","pack","preview"]){
+      assert.equal(Boolean(context(role,"editor",id)),role==="creator");
+    }
+    for(const id of ["settings","projects/technical-packs","projects/images","model","views","patternExtraction","costume","background"]){
+      assert.equal(Boolean(context(role,"workspace",id)),role==="creator");
+    }
+    assert.equal(Boolean(context(role,"workspace","projects/published")),role==="designer");
+  }
+});
 test("help context is bounded by server role and excludes private data",()=>{
   const designer=prepare({...body,language:"ne"},"designer");
   assert.ok(designer.facts.hardware);
@@ -34,6 +52,26 @@ test("help context is bounded by server role and excludes private data",()=>{
     {question:"send to test@example.org"},{question:"x".repeat(501)},{question:" "},{language:"constructor"}]){
     assert.equal(prepare({...body,...patch},"designer"),null);
   }
+});
+test("detail requests use the approved guide, separate cache and no client instructions",async t=>{
+  enabled(t);
+  const calls=[];
+  const handler=createAssistant(async input=>{
+    calls.push(input);
+    return {answer:"Select a swatch in the library.",guide:"draw"};
+  });
+  const question={...body,question:"Find fabrics",previous:"fabrics"};
+  for(const detail of ["true",{},false])assert.equal(prepare({...question,detail},"creator"),null);
+  assert.equal(prepare({...question,previous:null,detail:true},"creator"),null);
+  await handler(req("creator",question),response());
+  for(let i=0;i<2;i++){
+    const res=response();
+    await handler(req("creator",{...question,detail:true}),res);
+    assert.equal(res.payload.guide,"fabrics");
+  }
+  assert.equal(calls.length,2);
+  assert.match(calls[1].system_prompt,/Expand the reviewed guide/);
+  assert.equal(calls[1].prompt,question.question);
 });
 test("reject unauthorized users, disabled assistant and overlapping requests",async t=>{
   enabled(t);

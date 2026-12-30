@@ -20,7 +20,7 @@ export default function PanelFabric({owner,uploads,regions,disabled,onApply,setB
     }finally{setBusy(false);}
   }
   return <div className="my-2 min-w-0 space-y-2 text-xs">
-    <button type="button" aria-expanded={open} onClick={()=>setOpen(!open)}
+    <button type="button" data-guide="panel-fabric" aria-expanded={open} onClick={()=>setOpen(!open)}
       className="min-h-11 w-full rounded-md border border-line bg-surface text-action">{open?"Close fabric library":"Choose fabric"}</button>
     {open&&<fieldset disabled={disabled} className="min-w-0 space-y-2">
       <FabricPicker owner={owner} uploads={uploads} selected={choice?.fabric} onChoose={(fabric,canvas,src)=>{

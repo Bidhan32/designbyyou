@@ -269,7 +269,7 @@ export default function GarmentTemplateBrowser({
 
   const renderControls = (inDialog = false) => (
     <div className="space-y-3">
-      {onBuild && <button type="button" onClick={onBuild} disabled={!canInsert || busy || importing}
+      {onBuild && <button type="button" data-guide="builder" onClick={onBuild} disabled={!canInsert || busy || importing}
         className="min-h-11 w-full rounded-lg bg-action px-3 py-2 text-sm font-bold text-on-action disabled:opacity-50">
         Garment Builder · Mix and match
       </button>}

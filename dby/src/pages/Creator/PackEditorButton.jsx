@@ -24,7 +24,7 @@ export default function PackEditorButton({style,figures,view}){
   const [open,setOpen]=useState(false);
   const available=editorViews(figures);
   return <>
-    <button type="button" className={button} onClick={()=>setOpen(true)}
+    <button type="button" data-help="pack-editor" className={button} onClick={()=>setOpen(true)}
       disabled={!available.length} title={available.length?"Edit garment views":"Add a garment image first"}>
       Open in Fashion Editor
     </button>

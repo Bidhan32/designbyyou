@@ -50,7 +50,7 @@ export default function MoreCanvasTools({groups,activeTool,onChoose,onSettings,g
         <div className="mb-3 grid grid-cols-2 gap-1">
           {compareOriginal && <button type="button" disabled={comparisonBusy} className={item+" col-span-2"}
             onClick={()=>{close();compareOriginal();}}>Compare with original</button>}
-          <button type="button" disabled={comparisonBusy} className={item} onClick={()=>{close();onCompare();}}>
+          <button type="button" data-guide="compare-view" disabled={comparisonBusy} className={item} onClick={()=>{close();onCompare();}}>
             {hasBefore?"Compare changes":"Set before view"}</button>
           {hasBefore && <button type="button" disabled={comparisonBusy} className={item} onClick={onClear}>Clear before view</button>}
           <button type="button" className={item} aria-pressed={floating}

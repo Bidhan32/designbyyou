@@ -1,4 +1,5 @@
 // Manual answers are available even when the model is offline. IDs map to real guides.
+import {tasks} from "./helpTasks";
 const entries=[
   ["wallet/credits",/top[\s-]?up|(?:buy|purchase|add|more) (?:ai )?credits?|credit packs?/i,
     "Open Wallet and choose Buy AI credits. Select a one-time pack and review the total. For a pending purchase, check Purchase history before paying again.",
@@ -52,8 +53,26 @@ export function detectLanguage(text,preference,previous){
   return text.split(/\s+/).length<3 && previous ? previous:"en";
 }
 export function localReply(question,topics,language,context,scope){
+  question=question.normalize("NFKC").replace(/[-_]+/g," ").trim();
+  const available=id=>topics.some(topic=>topic.id===id);
+  if(available("fabrics")&&/^(?:show |browse |find )?fabrics?\??$|fabric options|fabric search|search fabric|fabric categor/i.test(question)){
+    return {guide:"fabrics",answer:tasks.find(([id])=>id==="fabrics")[languageIndex[language]]};
+  }
+  if(available("wallet/credits")&&/subscription|membership|change plan|cancel plan|सदस्यता/i.test(question)){
+    return {guide:"wallet",answer:{
+      en:"Open Wallet → Subscription. Compare the recurring price, benefits and renewal terms. For an existing plan use the available management controls. Buy AI credits is a separate one-time purchase.",
+      ne:"Wallet मा Subscription खोल्नुहोस्। शुल्क, सुविधा र नवीकरण हेर्नुहोस्। Buy AI credits बाट एक पटक मात्र क्रेडिट किन्न मिल्छ।",
+      mixed:"Wallet → Subscription ma price, benefits ra renewal hernus. Buy AI credits chai ek patak ko top-up ho."
+    }[language]};
+  }
+  const contextual=/^(next|what next|then|ani|ani pachi|अब|त्यसपछि|अनि|show me|how)[ ?!.]*$/i.test(question);
+  const task=tasks.find(([id,pattern])=>available(id)&&(contextual?id===context:pattern.test(question)) &&
+    !(id==="designs"&&available("inventory")) && !(["trim","designs"].includes(id)&&contextual));
+  if(task)return {guide:task[0],answer:task[languageIndex[language]]};
   // Prefer specific tasks over words such as "fabric" and "save".
   const preferred=[
+    ["remove",/^delete\b|^remove selected/i],
+    ["trim",/accessor|decorations?|गहना/i],
     ["wallet/credits",/top[\s-]?up|(?:buy|purchase|add|more) (?:ai )?credits?|credit packs?|credits?.*(?:kinne|thapne|kharid)/i],
     ["wallet/credits",/credit.*(?:payment|paid|missing|purchase)|(?:payment|paid|missing|purchase).*credits?/i],
     ["tracking",/track|manufactur|project progress/i],
@@ -70,6 +89,7 @@ export function localReply(question,topics,language,context,scope){
     ["mask",/pattern mask|mask/i],
     ["bookings/new",/book.*designer|appointment|booking fee/i],
     ["projects",/my images|my projects|saved project/i],
+    ["wallet",/subscription|membership|change plan|cancel plan/i],
     ["upload",/upload (an? )?(image|design|photo)/i]
   ].find(([id,re])=>re.test(question) && topics.some(t=>t.id===id));
   const match=entries.find(([id,pattern])=>topics.some(t=>t.id===id) && pattern.test(question));
