@@ -3,7 +3,7 @@ export const blendModes = {
   "soft-light":"Soft light", overlay:"Overlay"
 };
 export const samplesArtwork = id => id==="smudge" || id==="blur";
-export const shapedShade = id => ["gloss","ridge","pleat"].includes(id);
+export const shapedShade = id => ["gloss","ridge","pleat","tension","cascade","silklight","pile"].includes(id);
 export const needsBackdrop = style => samplesArtwork(style?.id) ||
   (style?.blendMode && style.blendMode!=="source-over");
 
@@ -96,7 +96,21 @@ export function paintDrape(ctx,points,style,width,softness) {
       ctx.fill();
     }
   }
-  if(id==="gloss") {
+  if(id==="tension") {
+    band(color,0,.07,1.65);band(light,-.055*position,.046,1.1);
+    band(color,.17,.054,.65);band(color,-.23,.038,.42);
+  } else if(id==="cascade") {
+    for(const x of [-.28,.13]){
+      band(color,x+.07,.16,1.6);band(light,x-.074*position,.12,1.1);
+      band(light,x-.095*position,.026,.58);
+    }
+  } else if(id==="silklight") {
+    band(color,.11,.34,1.15);band(light,-.06*position,.28,.98);
+    band(light,-.084*position,.045,1.9);band(light,-.21*position,.026,.81);
+  } else if(id==="pile") {
+    band(color,.02,.48,2.1);band(color,.09,.21,1.1);
+    band(light,-.21*position,.14,.46);
+  } else if(id==="gloss") {
     band(color,0,.48,.65);band(color,-.035*position,.14,1.1);band(light,-.055*position,.038,1.6);
   } else if(id==="ridge") {
     band(color,.13,.36,1.35);band(color,.06,.145,1.2);

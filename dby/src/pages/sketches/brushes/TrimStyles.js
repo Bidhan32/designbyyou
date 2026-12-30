@@ -1,3 +1,4 @@
+import { coutureFamily } from "./CoutureTrims.js";
 // All sizes below are relative to a single brush width. IDs are saved in projects.
 export const extraTrims = [
   ["zip-metal", "Metal zipper", 30, .26, "#343940"],
@@ -37,7 +38,7 @@ export function trimFamily(id) {
   if (id.startsWith("zip") || ["open","pull","stop"].includes(id)) return "Zippers";
   if (id.startsWith("btn-") || ["button","snap"].includes(id)) return "Buttons";
   if (id.startsWith("seam-") || ["single","double","cross","zigzag","overlock"].includes(id)) return "Stitches";
-  return "Details";
+  return coutureFamily(id) || "Details";
 }
 
 const shadow = "#17141b99", shine = "#ffffff99";

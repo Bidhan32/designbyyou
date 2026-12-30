@@ -1,4 +1,5 @@
 import { mapFabricSources } from "./editor/fabricStorage.js";
+import { sceneId } from "./editor/illustrationScene.js";
 import { validFabric } from "./brushes/CustomFabric.js";
 import { create } from "zustand";
 
@@ -435,6 +436,7 @@ export function createDefaultDocument(
                 ? overrides.background
                 : "#ffffff",
 
+        illustrationScene: sceneId(overrides.illustrationScene),
         fabricBrushes: Array.isArray(overrides.fabricBrushes)
             ? overrides.fabricBrushes.filter(validFabric).map(({id,name,src})=>({id,name,src}))
             : [],
@@ -2173,6 +2175,18 @@ export const useFashionEditorStore =
                         );
                     },
 
+                restoreVariation: project => {
+                    const current=get();
+                    if(current.history.transaction || !project?.document?.id ||
+                       project.document.id!==current.document.id || !project.layers?.length)
+                        throw Error("Finish your edit and open a variation from this design.");
+                    const {document,layers,objects,activeLayerId,symmetry}=normalizeProjectData(project);
+                    commitContentChange("Restore variation",state=>({
+                        document:{...document,name:state.document.name},
+                        layers,objects,activeLayerId,symmetry,selectedObjectIds:[]
+                    }));
+                },
+
                 addFabricBrush: fabric => {
                     if (!validFabric(fabric)) return;
                     commitContentChange("Add fabric brush", state => {
@@ -2198,7 +2212,7 @@ export const useFashionEditorStore =
                             state => ({
                                 document: {
                                     ...state.document,
-
+                                    illustrationScene:"plain",
                                     background:
                                         background.trim()
                                 }
@@ -3887,6 +3901,23 @@ export const useFashionEditorStore =
                         return didChange;
                     },
 
+                setObjectFlag(ids,flag,value) {
+                    if(!["visible","locked"].includes(flag)||typeof value!=="boolean")return;
+                    commitContentChange(flag==="visible"?(value?"Show artwork":"Hide artwork"):
+                        (value?"Lock artwork":"Unlock artwork"),state=>{
+                        const objects={...state.objects},changed=new Set();
+                        for(const id of uniqueIds(ids)){
+                            const item=objects[id],layer=getLayerById(state,item?.layerId);
+                            if(!item||!layer||layer.locked||item[flag]===value||
+                               (flag==="visible"&&item.locked))continue;
+                            objects[id]={...item,[flag]:value,updatedAt:nowIso()};
+                            changed.add(id);
+                        }
+                        if(!changed.size)return null;
+                        return {objects,selectedObjectIds:state.selectedObjectIds.filter(id=>!changed.has(id))};
+                    });
+                },
+
                 deleteObjects:
                     (
                         objectIds,
@@ -4712,14 +4743,23 @@ export const useFashionEditorStore =
                         return true;
                     },
 
+                setIllustrationScene(scene) {
+                    commitContentChange("Set presentation background", state=>({
+                        document:{...state.document,illustrationScene:sceneId(scene)}
+                    }));
+                },
+
                 // Keep guide replacement and the drawing layer in one undo step.
-                setIllustrationFigure(image, settings) {
+                setIllustrationFigure(image, settings={}, options={}) {
                     commitContentChange(image ? "Set fashion figure" : "Remove fashion figure", state => {
                         const objects = { ...state.objects };
                         const old = Object.values(objects).find(item =>
                             item.metadata?.croquis?.guideId === item.id);
                         if (!old && !image) return null;
                         let layers = [...state.layers];
+                        const original = layers.find(layer=>layer.id===old?.layerId);
+                        const replace = image && original?.objectIds.length===1 && original.objectIds[0]===old.id;
+                        const position = layers.indexOf(original);
                         if (old) {
                             delete objects[old.id];
                             layers = layers.flatMap(layer => {
@@ -4736,18 +4776,32 @@ export const useFashionEditorStore =
                             layers.push(drawing);
                         }
                         if (image) {
-                            const id = createId("image");
+                            const id = replace ? old.id : createId("image");
                             const guide = createDefaultLayer({
-                                name: "Fashion figure", locked: true, objectIds: [id],
+                                ...(replace ? original : {}),
+                                name: "Fashion figure", locked: settings.locked!==false, visible:settings.visible!==false, objectIds: [id],
                                 opacity: settings.opacity
                             });
+                            const preserve = replace && old.metadata.croquis.pose!=="Upload" && settings.pose!=="Upload";
                             objects[id] = normalizeEditorObject({
                                 ...image, id, layerId: guide.id,
+                                ...(preserve && {x:old.x,y:old.y,width:old.width,height:old.height,
+                                    rotation:old.rotation,scaleX:old.scaleX,scaleY:old.scaleY}),
                                 metadata: { ...image.metadata, croquis: { ...settings, guideId: id } }
                             }, guide.id);
-                            layers.unshift(guide);
+                            layers.splice(replace?position:0,0,guide);
                         }
-                        return { objects, layers, activeLayerId: drawing.id, selectedObjectIds: [] };
+                        const next={ objects, layers, activeLayerId: drawing.id, selectedObjectIds: [] };
+                        if (options.scene) next.document={...state.document,illustrationScene:sceneId(options.scene)};
+                        if (options.mirror!==undefined) {
+                            const figure=Object.values(objects).find(item=>item.metadata?.croquis?.guideId===item.id);
+                            const axisX=figure?figure.x+figure.width*(figure.scaleX??1)/2:state.document.width/2;
+                            next.symmetry=normalizeSymmetrySettings(options.mirror ? {
+                                ...state.symmetry,enabled:true,mode:"vertical",axisX,showGuide:true,
+                                mirrorPencil:true,mirrorBrush:true,mirrorLine:true,mirrorShape:true,snapToAxis:true,
+                            } : {...state.symmetry,enabled:false},next.document||state.document);
+                        }
+                        return next;
                     });
                 },
 
@@ -4883,6 +4937,11 @@ export const useFashionEditorStore =
                             label,
 
                             currentState => ({
+                                ...(updates.visible===false && {
+                                    selectedObjectIds:currentState.selectedObjectIds.filter(
+                                        id=>currentState.objects[id]?.layerId!==layerId
+                                    )
+                                }),
                                 layers:
                                     currentState.layers.map(
                                         item =>
@@ -5268,6 +5327,8 @@ export const useFashionEditorStore =
                             state.layers[
                                 layerIndex
                             ];
+
+                        if(layer.locked || layer.objectIds.some(id=>state.objects[id]?.locked))return false;
 
                         const fallbackLayer =
                             state.layers[

@@ -1,23 +1,30 @@
 import { coutureTile } from "./CoutureTiles.js";
+import { finishes, surfaceFinish } from "./SurfaceFinish.js";
 
 // Small, deterministic repeats shared by the live brush, PNG export and pattern masks.
 export const textiles = [
   ["linen","Linen","#bc986d"], ["denim","Denim","#36577e"],
+  ["stonewash","Stonewashed denim","#637fa2"], ["acidwash","Acid wash denim","#536f93"],
+  ["distress","Distressed denim","#496082"],
   ["cotton","Cotton","#598574"], ["silk","Silk","#15735e"],
   ["satin","Satin","#963f58"], ["velvet","Velvet","#552d55"],
+  ["charmeuse","Silk charmeuse","#856f8e"], ["duchess","Duchess satin","#9a4559"],
+  ["crushed","Crushed velvet","#55264e"],
+  ...Object.entries(finishes).filter(([id])=>id!=="plain").map(([id,name])=>[id,name,"#93889b","Finishes"]),
   ["knit","Rib knit","#c58559"], ["leather","Leather","#694134"],
   ["tweed","Bouclé tweed","#967663"], ["metallic","Metallic lamé","#c09550"],
   ["lace","Floral lace","#fff4da","Lace"], ["rosette","Rose lace","#b63456","Lace"],
   ["bridal","Bridal lace","#fff8ed","Lace"], ["vine","Vine embroidery","#c39546","Lace"],
   ["mesh","Sheer mesh","#354252","Sheer"], ["tulle","Fine tulle","#663951","Sheer"],
   ["chiffon","Chiffon","#c67488","Sheer"], ["organza","Organza","#a182be","Sheer"],
+  ["gossamer","Ripple chiffon","#8c669d","Sheer"], ["veil","Veil lace","#d6b88b","Lace"],
   ["sequin","Sequins","#cb9636","Jewels"], ["glitter","Glitter","#c28c46","Jewels"],
   ["pearl-net","Pearl net","#f8ebd3","Jewels"], ["crystal","Rhinestones","#97b4d9","Jewels"],
 ].map(([id,name,color,family="Cloth"])=>({id,name,color,family,group:"Fabrics",size:96,spacing:1,opacity:1}));
 
 export const fabricFamilies = [...new Set(textiles.map(t=>t.family))];
 export const fabricFamily = id => textiles.find(t=>t.id===id)?.family || "Cloth";
-export const isSheer = id => fabricFamily(id)!=="Cloth";
+export const isSheer = id => !["Cloth","Finishes"].includes(fabricFamily(id));
 export const repeatSize = id => id==="lace" ? 112 : fabricFamily(id)==="Lace" ? 156 : 92;
 
 export const shading = [
@@ -29,6 +36,10 @@ export const shading = [
   ["gloss","Satin gloss","#fff2cf",.72,86],
   ["ridge","Curved fold","#351a31",.7,108],
   ["pleat","Knife pleats","#23182e",.75,136],
+  ["tension","Tension lines","#311c2a",.8,62],
+  ["cascade","Cascade drape","#351731",.75,158],
+  ["silklight","Silk reflection","#4c2440",.78,108],
+  ["pile","Velvet shadow","#211129",.8,134],
   ["smudge","Smudge","#846060",.72,72],
   ["blur","Soft blur","#846060",.82,82],
 ].map(([id,name,color,opacity,size])=>({id,name,color,opacity,size,group:"Shading",spacing:1}));
@@ -51,6 +62,25 @@ function weave(ctx,id,color) {
     const fuzz=noise(), warp=yarn[x], weft=yarn[y];
     let light=0;
     switch(id) {
+      case "gossamer": {
+        const shine=(.5+.5*cos(2*u+.9*sin(v)+.5*sin(3*v)))**5;
+        light=98*shine+fuzz*23-10;
+        data[(y*side+x)*4+3]=42+52*shine+18*(x%3===0||y%3===0);
+        break;
+      }
+      case "charmeuse":
+      case "duchess": {
+        const satin=id==="duchess";
+        const phase=u+.6*sin(v)+.22*cos(3*v+u);
+        light=(satin?104:82)*(.5+.5*cos(phase))**(satin?16:6)
+          +32*(.5+.5*cos(phase*2+.7))**10-29*sin(phase)+warp*7+fuzz*10;
+        break;
+      }
+      case "crushed": {
+        const nap=sin(4*u+1.4*sin(3*v))+cos(3*v+sin(5*u));
+        light=nap*18+22*cos(9*u-2*v+nap*2)+fuzz*56+weft*12;
+        break;
+      }
       case "chiffon":
       case "organza": {
         const crisp=id==="organza";
@@ -66,9 +96,21 @@ function weave(ctx,id,color) {
         light=(x%24<5?35:0)+(y%32<6?24:0)+warp*58+weft*48+fuzz*68+
           19*cos(32*u+sin(12*v))*sin(24*v)-12;
         break;
+      case "stonewash":
+      case "acidwash":
+      case "distress":
       case "denim": {
         const ridge=(x+y*2)%8;
         light=(ridge<2 ? 44 : ridge===2 ? -23 : -7)+warp*22+fuzz*52;
+        if(id!=="denim"){
+          const grain=sin(3*u+2*cos(4*v))+cos(5*v+sin(7*u))+sin(8*u-9*v+sin(13*v))*.55;
+          if(id==="stonewash") light+=grain*18+weft*33+14;
+          if(id==="acidwash") light+=112/(1+Math.exp(-6*(grain+fuzz*.8-.27)))-15;
+          if(id==="distress"){
+            const tear=Math.abs(sin(2*v+.08*sin(6*u)))+.6*(1-cos(u+v));
+            light+=tear<.28+fuzz*.13 ? (y%3?116:-60) : grain*15;
+          }
+        }
         break;
       }
       case "linen":
@@ -169,7 +211,20 @@ export function textileTile(id,color,canvas) {
   const tile=typeof document!=="undefined" ? document.createElement("canvas") : new canvas.constructor(side,side);
   tile.width=tile.height=side;
   const ctx=tile.getContext("2d");
-  if(id==="lace" || id==="mesh") openwork(ctx,id,color);
+  if(Object.hasOwn(finishes,id)){
+    ctx.fillStyle=color;
+    ctx.fillRect(0,0,side,side);
+    surfaceFinish(ctx,id);
+  }
+  else if(id==="veil"){
+    ctx.save();ctx.scale(.5,.5);
+    for(const x of [0,side])for(const y of [0,side]){
+      ctx.save();ctx.translate(x,y);openwork(ctx,"lace",color);ctx.restore();
+    }
+    ctx.restore();
+  }
+  else if(id==="lace" || id==="mesh") openwork(ctx,id,color);
+  else if(id==="gossamer") weave(ctx,id,color);
   else if(isSheer(id) && id!=="chiffon" && id!=="organza") coutureTile(ctx,id,color);
   else weave(ctx,id,color);
   if(tiles.size>=24) tiles.delete(tiles.keys().next().value);

@@ -1,14 +1,14 @@
 // Original fashion plates. The same vector paths drive thumbnails and the saved raster.
-export const poses = ["Front", "Back", "Profile", "Runway", "Hand on hip"];
+export const poses = ["Front", "Back", "Profile", "Runway", "Hand on hip", "Power pose", "Back runway", "Right hand on hip"];
 export const tones = ["#fee4d0","#efbe99","#d79971","#b67450","#885038","#573225"];
-export function drawFigure(canvas, {pose, frame, tone, hair}) {
+export function drawFigure(canvas, {pose, frame, tone, hair, shoulders=100, waistline=100, hips=100}) {
   const ctx = canvas.getContext("2d");
   ctx.save();
   ctx.clearRect(0,0,canvas.width,canvas.height);
   ctx.scale(canvas.width/240,canvas.height/600);
   ctx.lineJoin = ctx.lineCap = "round";
-  const back = pose === "Back", side = pose === "Profile", walk = pose === "Runway";
-  const broad = frame === "Masculine", curve = frame === "Curvy";
+  const back = pose === "Back" || pose==="Back runway", side = pose === "Profile", walk = pose === "Runway" || pose==="Back runway";
+  const broad = frame === "Masculine" || frame==="Athletic", curve = frame === "Curvy" || frame==="Full";
   const skin = tones[tone] || tones[1];
   const ink = "#422e2bdd";
   const strand = "#392826";
@@ -25,9 +25,10 @@ export function drawFigure(canvas, {pose, frame, tone, hair}) {
     fn();
     ctx.restore();
   }
-  const hip = side ? (curve?38:30) : curve?59:broad?39:46;
-  const shoulder = side?9:broad?65:curve?60:49;
-  const waist = side?22:broad?41:curve?36:29;
+  const adjust=(base,amount)=>base*Math.max(85,Math.min(115,Number(amount)||100))/100;
+  const hip = adjust(side ? (curve?38:30) : frame==="Full"?64:curve?59:broad?39:46,hips);
+  const shoulder = side?9:adjust(broad?65:curve?60:49,shoulders);
+  const waist = adjust(frame==="Full"?49:frame==="Athletic"?34:broad?41:curve?36:29,waistline);
   const x = 120-hip;
   const s = 120-shoulder;
   const w = 120-waist;
@@ -57,7 +58,10 @@ export function drawFigure(canvas, {pose, frame, tone, hair}) {
     shadow(`M${s+10} 127 L${s+2} 194 Q${s+4} 222 ${s-10} 260 L${s-6} 192Z`);
     line(`M${s-14} 289 l4 21 M${s-15} 193 l10 2`);
   }
-  if(!side) { arm(pose==="Hand on hip"); mirror(true,()=>arm(false)); }
+  if(!side) {
+    arm(pose==="Hand on hip" || pose==="Power pose");
+    mirror(true,()=>arm(pose==="Right hand on hip" || pose==="Power pose"));
+  }
   const edge = `M108 53 Q111 80 101 84 L${s+4} 94 Q${s-5} 99 ${s+7} 119 Q${w+3} 157 ${w} 175 C${w} 191 ${x} 196 ${x} 224`;
   if(side) {
     shape(`M108 55 Q111 81 102 94 C100 106 82 123 93 140 Q102 156 96 185 Q${x-4} 214 ${x+2} 250 L122 260 L${240-x-2} 252 Q${244-x} 214 141 176 C136 140 154 98 134 83 L132 55Z`,skin,null);

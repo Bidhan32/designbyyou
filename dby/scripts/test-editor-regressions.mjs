@@ -270,10 +270,10 @@ test("fabric repeats, lace openings and sheer mesh survive masked image export",
   try {
     for(const item of textiles) {
       const tile=textileTile(item.id,item.color,out);
-      const open=["lace","mesh","tulle","rosette","vine","bridal","glitter","crystal","sequin","pearl-net"].includes(item.id);
+      const open=["lace","veil","mesh","tulle","rosette","vine","bridal","glitter","crystal","sequin","pearl-net"].includes(item.id);
       const pixels=tile.getContext("2d").getImageData(0,0,192,192).data;
       assert.equal(pixels.some((n,i)=>i%4===3 && n===0),open,item.id);
-      if(["organza","chiffon"].includes(item.id)) {
+      if(["organza","chiffon","gossamer"].includes(item.id)) {
         assert.ok(pixels.every((v,i)=>i%4!==3 || (v>0 && v<255)),item.id);
       }
       const settings={tile,opacity:100,shade:false,scale:100,angle:0,x:0,y:0};

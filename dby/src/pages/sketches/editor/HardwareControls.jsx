@@ -41,7 +41,7 @@ export default function HardwareControls({items,index,select,onSave,onClose,onSt
         <select className={button+" min-w-0 flex-1 bg-surface"} aria-label="Hardware type" value={kind} onChange={e=>setKind(e.target.value)}>
           {Object.entries(hardwareTypes).map(([id,name])=><option key={id} value={id}>{name}</option>)}
           {accessoryKinds.map(label=><optgroup key={label} label={label}>
-            {accessories.filter(a=>a.kind===label).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}
+            {accessories.filter(a=>a.kind===label).map(a=><option key={a.id} value={a.id}>{a.name} · {a.kind}</option>)}
           </optgroup>)}
         </select>
         <button className={button} data-guide="pin" disabled={!canAdd} onClick={()=>onStart(style?{kind:"accessory",style:kind,colour:style.colour,accent:"#d4a65a",size:1,angle:0,path:[]}:{kind,colour:colours[kind],size:1,open:0,path:[]})}>+ Place</button>
@@ -53,7 +53,10 @@ export default function HardwareControls({items,index,select,onSave,onClose,onSt
     {editing && <>
       <div className="flex flex-wrap items-center gap-2">
         <select className={button+" min-w-0 flex-1 bg-surface"} aria-label="Placed detail" value={index} onChange={e=>select(+e.target.value)}>
-          {items.map((item,i)=><option key={i} value={i}>{i+1}. {accessoryById(item.style)?.name || hardwareTypes[item.kind]}</option>)}
+          {items.map((item,i)=>{
+            const detail=accessoryById(item.style);
+            return <option key={i} value={i}>{i+1}. {detail?detail.name+" · "+detail.kind:hardwareTypes[item.kind]}</option>;
+          })}
         </select>
         <input aria-label="Hardware colour" type="color" className="h-11 w-11" value={active.colour}
           onChange={event=>update({colour:event.target.value})}/>

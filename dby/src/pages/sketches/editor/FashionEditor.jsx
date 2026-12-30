@@ -118,6 +118,9 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import API from "/src/api/axios";
 
 import EditorCanvas from "./EditorCanvas";
+import LayerItems,{SelectionActions} from "./LayerItems";
+import {accessoryLabel} from "./accessoryCatalog";
+import {ArrowLeft} from "lucide-react";
 import { Eye, EyeOff, LockKeyhole, LockKeyholeOpen, CornerDownRight } from "lucide-react";
 
 import { samplesArtwork, shapedShade } from "../brushes/ShadingBrush";
@@ -132,6 +135,8 @@ import { replaceMasks } from "./garmentMaskLayers";
 import { editorMaterials } from "../../Creator/editorPackMaterials";
 import { isCustomFabric } from "../brushes/CustomFabric";
 import { fashionPreset } from "../brushes/StampBrush";
+import { edgeStroke, garmentEdges } from "./garmentEdges.js";
+import { illustrationScale } from "./illustrationScene.js";
 import { cleanGarmentRegionStack } from "./GarmentArtworkCleanup";
 import { DEFAULT_GARMENT_TEXT_STYLE, restyleGarmentTextLayer } from "./GarmentTextArtwork";
 
@@ -178,12 +183,15 @@ import { getPatternLayers, withPatternLayers } from "./GarmentPatternLayers";
 
 // Keep optional studios and checkout out of the first drawing session.
 const GarmentTemplateBrowser = React.lazy(() => import("./GarmentTemplateBrowser"));
+const GarmentBuilder = React.lazy(() => import("./GarmentBuilder"));
 const FashionEditorBookingModal = React.lazy(() => import("./FashionEditorBookingModal"));
 const EditorShowcaseDialog = React.lazy(() => import("./EditorShowcaseDialog"));
 const EditorPreviewDialog = React.lazy(() => import("./EditorPreviewDialog"));
 const TrimsDialog = React.lazy(() => import("./TrimsDialog"));
 const MockupStudio = React.lazy(() => import("./MockupStudio"));
 const IllustrationLibrary = React.lazy(() => import("./IllustrationLibrary"));
+const InspirationStudio = React.lazy(() => import("./InspirationStudio"));
+const DesignLibrary = React.lazy(() => import("./DesignLibrary"));
 const DesignWorkspace = React.lazy(() => import("../../Creator/DesignWorkspace"));
 const FashionBrushDialog = React.lazy(() => import("./FashionBrushDialog"));
 const GarmentSketchDialog = React.lazy(() => import("./GarmentSketchDialog"));
@@ -582,6 +590,15 @@ function FashionEditor({ guest = false, designer = false }) {
   const [editorViewMode, setEditorViewMode] = useState("2d");
   const [illustrating, setIllustrating] = useState(true);
   const [figurePicker, setFigurePicker] = useState(false);
+  const [inspiration,setInspiration]=useState(null);
+  const [libraryOpen,setLibraryOpen]=useState(false);
+  const [board,setBoard]=useState([]);
+  const [pin,setPin]=useState(null);
+  const [pinRight,setPinRight]=useState(false);
+  useEffect(()=>{
+    setBoard([]);setPin(null);setInspiration(null);
+    setLibraryOpen(false);
+  },[documentData.id,signedInUser?.id]);
   const figure = useMemo(() => Object.values(objects).find(item =>
     item.metadata?.croquis?.guideId === item.id), [objects]);
   const illustrationActive = illustrating && figure && editorViewMode === "2d";
@@ -681,6 +698,7 @@ function FashionEditor({ guest = false, designer = false }) {
   // Phase 4.3: the clothing catalog is a modal, not a narrow sidebar list.
   // This is UI state only; saved garment selection and artwork stay unchanged.
   const [garmentLibraryOpen, setGarmentLibraryOpen] = useState(false);
+  const [builder, setBuilder] = useState(null);
   const [traceImageId,setTraceImageId] = useState(null);
   const [maskImageId,setMaskImageId] = useState(null);
   const [mockup,setMockup] = useState(null);
@@ -825,6 +843,7 @@ function FashionEditor({ guest = false, designer = false }) {
     [selectedObjectIds, objects],
   );
 
+  const selectedAccessory=selectedObjects.length===1?accessoryLabel(selectedObjects[0]):null;
   const selectedImageObject = useMemo(
     () =>
       selectedObjects.length === 1 &&
@@ -1484,7 +1503,7 @@ function FashionEditor({ guest = false, designer = false }) {
     Toast
     =====================================================*/
 
-  const showToast = useCallback((message, type = "success") => {
+  const showToast = useCallback((message, type = "success", undoEntry = null) => {
     if (toastTimerRef.current) {
       window.clearTimeout(toastTimerRef.current);
     }
@@ -1492,11 +1511,12 @@ function FashionEditor({ guest = false, designer = false }) {
     setToast({
       message,
       type,
+      undoEntry,
     });
 
     toastTimerRef.current = window.setTimeout(() => {
       setToast(null);
-    }, 2800);
+    }, undoEntry ? 5500 : 2800);
   }, []);
 
   useEffect(() => {
@@ -1882,6 +1902,25 @@ function FashionEditor({ guest = false, designer = false }) {
     window.requestAnimationFrame(fitCanvas);
     showToast("Draft recovered as a separate copy. The original draft remains until you remove it.");
   };
+  async function goBack(){
+    if(editorViewMode==="3d"){setEditorViewMode("2d");return;}
+    if(panelDrawerOpen||showOptions||mobileMenuOpen){
+      setPanelDrawerOpen(false);setShowOptions(false);setMobileMenuOpen(false);return;
+    }
+    if(projectLoading||saveInFlightRef.current)return;
+    const current=useFashionEditorStore.getState;
+    if(current().history.transaction)return showToast("Finish your current edit first.","info");
+    if(current().persistence.dirty){
+      if(guest){
+        if(!await confirmAction({title:"Leave the editor?",description:"This guest design has unsaved changes. Leaving will discard them.",label:"Leave without saving"}))return;
+      }else if(!await handleSaveProject(null,{silent:true})||current().persistence.dirty){
+        return showToast("Your changes could not be saved. Retry or download a copy before leaving.","error");
+      }
+    }
+    if(window.history.state?.idx>0)navigate(-1);
+    else navigate(guest?"/":designer?"/designer/projects":"/creator/projects");
+  }
+
   const handleOpenProjects = async () => {
     if (requireCreator()) return;
     if (saveInFlightRef.current) return;
@@ -2222,7 +2261,8 @@ function FashionEditor({ guest = false, designer = false }) {
     [documentData.width, documentData.height],
   );
 
-  const handleExportPng = useCallback(() => {
+  const highResScale=illustrationScale(documentData.width,documentData.height);
+  const handleExportPng = useCallback((highResolution=false) => {
     if (requireCreator()) return;
     setMobileMenuOpen(false);
 
@@ -2233,11 +2273,10 @@ function FashionEditor({ guest = false, designer = false }) {
     setExporting(true);
 
     try {
-      const dataUrl = captureStagePngDataUrl({
-        pixelRatio: 1,
-      });
-
-      downloadDataUrl(`${createSafeFilename(documentData.name)}.png`, dataUrl);
+      const scale=highResolution===true ? highResScale : 1;
+      const dataUrl = captureStagePngDataUrl({ pixelRatio:scale });
+      if(!dataUrl?.startsWith("data:image/png")) throw Error("PNG export was too large.");
+      downloadDataUrl(`${createSafeFilename(documentData.name)}${scale>1?"-hd":""}.png`, dataUrl);
 
       showToast("PNG exported.");
     } catch (error) {
@@ -2249,7 +2288,7 @@ function FashionEditor({ guest = false, designer = false }) {
     } finally {
       setExporting(false);
     }
-  }, [requireCreator, exporting, captureStagePngDataUrl, documentData.name, showToast]);
+  }, [requireCreator, exporting, captureStagePngDataUrl, documentData.name, showToast, highResScale]);
 
   /*=====================================================
     Share to Showcase
@@ -2832,7 +2871,7 @@ function FashionEditor({ guest = false, designer = false }) {
     setMockup({source,layout,initial,kind:initial?.kind,placing:false,objectId:item.id});
   }
 
-  async function openDesignWorkspace(useImage=false){
+  async function openDesignWorkspace(useImage=false,startInPack=false){
     if (designer || requireCreator()) return;
     try{
       if(!objectCount)return showToast("Add a garment or image first.");
@@ -2844,7 +2883,7 @@ function FashionEditor({ guest = false, designer = false }) {
       const template=image && (selectedClothingTemplate || CLOTHING_TEMPLATES.find(t=>t.id===image.metadata?.paintStudio?.templateId));
       const views=template?await splitBoard(front,createClothingTemplateSvg(template)):{front};
       const materialSource=editorMaterials(objects,layers,documentData.fabricBrushes,image);
-      setStudioFront({...views,materialSource,designId:["editor",documentData.id,image?.id||"canvas",revision].join("-")});
+      setStudioFront({...views,materialSource,startInPack,designId:["editor",documentData.id,image?.id||"canvas",revision].join("-")});
       setMobileMenuOpen(false);
     }catch{showToast("Wait for the design to load and try again.","error");}
   }
@@ -3161,22 +3200,46 @@ function FashionEditor({ guest = false, designer = false }) {
     [layers, moveLayer, showToast],
   );
 
-  const handleDeleteActiveLayer = useCallback(async () => {
-    if (!activeLayer || layers.length <= 1) {
-      return;
+  function deleted(message){
+    showToast(message,"success",useFashionEditorStore.getState().history.past.at(-1));
+  }
+  async function removeItems(ids=selectedObjectIds,clear=false){
+    const current=useFashionEditorStore.getState;
+    const state=current();
+    if(!ids.length||state.history.transaction)return;
+    const unlocked=new Set(state.layers.filter(l=>!l.locked).map(l=>l.id));
+    const targets=ids.filter(id=>unlocked.has(state.objects[id]?.layerId)&&!state.objects[id].locked);
+    if(!targets.length)return showToast("Unlock the object and its layer first.","info");
+    const linked=state.layers.some(l=>l.clipObjectId&&targets.includes(l.clipObjectId));
+    const label=clear?"Clear layer":"Delete "+targets.length+" item"+(targets.length===1?"":"s");
+    if(clear||ids.length>1||linked){
+      if(!await confirmAction({title:label+"?",label,description:
+        (clear?"Remove all unlocked items from this layer?":"Remove the selected artwork?")+
+        (targets.length<ids.length?" Locked items will stay.":"")+
+        (linked?" Clipped layers will be unlinked and hidden.":"")}))return;
     }
-
+    if(current().document!==state.document||current().history.transaction)return;
+    if(deleteObjects(targets,label))deleted(targets.length===1?"Item deleted.":targets.length+" items deleted.");
+  }
+  async function handleDeleteActiveLayer(){
+    if(!activeLayer||activeLayer.locked)return;
+    if(layers.length===1)return removeItems(activeLayer.objectIds,true);
+    if(activeLayer.objectIds.some(id=>objects[id]?.locked))return showToast("Unlock the items in this layer first.","info");
     const linked=layers.some(item=>item.clipTo===activeLayer.id);
-    const confirmed = await confirmAction({ title:"Delete this layer?", label:"Delete layer",
-      description:`Remove "${activeLayer.name}" and all objects inside it?` +
-        (linked ? " Clipped layers will be unlinked and hidden. Their artwork will be kept." : "") });
+    if(!await confirmAction({title:"Delete this layer?",label:"Delete layer",
+      description:`Remove "${activeLayer.name}" and all objects inside it?`+
+        (linked?" Clipped layers will be unlinked and hidden. Their artwork will be kept.":"")}))return;
+    const state=useFashionEditorStore.getState();
+    if(state.document===documentData&&!state.history.transaction&&deleteLayer(activeLayer.id))deleted("Layer deleted.");
+  }
 
-    if (!confirmed) {
-      return;
-    }
-
-    deleteLayer(activeLayer.id);
-  }, [activeLayer, layers, deleteLayer, confirmAction]);
+  function selectLayerItem(item,multi){
+    setActiveTool(EDITOR_TOOLS.SELECT);
+    setActiveLayer(item.layerId);
+    const state=useFashionEditorStore.getState();
+    if(multi)state.toggleObjectSelection(item.id);
+    else {state.selectObjects([item.id]);setPanelDrawerOpen(false);}
+  }
 
   const handleBrushPresetChange = useCallback(
     (presetId) => {
@@ -3697,6 +3760,8 @@ function FashionEditor({ guest = false, designer = false }) {
               metadata: {
                 ...(currentObject.metadata || {}),
                 illustrationAccessory: operation?.illustrationAccessory || null,
+                trimKey:null,
+                inspiration: null,
                 paintStudio: operation?.mockup || null,
                 fabricMask: operation?.fabricMask || null,
 
@@ -3764,7 +3829,7 @@ function FashionEditor({ guest = false, designer = false }) {
   }
 
   const handleChooseClothingTemplate = useCallback(
-    async (template) => {
+    async (template, colours = null) => {
       if (
         clothingImporting ||
         !template ||
@@ -3778,10 +3843,12 @@ function FashionEditor({ guest = false, designer = false }) {
       setClothingImporting(true);
 
       try {
-        const file = createClothingTemplateFile(template);
+        const file = createClothingTemplateFile(template, colours);
 
-        const asset = await loadImageAsset(file);
-
+        const image = await loadImageAsset(file);
+        const asset = template.recipe
+          ? {...image, modularGarment:createClothingTemplateMetadata(template,colours)}
+          : image;
         await ClothingTool.queueAsset(asset);
 
         setActiveTool(EDITOR_TOOLS.CLOTHING);
@@ -6111,13 +6178,15 @@ function FashionEditor({ guest = false, designer = false }) {
   },[customId,fashionBrush,setBrushSettings]);
   const selectedStroke = selectedObjects.length === 1 && selectedObjects[0]?.type === OBJECT_TYPES.BRUSH &&
     fashionPreset(selectedObjects[0]?.fashion?.id) ? selectedObjects[0] : null;
-  function openFashionBrushes(stroke = null) {
+  function openFashionBrushes(stroke = null, followEdge = false) {
     remember("open-brushes");
     setPanelDrawerOpen(false);
     setTrimsOpen(false);
     setFashionDialog({
       target: stroke?.id,
-      initial: stroke ? {
+      edges: !stroke && selectedClothingTemplate && !selectedImageLocked ? garmentEdges(selectedClothingTemplate) : [],
+      garment: selectedImageObject,
+      initial: followEdge && fashionBrush?.group!=="Trims" ? fashionPreset("ruffle") : stroke ? {
         ...stroke.fashion, color: stroke.color, size: stroke.strokeWidth, opacity: stroke.strokeOpacity,
       } : fashionBrush ? {
         ...brush.fashion, color: colours.primary, size: brush.size, opacity: brush.opacity,
@@ -6126,7 +6195,7 @@ function FashionEditor({ guest = false, designer = false }) {
   }
   function applyFashionBrush({id, name, color, size, spacing, opacity, straight, hardware, slider, weight, fabricAngle=0,
     blendMode="source-over", flip=false, light=id==="gloss"?"#ffffff":"#fff4dc", taper=.55,
-    lightPosition=1, strength=.5}, fabric, panel=false) {
+    lightPosition=1, strength=.5, reverse=false}, fabric, panel=false, edge=null) {
     if (fabric) {
       const state = useFashionEditorStore.getState();
       if (!state.document.fabricBrushes?.some(item=>item.id===id)) {
@@ -6141,6 +6210,7 @@ function FashionEditor({ guest = false, designer = false }) {
       color = colours.primary;
     }
     const fashion = {id, name, spacing, straight};
+    if (fashionPreset(id)?.group==="Trims") fashion.reverse=reverse;
     if (samplesArtwork(id)) {
       color=colours.primary;
       fashion.strength=strength;
@@ -6153,7 +6223,17 @@ function FashionEditor({ guest = false, designer = false }) {
       if (slider != null && id !== "zip-two") fashion.slider = slider;
     }
     if (weight != null) fashion.weight = weight;
-    if (fashionDialog.target) {
+    if(edge){
+      const state=useFashionEditorStore.getState();
+      const image=fashionDialog.garment;
+      if (!image || image!==state.objects[image.id] || image.locked || image.visible===false)
+        throw Error("Select the garment again before applying the trim.");
+      const stroke=edgeStroke(image,edge,{fashion,color,size,opacity});
+      if (!state.addObject(stroke,{label:"Follow garment edge"}))
+        throw Error("Unlock the garment layer to add this trim.");
+      setActiveTool(EDITOR_TOOLS.SELECT);
+      showToast("Trim added as a separate editable stroke.");
+    } else if (fashionDialog.target) {
       const stroke = objects[fashionDialog.target];
       if (!stroke || !updateObject(stroke.id, {
         fashion, name, color, size, strokeWidth:size, strokeOpacity:opacity,
@@ -6187,6 +6267,95 @@ function FashionEditor({ guest = false, designer = false }) {
   const closeGarmentLibrary = useCallback(() => {
     setGarmentLibraryOpen(false);
   }, []);
+
+  function openLibrary(){
+    setMobileMenuOpen(false);
+    if(requireCreator()||!signedInUser?.id)return;
+    setPanelDrawerOpen(false);
+    setShowOptions(false);
+    setLibraryOpen(true);
+  }
+
+  function openInspiration(edit=false){
+    setPanelDrawerOpen(false);
+    setMobileMenuOpen(false);
+    setShowOptions(false);
+    setInspiration({editing:edit?selectedImageObject:null});
+  }
+
+  function useInspiration(kind,piece){
+    const state=useFashionEditorStore.getState();
+    if(state.document.id!==documentData.id)throw Error("Reopen Inspiration Studio for this project.");
+    if(kind==="fabric"){
+      const fabrics=state.document.fabricBrushes||[];
+      const existing=fabrics.find(item=>item.src===piece.src);
+      if(!existing){
+        checkFabricEdit(state,null,{...state.document,fabricBrushes:[piece,...fabrics]});
+        state.addFabricBrush(piece);
+        if(!useFashionEditorStore.getState().document.fabricBrushes.some(item=>item.id===piece.id))
+          throw Error("This texture could not be saved. Try a smaller selection.");
+      }
+      const fabric=existing||piece;
+      setFashionDialog({initial:{...fashionPreset(fabric.id),name:fabric.name}});
+      return;
+    }
+    const {src,width,height,base,settings}=piece;
+    if(kind==="warp"){
+      setMockup({source:src,placing:true,inspirationCopy:true});
+      return;
+    }
+    const old=inspiration.editing;
+    const layerId=old?.layerId||state.activeLayerId;
+    const layer=state.layers.find(item=>item.id===layerId);
+    if(!layer||layer.locked||!layer.visible)throw Error("Choose a visible, unlocked layer.");
+    const metadata={inspiration:{base,settings,swatch:piece.swatch,palette:piece.palette,name:piece.name},originalWidth:width,originalHeight:height};
+    if(old){
+      if(state.objects[old.id]!==old||old.locked||selectedImageObject!==old)throw Error("Select the piece again.");
+      const nextWidth=old.width*(width/height)/(old.naturalWidth/old.naturalHeight);
+      const patch={src,source:src,dataUrl:src,imageSource:src,naturalWidth:width,naturalHeight:height,
+        aspectRatio:width/height,width:nextWidth,x:old.x+(old.width-nextWidth)/2,
+        metadata:{...old.metadata,...metadata}};
+      checkFabricEdit(state,{...old,...patch});
+      if(!updateSelectedImage(patch,"Adjust inspiration piece"))throw Error("Unlock this piece first.");
+    }else{
+      const scale=.6*Math.min(state.document.width/width,state.document.height/height);
+      const image=createImageObject({id:crypto.randomUUID(),layerId,
+        asset:{dataUrl:src,naturalWidth:width,naturalHeight:height,mimeType:"image/png",name:"Inspiration piece.png"},
+        bounds:{width:width*scale,height:height*scale,x:(state.document.width-width*scale)/2,y:(state.document.height-height*scale)/2}});
+      image.metadata={...image.metadata,...metadata};
+      checkFabricEdit(state,image);
+      if(!state.addObject(image,{label:"Add inspiration piece"}))throw Error("Could not add this piece.");
+    }
+    setActiveTool(EDITOR_TOOLS.SELECT);
+    showToast(old?"Piece updated.":"Piece added. Select it to resize or edit its finish.");
+  }
+
+  function openBuilder(edit = false) {
+    closeGarmentLibrary();
+    setPanelDrawerOpen(false);
+    setBuilder(edit ? {initial:{
+      object:selectedImageObject, template:selectedClothingTemplate,
+      colours:{...selectedImageObject.metadata?.inactivePanelColours,...selectedClothingColours},
+      artwork:{...selectedImageObject.metadata?.inactivePanelArtwork,...selectedClothingArtwork},
+    }} : {});
+  }
+
+  function applyBuilder(template, colours) {
+    if (!builder.initial) return handleChooseClothingTemplate(template,colours);
+    const current = useFashionEditorStore.getState().objects[builder.initial.object.id];
+    if (current !== builder.initial.object || current !== selectedImageObject) return false;
+    const previous = current.metadata || {};
+    const artwork = builder.initial.artwork;
+    const metadata = createClothingTemplateMetadata(template,colours,artwork);
+    const src = createClothingTemplatePreview(template,metadata.clothingColours,metadata.clothingArtwork);
+    if (!src) return false;
+    const hidden = map => Object.fromEntries(Object.entries(map).filter(([id])=>!Object.hasOwn(template.defaultColours,id)));
+    return updateSelectedImage({
+      src, source:src, dataUrl:src, imageSource:src, fileName:template.fileName, mimeType:"image/svg+xml",
+      metadata:{...previous,...metadata, inactivePanelArtwork:hidden(artwork), inactivePanelColours:hidden(colours),
+        originalFileName:template.fileName, clothingUpdatedAt:new Date().toISOString()},
+    },"Edit modular garment");
+  }
 
   /*=====================================================
     Right Panel Content
@@ -6257,6 +6426,10 @@ function FashionEditor({ guest = false, designer = false }) {
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {rightPanelTab === "layers" && (
           <>
+            {selectedObjectIds.length>0&&<div className="sticky top-0 z-10 flex items-center justify-between gap-1 border-b border-line bg-surface px-3 text-xs">
+              <button type="button" className="min-h-11" onClick={()=>useFashionEditorStore.getState().clearSelection()}>Deselect all</button>
+              <button type="button" className="min-h-11 font-semibold text-action" onClick={()=>removeItems()}>Delete selected ({selectedObjectIds.length})</button>
+            </div>}
             <PanelSection
               title="Layers"
               action={
@@ -6353,14 +6526,8 @@ function FashionEditor({ guest = false, designer = false }) {
                         </button>
                       </div>
 
-                      <div className="mt-2 flex items-center justify-between pl-11 text-[10px] text-muted">
-                        <span>
-                          {layer.objectIds.length} object
-                          {layer.objectIds.length === 1 ? "" : "s"}
-                        </span>
-
-                        <span>{Math.round(layer.opacity * 100)}%</span>
-                      </div>
+                      <LayerItems layer={layer} objects={objects} selected={selectedObjectIds}
+                        onSelect={selectLayerItem} onDelete={removeItems}/>
 
                       {active && (
                         <div className="mt-3 grid grid-cols-4 gap-1.5 [&_button]:min-h-11 [&_button]:text-xs">
@@ -6404,7 +6571,7 @@ function FashionEditor({ guest = false, designer = false }) {
 
                           <button
                             type="button"
-                            disabled={layers.length <= 1}
+                            disabled={layer.locked||(layers.length===1&&!layer.objectIds.length)}
                             onClick={(event) => {
                               event.stopPropagation();
 
@@ -6412,7 +6579,7 @@ function FashionEditor({ guest = false, designer = false }) {
                             }}
                             className="min-h-9 rounded-md bg-subtle py-1.5 text-[10px] text-action hover:bg-surface disabled:opacity-30"
                           >
-                            Delete
+                            {layers.length===1?"Clear":"Delete"}
                           </button>
                         </div>
                       )}
@@ -7057,6 +7224,10 @@ function FashionEditor({ guest = false, designer = false }) {
                     className="flex min-h-9 w-full items-center justify-center rounded-md bg-action px-4 py-3 text-xs font-bold text-on-action transition hover:bg-action focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action hover:text-on-action"
                   >
                     Browse garment library ({CLOTHING_TEMPLATES.length})
+                  </button>
+                  <button type="button" onClick={()=>openBuilder()} disabled={!activeLayer || activeLayer.locked || activeLayer.visible===false}
+                    className="min-h-11 w-full rounded-md border border-line text-xs font-bold text-ink">
+                    Garment Builder
                   </button>
                   <p className="text-[10px] leading-4 text-muted">
                     Select a garment in the modal, choose Place on canvas, then click the canvas once to insert it.
@@ -8138,6 +8309,10 @@ function FashionEditor({ guest = false, designer = false }) {
 
             {activeTool === EDITOR_TOOLS.SELECT && (
               <PanelSection title="Selection">
+                {selectedAccessory&&<div className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-subtle p-2 text-xs">
+                  <strong className="min-w-0 break-words">{selectedAccessory.name}</strong>
+                  <span className="shrink-0 text-muted">{selectedAccessory.kind}</span>
+                </div>}
                 {selectedObjects.length > 0 ? (
                   <div className="space-y-4">
                     <div className="rounded-md border border-line bg-surface p-3">
@@ -8242,6 +8417,15 @@ function FashionEditor({ guest = false, designer = false }) {
 
                         {selectedClothingEditable && (
                           <div className="rounded-md border border-line bg-subtle p-3">
+                            {selectedClothingTemplate.recipe && <button type="button" disabled={selectedImageLocked}
+                              onClick={()=>openBuilder(true)}
+                              className="mb-3 min-h-11 w-full rounded-md bg-action px-3 text-xs font-bold text-on-action disabled:opacity-50">
+                              Edit in Garment Builder
+                            </button>}
+                            <button type="button" disabled={selectedImageLocked} onClick={()=>openFashionBrushes(null,true)}
+                              className="mb-3 min-h-11 w-full rounded-md border border-line text-xs font-semibold">
+                              Fashion brushes · Follow edge
+                            </button>
                             <div className="flex items-start justify-between gap-3">
                               <div className="min-w-0">
                                 <p className="text-xs font-semibold text-action">
@@ -9916,7 +10100,7 @@ function FashionEditor({ guest = false, designer = false }) {
                       <button
                         type="button"
                         onClick={() => {
-                          deleteObjects(selectedObjectIds);
+                          removeItems();
                         }}
                         className="min-h-9 rounded-md bg-subtle px-3 py-2 text-xs font-semibold text-action hover:bg-surface"
                       >
@@ -10435,6 +10619,10 @@ function FashionEditor({ guest = false, designer = false }) {
       {/* Header */}
 
       {!focusMode && <header className="relative z-[70] flex h-14 shrink-0 items-center gap-1 border-b border-line bg-surface px-1 sm:gap-2 sm:px-3 [&_button]:min-h-11">
+        <button type="button" aria-label="Back" title="Back" onClick={goBack} disabled={projectLoading||projectSaving}
+          className="flex min-w-11 shrink-0 items-center justify-center gap-1 rounded-md text-xs hover:bg-subtle disabled:opacity-50">
+          <ArrowLeft size={18}/><span className="hidden 2xl:inline">Back</span>
+        </button>
         <button type="button" onClick={handleOpenCreatorShowcase} title={designer ? "Open Explore" : "Open Creator Showcase"} className="hidden shrink-0 rounded-md px-2 text-xs font-semibold hover:bg-subtle md:block">{designer ? "Explore" : "Showcase"}</button>
         <button type="button" data-guide="my-projects" onClick={handleOpenProjects} disabled={projectLoading || projectSaving} className="hidden shrink-0 rounded-md px-2 text-xs hover:bg-subtle lg:block">My projects</button>
         <div className="min-w-0 flex-1">
@@ -10581,6 +10769,10 @@ function FashionEditor({ guest = false, designer = false }) {
               <button type="button" data-guide="projects" onClick={handleOpenProjects} disabled={projectLoading || projectSaving}
                 className="flex min-h-9 w-full items-center rounded-md px-3 text-left text-sm hover:bg-subtle lg:hidden">My projects</button>
               <button type="button" className="w-full rounded-md px-3 text-left text-sm font-semibold text-action hover:bg-subtle" onClick={openGuide}>Interactive guides</button>
+              {editorViewMode==="2d" && <button type="button" disabled={projectLoading} onClick={()=>openInspiration()}
+                className="min-h-11 w-full rounded-md px-3 text-left text-sm font-semibold text-action hover:bg-subtle">Inspiration Studio</button>}
+              {editorViewMode==="2d" && <button type="button" disabled={projectLoading} onClick={openLibrary}
+                className="min-h-11 w-full rounded-md px-3 text-left text-sm font-semibold hover:bg-subtle">Design library</button>}
               {editorViewMode==="2d" && <button type="button" data-guide="upload" disabled={imageImporting || !activeLayer || activeLayer.locked || activeLayer.visible===false}
                 onClick={()=>{setMobileMenuOpen(false);handleChooseImage("place");}} className="w-full rounded-md px-3 text-left text-sm hover:bg-subtle">Add image</button>}
               <details className="mb-1 border-b border-line text-sm">
@@ -10591,6 +10783,8 @@ function FashionEditor({ guest = false, designer = false }) {
                   <li>Choose a fabric, adjust its size and rotation, then tap Apply fabric.</li>
                   <li>Tap Accessories for individual details. Use Brushes to draw a row of stitches or a zipper.</li>
                   <li>Use two fingers to zoom and pan. Choose Fit to bring the full design back into view.</li>
+                  <li>In Layers, tap the object count to see each item. Tap a name to select it or check several items to delete them together.</li>
+                  <li>Use Undo after deleting. Back leaves the editor after saving signed-in work.</li>
                   <li>Use 3D for supported garments. Save to My Projects before sharing.</li>
                 </ol>
               </details>
@@ -10659,6 +10853,10 @@ function FashionEditor({ guest = false, designer = false }) {
                 Download project file
               </button>
 
+              {editorViewMode==="2d" && highResScale>1 && <button type="button" disabled={exporting} onClick={()=>handleExportPng(true)}
+                className="flex min-h-11 w-full items-center rounded-md px-3 py-1 text-left text-sm text-ink hover:bg-subtle">
+                Export HD PNG · {Math.floor(documentData.width*highResScale)} × {Math.floor(documentData.height*highResScale)}
+              </button>}
               <button
                 type="button"
                 disabled={exporting}
@@ -10755,6 +10953,9 @@ function FashionEditor({ guest = false, designer = false }) {
           {fashionBrush ? fashionBrush.name+" · Adjust" : "Fashion brushes"}</button>}
         {selectedStroke && <button type="button" onClick={()=>openFashionBrushes(selectedStroke)}
           className="shrink-0 rounded-lg px-2 text-xs font-semibold text-action">Edit stroke</button>}
+        {selectedImageObject?.metadata?.inspiration?.base && !selectedImageLocked &&
+          <button type="button" className="min-h-11 shrink-0 rounded-md border border-line px-3 text-xs font-semibold"
+            onClick={()=>openInspiration(true)}>Edit inspiration piece</button>}
         {selectedImageObject?.metadata?.illustrationAccessory && !selectedImageLocked &&
           <button type="button" className="shrink-0 min-h-10 rounded-lg px-2 text-xs font-semibold text-action"
             onClick={()=>setTrimsOpen({accessory:selectedImageObject.metadata.illustrationAccessory,objectId:selectedImageObject.id})}>
@@ -11571,6 +11772,8 @@ function FashionEditor({ guest = false, designer = false }) {
         {!focusMode && editorViewMode === "2d" && ui.leftPanelOpen !== false && (
           <aside aria-label="Drawing tools" className="hidden w-36 shrink-0 flex-col items-center gap-0.5 overflow-x-hidden overflow-y-auto border-r border-line bg-surface p-1.5 md:flex">
             <button type="button" className="min-h-11 w-full shrink-0 rounded-md bg-action text-xs font-semibold text-on-action" data-guide="brushes" onClick={()=>openFashionBrushes()}>Fashion brushes</button>
+            <button type="button" disabled={projectLoading} onClick={()=>openInspiration()} className="min-h-11 w-full shrink-0 rounded-md border border-line text-xs font-semibold">Inspiration Studio</button>
+            <button type="button" disabled={projectLoading} onClick={openLibrary} className="min-h-11 w-full shrink-0 rounded-md border border-line text-xs font-semibold">Design library</button>
             <button type="button" className="min-h-11 w-full shrink-0 rounded-md border border-line bg-subtle text-xs font-semibold" data-guide="accessories" aria-haspopup="dialog" onClick={openAccessories}>Accessories</button>
             {hasToolRail && <MoreCanvasTools desktop {...moreProps}/>}
             {TOOL_DEFINITIONS.map((tool) => (
@@ -11724,6 +11927,7 @@ function FashionEditor({ guest = false, designer = false }) {
               onToolShortcut={handleToolShortcut}
               onToolHint={message => showToast(message,"info")}
               onSaveRequested={handleSaveProject}
+              onDeleteRequested={()=>removeItems()}
               onError={(error) => {
                 console.error(error);
                 setEditorError(error);
@@ -11782,7 +11986,20 @@ function FashionEditor({ guest = false, designer = false }) {
               </div>
             )}
           </div>
-          {floating && editorViewMode==="2d" && <div role="group" aria-label="Floating history"
+          {editorViewMode==="2d"&&activeTool===EDITOR_TOOLS.SELECT&&selectedObjects.length>0&&!projectLoading?
+            <SelectionActions count={selectedObjects.length}
+              blocked={selectedObjects.some(obj=>obj.locked||layers.find(l=>l.id===obj.layerId)?.locked)}
+              onDelete={()=>removeItems()} onDuplicate={()=>duplicateObjects(selectedObjectIds)}
+              onClear={()=>useFashionEditorStore.getState().clearSelection()}
+              onLock={()=>{useFashionEditorStore.getState().setObjectFlag(selectedObjectIds,"locked",true);showToast("Locked. Unlock in Layers.","info");}}
+              onEdit={()=>{
+                if(selectedStroke)return openFashionBrushes(selectedStroke);
+                const accessory=selectedImageObject?.metadata?.illustrationAccessory;
+                if(accessory)return setTrimsOpen({accessory,objectId:selectedImageObject.id});
+                if(selectedImageObject?.metadata?.inspiration?.base)return openInspiration(true);
+                openToolProperties();
+              }}/>:
+          floating && editorViewMode==="2d" && <div role="group" aria-label="Floating history"
             className="absolute bottom-2 right-2 z-20 flex gap-1 rounded-xl bg-surface p-1 shadow-lg">
             <HeaderButton title="Undo last edit" disabled={!canUndo} onClick={undoWithTip} className="min-h-11 w-11"><Undo2 size={18}/></HeaderButton>
             <HeaderButton title="Redo last edit" disabled={!canRedo} onClick={redo} className="min-h-11 w-11"><Redo2 size={18}/></HeaderButton>
@@ -11981,6 +12198,28 @@ function FashionEditor({ guest = false, designer = false }) {
       )}
 
       <React.Suspense fallback={toolFallback}>
+      {pin && !inspiration && editorViewMode==="2d" && !projectLoading &&
+        <aside className={"absolute top-32 z-30 w-32 rounded-lg border border-line bg-surface p-1 shadow-xl sm:w-44 "+(pinRight?"right-3":"left-3 md:left-40")}>
+          <button type="button" className="block w-full" onClick={()=>openInspiration()}>
+            <img className="max-h-[25dvh] w-full object-contain" alt="Open reference board" src={pin.thumbnail}/>
+          </button>
+          <div className="flex justify-between text-xs">
+            <button type="button" className="min-h-11 px-1" onClick={()=>setPinRight(!pinRight)}>Move</button>
+            <button type="button" className="min-h-11 px-1" onClick={()=>setPin(null)}>Unpin</button>
+          </div>
+        </aside>}
+      {libraryOpen && !guest && signedInUser?.id && !projectLoading && <DesignLibrary
+        key={JSON.stringify([signedInUser.id,documentData.id,cloudProjectId])}
+        owner={[designer?"designer":"creator",String(signedInUser.id)]}
+        project={cloudProjectVersion&&cloudProjectId?String(cloudProjectId):null}
+        restricted={!!original} selected={selectedImageObject} capture={captureArtwork}
+        onClose={()=>setLibraryOpen(false)}
+        onInsert={component=>{setLibraryOpen(false);setInspiration({component});}}
+        onPack={!designer&&objectCount?()=>{setLibraryOpen(false);openDesignWorkspace(false,true);}:null}/>}
+      {inspiration && !projectLoading && <InspirationStudio board={board} editing={inspiration.editing} component={inspiration.component}
+        setBoard={items=>{setBoard(items);if(!items.includes(pin))setPin(null);}}
+        selected={/^data:image\/(png|jpeg|webp|avif);base64,/i.test(selectedImageObject?.src)?selectedImageObject.src:null}
+        onPin={setPin} onUse={useInspiration} onColour={setPrimaryColor} onClose={()=>setInspiration(null)}/>}
       {figurePicker && !projectLoading && <IllustrationLibrary guide={figure}
         onClose={() => setFigurePicker(false)}
         onDone={() => {
@@ -11990,11 +12229,11 @@ function FashionEditor({ guest = false, designer = false }) {
           setPanelDrawerOpen(false);
           handleEditorToolSelection(EDITOR_TOOLS.PENCIL);
           window.requestAnimationFrame(fitCanvas);
-          showToast("Draw over your figure. Hide it in Layers or tap Illustration to change it.");
+          showToast("Illustration updated. Tap Illustration to adjust the figure and guides.");
         }}/>}
       {!designer && studioFront && <DesignWorkspace {...studioFront} launched={!studioFront.closed}
         onDismiss={()=>setStudioFront(old=>({...old,closed:true}))}/>}
-      {mockup && <MockupStudio {...mockup} manualOnly={designer} onClose={()=>setMockup(null)} onApply={async (file,state,panels)=>{
+      {mockup && <MockupStudio {...mockup} manualOnly={designer || mockup.inspirationCopy} onClose={()=>setMockup(null)} onApply={async (file,state,panels)=>{
         if(mockup.layout?.linked){
           const saved=await handleMultiRegionArtworkApply(mockup.layout.regions.map(r=>r.id),"studio",
             {objectId:mockup.objectId,state,panels});
@@ -12028,9 +12267,12 @@ function FashionEditor({ guest = false, designer = false }) {
           {mode:"place",placement:{fabricMask,placementWidth:selectedImageObject.width,placementHeight:selectedImageObject.height}}:
           {mode:"replace",objectId:maskImageId,fabricMask})}/>}
       {fashionDialog && <FashionBrushDialog fabrics={documentData.fabricBrushes} initial={fashionDialog.initial} editing={Boolean(fashionDialog.target)}
+        edges={fashionDialog.edges} owner={signedInUser?.id}
         onTrims={settings=>{setFashionDialog(null);setTrimsOpen(settings);}}
         onApply={applyFashionBrush} onClose={()=>setFashionDialog(null)}/>}
       {trimsOpen && <TrimsDialog
+        key={guest?"guest":guideRole+signedInUser?.id}
+        owner={!guest&&signedInUser?.id?guideRole+":"+signedInUser.id:null}
         getOutfit={()=>captureArtwork(trimsOpen.objectId)}
         figure={figure && layers.some(layer=>layer.id===figure.layerId && layer.visible!==false) ? figure : null}
         initial={trimsOpen===true ? null : trimsOpen}
@@ -12042,7 +12284,7 @@ function FashionEditor({ guest = false, designer = false }) {
         regions={selectedClothingArtworkEditable && !selectedImageLocked ? selectedClothingArtworkRegions : []}
         onClose={()=>setTrimsOpen(false)}
         canPin={Boolean(selectedClothingTemplate && getGarment3DConfig(selectedClothingTemplate.id)?.url)}
-        onInsert={async (file,region,accessory,size,position)=>{
+        onInsert={async (file,region,accessory,size,position,trimKey)=>{
           if (region && accessory) {
             const panel=selectedClothingArtworkRegions.find(p=>p.id===region);
             if (!panel || !selectedImageObject || selectedImageLocked) throw new Error("Choose an unlocked garment panel.");
@@ -12078,6 +12320,7 @@ function FashionEditor({ guest = false, designer = false }) {
             const edge = accessory ? Math.max(24,(figure?.height || documentData.height)*size) : null;
             await importImageFile(file,{mode:"place",placement:{
               ...(accessory && {illustrationAccessory:accessory}),
+              ...(trimKey && {trimKey}),
               placementWidth: edge || Math.max(24,width*.16),
               placementHeight: edge || Math.max(24,height*.56),
             }});
@@ -12087,8 +12330,12 @@ function FashionEditor({ guest = false, designer = false }) {
         <GarmentMaskDialog objectId={maskGarmentId} stacks={selectedClothingArtworkLayers} template={selectedClothingTemplate} regions={selectedClothingArtworkRegions}
           colours={selectedClothingColours} artwork={selectedClothingArtwork}
           onApply={handleMultiRegionArtworkApply} onClose={() => setMaskGarmentId(null)} />}
+      {builder && <GarmentBuilder initial={builder.initial} busy={clothingImporting}
+        onClose={()=>setBuilder(null)} onApply={applyBuilder}/>}
       {garmentLibraryOpen && <GarmentTemplateBrowser
         open={garmentLibraryOpen}
+        onBuild={()=>openBuilder()}
+        onEditBuild={selectedClothingTemplate?.recipe && !selectedImageLocked ? ()=>openBuilder(true) : null}
         onMockup={kind=>{closeGarmentLibrary();setMockup({kind});}}
         onClose={closeGarmentLibrary}
         templates={CLOTHING_TEMPLATES}
@@ -12110,7 +12357,9 @@ function FashionEditor({ guest = false, designer = false }) {
               : "border-line bg-surface text-action",
           ].join(" ")}
         >
-          {toast.message}
+          <span role="status">{toast.message}</span>
+          {toast.undoEntry&&toast.undoEntry===history.past.at(-1)&&!history.transaction&&
+            <button type="button" className="ml-3 min-h-11 px-2 underline" onClick={()=>{undo();setToast(null);}}>Undo</button>}
         </div>
       )}
 

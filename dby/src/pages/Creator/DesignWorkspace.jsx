@@ -28,11 +28,12 @@ export default function DesignWorkspace(props){
   return <Studio key={storageKey} {...props} storageKey={storageKey}/>;
 }
 
-function Studio({front,side,back,sketch,fabric,materialSource,storageKey,viewId,launched,onDismiss,rearGuide}){
+function Studio({front,side,back,sketch,fabric,materialSource,storageKey,viewId,launched,onDismiss,rearGuide,startInPack}){
   const [opened,setOpen]=useState(false);
   const open=onDismiss?launched:opened;
   const close=()=>{if(!draft.canClose())return;setOpen(false);onDismiss?.();};
-  const [tab,choose]=useState(tabs[0]);
+  const [tab,choose]=useState(startInPack?tabs[2]:tabs[0]);
+  useEffect(()=>{if(launched&&startInPack)choose(tabs[2]);},[launched,startInPack]);
   // Remember the private job ID in this tab, never signed image links or pixels.
   const viewKey=storageKey+":views";
   const [job,setJob]=useState(()=>{

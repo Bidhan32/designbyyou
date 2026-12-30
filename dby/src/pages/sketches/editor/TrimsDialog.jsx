@@ -1,11 +1,12 @@
-import { fashionBrushes, paintFashion } from "../brushes/StampBrush";
-import { trimFamily } from "../brushes/TrimStyles";
-import {useEffect,useRef,useState} from "react";
+import { paintFashion } from "../brushes/StampBrush";
+import {catalog,findAccessories,readChoices,styles} from "./accessoryCatalog.js";
+import {memo,useEffect,useRef,useState} from "react";
+import {Star} from "lucide-react";
 import useModalFocus from "../../../components/useModalFocus";
 import ShoeFitting from "./ShoeFitting";
 import {imageFile} from "./imageFabric";
 
-import {accessoryKinds,accessories,accessoryById,paintAccessory} from "./IllustrationAccessories";
+import {accessoryKinds,accessoryById,paintAccessory} from "./IllustrationAccessories";
 
 const kinds=["Button","Stud","Zipper","Chain","Lacing","Stitch",...accessoryKinds];
 const symbols={
@@ -20,11 +21,6 @@ const symbols={
   Stitch:<path d="M2 9h4m4 0h4m4 0h4M6 15h4m4 0h4"/>,
 };
 const defaultCounts={Button:1,Stud:6,Zipper:12,Chain:14,Lacing:6,Stitch:8};
-const styles = {
-  Button: fashionBrushes.filter(item=>item.group==="Trims" && trimFamily(item.id)==="Buttons" && item.id!=="button"),
-  Zipper: fashionBrushes.filter(item=>item.id.startsWith("zip-")),
-  Stitch: fashionBrushes.filter(item=>item.group==="Trims" && trimFamily(item.id)==="Stitches"),
-};
 
 // Use the same geometry as the path brush for fixed rows and garment artwork.
 function paintStyle(canvas,settings) {
@@ -120,13 +116,20 @@ function paintTrim(canvas,{kind,colour,count,spacing,bend,holes}){
 }
 
 const defaultAccent="#d4a65a";
-function Swatch({item}) {
+const Swatch=memo(function Swatch({entry}) {
   const ref=useRef(null);
-  useEffect(()=>paintAccessory(ref.current,{...item,accent:defaultAccent},1),[item]);
-  return <canvas ref={ref} aria-hidden="true" className="w-full h-14 object-contain rounded bg-[#ebe4da] p-1"/>;
-}
+  useEffect(()=>{
+    const {kind,item,style}=entry;
+    if(item)return paintAccessory(ref.current,{...item,accent:defaultAccent},1);
+    const settings={kind,style,colour:style?.color||"#b38a51",count:kind==="Button"?1:3,spacing:88,
+      bend:0,holes:4,hardware:"#c1c5cc",slider:style?.id==="zip-half" ? .5 : 0,weight:1,density:1};
+    if(style)paintStyle(ref.current,settings);
+    else paintTrim(ref.current,settings);
+  },[entry]);
+  return <canvas ref={ref} aria-hidden="true" className="w-full h-20 object-contain rounded bg-[#ebe4da] p-1"/>;
+});
 
-export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onBrushes,initial,figure,getOutfit}){
+export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onBrushes,initial,figure,getOutfit,owner}){
   const initialKind=Object.keys(styles).find(key=>styles[key].some(item=>item.id===initial?.id));
   const editing=accessoryById(initial?.accessory?.id);
   const [kind,setKind]=useState(editing?.kind || initialKind || "Button");
@@ -162,6 +165,39 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
   const [region,setRegion]=useState("");
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
+  const [query,setQuery]=useState("");
+  const [list,setList]=useState("");
+  const storageKey=owner?"dby:accessories:v1:"+owner:null;
+  const [choices,setChoices]=useState(()=>readChoices(storageKey));
+  const [temporary,setTemporary]=useState(false);
+  const current=catalog.find(e=>e.kind===kind&&(item?e.item===item:(e.style||null)===style));
+  const starred=choices.stars.includes(current.key);
+  const searching=!!query.trim()||!!list;
+  const results=searching?findAccessories(query,choices[list]):catalog.filter(e=>e.kind===kind);
+  const ready=!searching||results.includes(current);
+  function remember(field,key,remove=false){
+    const keys=choices[field].filter(id=>id!==key);
+    if(!remove)keys.unshift(key);
+    const next={...choices,[field]:field==="recent"?keys.slice(0,12):keys};
+    setChoices(next);
+    if(storageKey)try{window.localStorage.setItem(storageKey,JSON.stringify(next));}catch{setTemporary(true);}
+  }
+  function pick(entry){
+    setQuery("");setList("");setError("");
+    if(current===entry)return;
+    if(kind!==entry.kind)setCount(defaultCounts[entry.kind]);
+    setKind(entry.kind);
+    selectStyle(entry.style||null);
+    choose(entry.item||null);
+    setMirror(false);
+  }
+  function category(label){
+    pick(label===kind?current:catalog.find(e=>e.kind===label));
+  }
+  async function placeShoe(...args){
+    await onInsert(...args);
+    remember("recent","art/"+args[2].id);
+  }
   const canvas=useRef(null);
   const dialog=useModalFocus(true,onClose,!busy);
   useEffect(()=>{
@@ -174,7 +210,8 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
     setBusy(true);setError("");
     try{
       const settings=item ? {id:item.id,colour,accent,mirror} : null;
-      await onInsert(item && region ? null : await imageFile(canvas.current,item?.name || kind),region,settings,item?.size);
+      await onInsert(item && region ? null : await imageFile(canvas.current,current.name),region,settings,item?.size,null,item?null:current.key);
+      remember("recent",current.key);
       onClose();
     }catch(err){setError(err.message);}
     finally{setBusy(false);}
@@ -183,24 +220,48 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
     <section role="dialog" aria-modal="true" aria-label="Accessories and trims" ref={dialog} tabIndex={-1} className="flex max-h-full w-full max-w-xl flex-col rounded-xl bg-surface text-ink">
       {fitting ? <ShoeFitting initial={editing ? initial.accessory : {id:item.id,colour,accent}}
         figure={figure} getOutfit={getOutfit}
-        editing={!!editing} onBack={()=>setFitting(false)} onClose={onClose} onInsert={onInsert} busy={busy} setBusy={setBusy}/> : <>
+        editing={!!editing} onBack={()=>setFitting(false)} onClose={onClose} onInsert={placeShoe} busy={busy} setBusy={setBusy}/> : <>
       <header className="flex shrink-0 items-center justify-between border-b border-line p-2"><h2 className="font-semibold">Accessories &amp; trims</h2><button type="button" disabled={busy} className={control} onClick={onClose}>Cancel</button></header>
       <div className="min-h-0 overflow-y-auto overscroll-contain p-3">
-        {!editing && <div data-guide="trim-types" role="group" aria-label="Accessory type" className="grid grid-cols-3 gap-1 min-[510px]:grid-cols-6">{kinds.map(label=><button type="button" disabled={busy} className={(accessoryKinds.includes(label)?"min-[510px]:col-span-2 ":"")+"flex min-h-14 flex-col items-center justify-center gap-1 rounded-lg border border-line text-xs font-semibold aria-pressed:bg-action aria-pressed:text-on-action"} key={label} aria-pressed={label===kind} onClick={()=>{if(kind===label)return;setKind(label);selectStyle(label==="Stitch"?styles.Stitch[0]:null);setCount(defaultCounts[label]);choose(accessories.find(a=>a.kind===label));setMirror(false);}}>
+        {!editing&&<div className="mb-2 space-y-2">
+          <input type="search" disabled={busy} value={query} aria-label="Search accessories"
+            placeholder="Search by name or type" maxLength={64} onChange={e=>setQuery(e.target.value)}
+            className="min-h-11 w-full rounded-lg border border-line bg-surface px-3 text-base"/>
+          <div className="flex gap-1" role="group" aria-label="Accessory collections">
+            {[["","Browse"],["stars","Favourites"],["recent","Recent"]].map(([key,title])=>
+              <button type="button" key={key} className="min-h-11 flex-1 rounded-lg bg-subtle text-xs font-semibold aria-pressed:bg-action aria-pressed:text-on-action"
+                disabled={busy} aria-pressed={list===key} onClick={()=>{setList(key);if(!key)setQuery("");}}>{title}</button>)}
+          </div>
+        </div>}
+        {!editing && !searching && <div data-guide="trim-types" role="group" aria-label="Accessory type" className="grid grid-cols-3 gap-1 min-[510px]:grid-cols-6">{kinds.map(label=><button type="button" disabled={busy} className={(accessoryKinds.includes(label)?"min-[510px]:col-span-2 ":"")+"flex min-h-14 flex-col items-center justify-center gap-1 rounded-lg border border-line text-xs font-semibold aria-pressed:bg-action aria-pressed:text-on-action"} key={label} aria-pressed={label===kind} onClick={()=>category(label)}>
             <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{symbols[label]}</svg>
             {label}
           </button>)}</div>}
-        {kind==="Shoes" && !editing && <button type="button" disabled={busy}
+        {kind==="Shoes" && !editing && !searching && <button type="button" disabled={busy}
           className={control+" mt-2 w-full bg-action font-semibold text-on-action"} onClick={()=>setFitting(true)}>
           Try on 3D shoes
         </button>}
-        {item && !editing && <div role="group" aria-label={kind+" styles"} className="grid grid-cols-3 min-[420px]:grid-cols-5 gap-1 mt-3 max-h-[min(13rem,32dvh)] overflow-y-auto p-1">
-          {accessories.filter(a=>a.kind===kind).map(a=><button type="button" key={a.id} disabled={busy}
-            onClick={()=>{if(item!==a)choose(a);}} aria-pressed={item===a}
-            className="rounded-lg border border-line p-1 text-xs aria-pressed:border-action aria-pressed:ring-1 aria-pressed:ring-action">
-            <Swatch item={a}/>{a.name}
+        {(results.length>1||searching) && !editing && <div key={list+kind} role="group" aria-label={searching?"Accessory results":kind+" styles"} className="grid grid-cols-2 min-[510px]:grid-cols-3 gap-2 mt-2 max-h-[min(19rem,42dvh)] overflow-y-auto p-1">
+          {results.map(entry=><button type="button" key={entry.key} disabled={busy}
+            onClick={()=>pick(entry)} aria-pressed={entry===current}
+            className="min-w-0 rounded-lg border border-line p-1 text-left aria-pressed:border-action aria-pressed:ring-1 aria-pressed:ring-action">
+            <Swatch entry={entry}/>
+            <span className="mt-1 flex items-center justify-between gap-1 text-xs leading-tight">
+              <strong className="min-w-0 break-words">{entry.name}</strong>
+              <span className="shrink-0 text-[10px] text-muted">{entry.kind}</span>
+            </span>
           </button>)}
+          {!results.length&&<p role="status" className="col-span-full py-4 text-center text-sm">{query.trim()?"No matching accessories.":list==="stars"?"Star an accessory to find it here.":"Used accessories will appear here."}</p>}
         </div>}
+        <div className="mt-2 flex items-center gap-2 rounded-lg bg-subtle px-2 text-sm">
+          <strong aria-live="polite" className="min-w-0 flex-1 break-words">{current.name}</strong>
+          <span className="text-xs text-muted">{kind}</span>
+          <button type="button" aria-label={starred?"Remove from favourites":"Add to favourites"} disabled={busy}
+            aria-pressed={starred} className="grid size-11 shrink-0 place-items-center text-action"
+            onClick={()=>remember("stars",current.key,starred)}><Star size={20} fill={starred?"currentColor":"none"}/></button>
+        </div>
+        {(temporary||!storageKey)&&<p className="mt-1 text-xs text-muted">Favourites and recent items last until you close this picker.</p>}
+        {searching&&!ready&&<p className="mt-1 text-xs">Choose a result or return to Browse to place the current selection.</p>}
         {!editing && (!item || canPin) && !!regions.length && <label className="mt-3 block text-sm">Place on<select aria-label="Place on" value={region} onChange={e=>setRegion(e.target.value)} className={control+" mt-1 w-full bg-surface"}>
           <option value="">Canvas · movable layer</option>
           {regions.map(panel=><option key={panel.id} value={panel.id}>{panel.label} · {item?"3D pin":"garment artwork"}</option>)}
@@ -246,7 +307,7 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
           className="mt-3 min-h-11 w-full rounded-lg bg-subtle text-sm font-semibold text-action">Draw along a path · Fashion brushes</button>}
       </div>
       {error && <p className="px-3 text-sm text-red-600" role="alert">{error}</p>}
-      <button type="button" className={control+" m-2 shrink-0 bg-action text-on-action"} disabled={busy} data-guide="trim-place" onClick={insert}>{busy?"Preparing…":editing?"Apply changes":region && item?"Place in 3D":region?"Add to garment":"Place on canvas"}</button>
+      <button type="button" className={control+" m-2 shrink-0 bg-action text-on-action"} disabled={busy||!ready} data-guide="trim-place" onClick={insert}>{busy?"Preparing…":editing?"Apply changes":region && item?"Place in 3D":region?"Add to garment":"Place on canvas"}</button>
       </>}
     </section>
   </div>;

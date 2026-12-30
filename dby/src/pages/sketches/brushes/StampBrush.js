@@ -1,3 +1,4 @@
+import { coutureFamily, coutureStamp, coutureTrims } from "./CoutureTrims.js";
 import { extraTrims, buttonStamp, stitchStamp, zipperStroke } from "./TrimStyles.js";
 import { isCustomFabric } from "./CustomFabric.js";
 import { textiles, shading, paintTextile, paintShade } from "./TextileBrush.js";
@@ -19,6 +20,7 @@ export const fashionBrushes = [
   ["button", "Four-hole buttons", 32, 2, "#394a52"],
   ["snap", "Metal snaps", 22, 1.65, "#a6aab1"],
   ...extraTrims,
+  ...coutureTrims,
 ].map(([id,name,size,pitch,color]) => ({id,name,size,pitch,color,group:"Trims",opacity:1,spacing:1}))
   .concat(textiles,shading);
 
@@ -50,7 +52,8 @@ export function repeatAlong(points, pitch, visit) {
   const count = clamp(Math.round(length / pitch), 0, 2500);
   const step = count ? length / count : pitch;
   let segment = 1;
-  for (let i = 0; i <= count; i++) {
+  const closed = count>1 && nodes[0].x===nodes.at(-1).x && nodes[0].y===nodes.at(-1).y;
+  for (let i = 0; i <= count-(closed?1:0); i++) {
     const at = count ? i * step : length / 2;
     while (segment < nodes.length-1 && nodes[segment].length < at) segment++;
     const a = nodes[segment-1], b = nodes[segment];
@@ -63,6 +66,11 @@ export function paintFashion(ctx, points, settings) {
   const {id, size, spacing, color, tile} = settings;
   const preset = fashionPreset(id);
   if (!preset || !points.length || (isCustomFabric(id) && !tile)) return;
+  if (preset.group==="Trims" && settings.reverse) {
+    const reversed=[];
+    for(let i=points.length-2;i>=0;i-=2) reversed.push(points[i],points[i+1]);
+    points=reversed;
+  }
   const width = clamp(Number(size) || preset.size, 2, 300);
   const pitch = width * preset.pitch * clamp(Number(spacing) || 1, .55, 3);
   ctx.save();
@@ -98,6 +106,14 @@ export function paintFashion(ctx, points, settings) {
     if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = weight; ctx.stroke(); }
   }
   const dark = "rgba(12,15,20,.64)", light = "rgba(255,255,255,.8)";
+  // Draw one uninterrupted base so rounded stamp ends never break up the leather.
+  if ((id==="strap" || id==="piping") && points.length>=4) {
+    ctx.beginPath();
+    ctx.moveTo(points[0],points[1]);
+    for(let i=2;i<points.length;i+=2)ctx.lineTo(points[i],points[i+1]);
+    ctx.strokeStyle=dark;ctx.lineWidth=width;ctx.stroke();
+    ctx.strokeStyle=color||preset.color;ctx.lineWidth=width*.91;ctx.stroke();
+  }
   if (id === "open") {
     // Separate ribbons leave the underlying fabric visible between the teeth.
     for (const sign of [-1,1]) {
@@ -133,7 +149,9 @@ export function paintFashion(ctx, points, settings) {
     if (!round) ctx.rotate(angle);
     ctx.scale(width,width);
     const span = Math.min(3,step/width);
-    if (id.startsWith("btn-")) {
+    if (coutureFamily(id)) {
+      coutureStamp(ctx,id,color || preset.color,span,index,line,oval,points.length<4);
+    } else if (id.startsWith("btn-")) {
       buttonStamp(ctx,id,color,line,oval);
     } else if (id.startsWith("seam-")) {
       stitchStamp(ctx,id,color,span,index,threadWeight,line,oval);

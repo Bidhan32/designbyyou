@@ -19,7 +19,8 @@ import React, {
   useState,
 } from "react";
 
-import { Circle, Group, Layer, Line, Rect, Stage } from "react-konva";
+import { Circle, Group, Layer, Line, Rect, Stage, Shape } from "react-konva";
+import { paintScene } from "./illustrationScene.js";
 
 import LayerRenderer from "../layers/LayerRenderer";
 import { needsBackdrop } from "../brushes/ShadingBrush";
@@ -627,6 +628,7 @@ function EditorCanvas(
     onViewportChange = null,
 
     onSaveRequested = null,
+    onDeleteRequested = null,
     onToolShortcut = null,
   onToolHint = null,
 
@@ -678,6 +680,8 @@ function EditorCanvas(
   const onViewportChangeRef = useRef(onViewportChange);
 
   const onSaveRequestedRef = useRef(onSaveRequested);
+  const deleteRequest = useRef(onDeleteRequested);
+  deleteRequest.current=onDeleteRequested;
 
   const onTextEditStartRef = useRef(onTextEditStart);
 
@@ -2197,7 +2201,10 @@ function EditorCanvas(
       if (key === "delete" || key === "backspace") {
         event.preventDefault();
 
-        deleteObjects();
+        if(!event.repeat){
+          if(deleteRequest.current)deleteRequest.current();
+          else deleteObjects();
+        }
 
         return;
       }
@@ -2591,7 +2598,11 @@ function EditorCanvas(
               perfectDrawEnabled={false}
             />
 
+            {documentData.illustrationScene && documentData.illustrationScene!=="plain" &&
+              <Shape listening={false} perfectDrawEnabled={false} width={documentWidth} height={documentHeight}
+                sceneFunc={ctx=>paintScene(ctx._context,documentWidth,documentHeight,documentData.illustrationScene)}/>}
             <Group name="fashion-editor-document-guides" listening={false}>
+              <FigureGuides zoom={zoom}/>
               {ui.showGrid && (
                 <DocumentGrid
                   width={documentWidth}
@@ -2738,6 +2749,19 @@ const ForwardedEditorCanvas = forwardRef(EditorCanvas);
 ForwardedEditorCanvas.displayName = "EditorCanvas";
 
 export default memo(ForwardedEditorCanvas);
+
+function FigureGuides({zoom}) {
+  const figure=useFashionEditorStore(state=>Object.values(state.objects).find(item=>
+    item.metadata?.croquis?.guides && item.id===item.metadata.croquis.guideId && item.visible!==false &&
+    state.layers.some(layer=>layer.id===item.layerId && layer.visible!==false)));
+  if(!figure || figure.metadata.croquis.pose==="Upload")return null;
+  const {width,height,x,y,rotation,scaleX,scaleY}=figure;
+  return <Group {...{x,y,rotation,scaleX,scaleY}} listening={false}>
+    {[94,136,175,225,360,540].map(at=><Line key={at}
+      points={[-width*.2,height*at/600,width*1.2,height*at/600]}
+      stroke="#937135" opacity={.8} strokeWidth={1/zoom} dash={[5/zoom,4/zoom]}/>)}
+  </Group>;
+}
 
 function PenAnchors({ zoom }) {
   const layers = useFashionEditorStore(state => state.layers);

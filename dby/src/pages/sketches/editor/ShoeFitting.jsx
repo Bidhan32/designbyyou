@@ -141,7 +141,7 @@ export default function ShoeFitting({initial,editing,onBack,onClose,onInsert,bus
             <select className={field+" block w-full"} value={settings.id} onChange={e=>{
               const item=choices.find(a=>a.id===e.target.value);
               change({id:item.id,colour:item.colour,...fitSettings(item.id,{...settings,heelMm:undefined})});
-            }}>{choices.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select>
+            }}>{choices.map(item=><option key={item.id} value={item.id}>{item.name} · {item.kind}</option>)}</select>
           </label>
           <div className="grid grid-cols-3 gap-1">{["pair","left","right"].map(side=>
             <button type="button" key={side} aria-pressed={settings.side===side} className={button+" capitalize"}

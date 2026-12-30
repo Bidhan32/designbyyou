@@ -21,6 +21,23 @@ async function transaction(mode, operation) {
   });
 }
 export const draftStorage = {
+  async libraryItems(prefix) {
+    const db=await open();
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction("drafts","readonly"), rows=[];
+      const range=IDBKeyRange.bound(prefix,prefix+"\uffff");
+      const request=tx.objectStore("drafts").openCursor(range);
+      tx.onabort=()=>reject(tx.error || Error("Could not read library"));
+      tx.oncomplete=()=>resolve(rows.sort((a,b)=>b.created-a.created));
+      request.onsuccess=()=>{
+        const cursor=request.result;
+        if(!cursor)return;
+        const {key,name,thumbnail,created}=cursor.value;
+        rows.push({key,name,thumbnail,created});
+        cursor.continue();
+      };
+    });
+  },
   put: row => transaction("readwrite", store => store.put(row)),
   remove: key => transaction("readwrite", store => store.delete(key)),
   get: key => transaction("readonly", store => store.get(key)),

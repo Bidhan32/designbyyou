@@ -138,6 +138,8 @@ export default function GarmentTemplateBrowser({
   canInsert = true,
   onChoose,
   onMockup,
+  onBuild,
+  onEditBuild,
 }) {
   const [selectedId, setSelectedId] = useState(() => currentTemplateId || "");
   const [query, setQuery] = useState("");
@@ -267,6 +269,14 @@ export default function GarmentTemplateBrowser({
 
   const renderControls = (inDialog = false) => (
     <div className="space-y-3">
+      {onBuild && <button type="button" onClick={onBuild} disabled={!canInsert || busy || importing}
+        className="min-h-11 w-full rounded-lg bg-action px-3 py-2 text-sm font-bold text-on-action disabled:opacity-50">
+        Garment Builder · Mix and match
+      </button>}
+      {onEditBuild && <button type="button" onClick={onEditBuild} disabled={busy || importing}
+        className="min-h-11 w-full rounded-lg border border-line px-3 py-2 text-sm font-semibold">
+        Edit selected garment
+      </button>}
       {onMockup && <div>
         <h3 className="mb-2 text-xs font-semibold text-muted">Photo mockups · Paint &amp; Liquify</h3>
         <div className="grid grid-cols-2 gap-2">

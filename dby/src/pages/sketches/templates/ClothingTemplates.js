@@ -1,5 +1,6 @@
 import { enrichGarmentTemplate } from "./GarmentTemplateRegistry.js";
 import { validPanelBox } from "../editor/garmentMask.js";
+import { flatPanels, modularBox, readRecipe } from "./ModularGarment.js";
 
 /*
 =========================================================
@@ -710,6 +711,8 @@ function normaliseArtworkEntry(value) {
 }
 
 function getArtworkBox(templateId, regionId) {
+  const recipe=readRecipe(templateId);
+  if (recipe) return modularBox(regionId,recipe);
   const templateBoxes =
     CLOTHING_ARTWORK_BOXES[String(templateId || "").trim()] || {};
 
@@ -3899,6 +3902,25 @@ export const CLOTHING_TEMPLATES = Object.freeze([
 Template Lookup
 =========================================================*/
 
+function modularTemplate(id, recipe) {
+  const panels = ["front","back"].flatMap(view => flatPanels(recipe, view));
+  const defaultColours = Object.fromEntries(panels.map(p => [p.id, "#ffffff"]));
+  return {
+    id, recipe, label: "Modular garment", fileName: id + ".svg",
+    description: "Change the cut in Garment Builder or edit colours and fabrics below.",
+    views: ["front","back"], dualView: true, editableColours: true, editableArtwork: true,
+    defaultColours, colourRegions: panels.map(({id, view, label, group}) => ({id, view, label, group})),
+    createSvg(colours, artwork) {
+      const c = normaliseColourMap(colours, defaultColours);
+      const render = view => panels.filter(p => p.view===view).map(p =>
+        editableRegionPath(id,artwork,p.id,c[p.id],p.d,{strokeWidth:2.25}) +
+        (p.detail ? `<path d="${p.detail}" fill="none" stroke="${SEAM_COLOUR}" stroke-width="1.4"/>` : "")
+      ).join("");
+      return createDualViewSvg({front:render("front"),back:render("back"),label:"Modular garment"});
+    },
+  };
+}
+
 export function getClothingTemplate(templateId) {
   const requestedId = String(templateId || "").trim();
 
@@ -3906,9 +3928,9 @@ export function getClothingTemplate(templateId) {
     return null;
   }
 
-  return (
-    CLOTHING_TEMPLATES.find((template) => template.id === requestedId) || null
-  );
+  const recipe = readRecipe(requestedId);
+  if (recipe) return modularTemplate(requestedId,recipe);
+  return CLOTHING_TEMPLATES.find((template) => template.id === requestedId) || null;
 }
 
 /*=========================================================

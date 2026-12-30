@@ -32,7 +32,7 @@ export function figurePlacement(figure){
 }
 
 export function footAnchors(pose){
-  const profile=pose==="Profile", walk=pose==="Runway", back=pose==="Back";
+  const profile=pose==="Profile", walk=pose==="Runway" || pose==="Back runway", back=pose==="Back" || pose==="Back runway";
   return [1,-1].map(sign=>{
     const mirrored=sign===1;
     const shift=profile?(mirrored?-16:-18):walk?(mirrored?52:29):0;

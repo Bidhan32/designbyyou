@@ -1,5 +1,5 @@
 import { previewPng } from "../../../components/fashionPreview";
-import { CLOTHING_TEMPLATES } from "../templates/ClothingTemplates";
+import { CLOTHING_TEMPLATES, getClothingTemplate } from "../templates/ClothingTemplates";
 import { PATTERN_REPEAT_MODES } from "../tools/PatternTool";
 import {
   CLOTHING_GROUP_LABELS,
@@ -548,10 +548,7 @@ function resolveClothingTemplate(image) {
   const explicitTemplateId = String(metadata.clothingTemplateId || "").trim();
 
   if (explicitTemplateId) {
-    const explicitTemplate =
-      CLOTHING_TEMPLATES.find(
-        (template) => template.id === explicitTemplateId,
-      ) || null;
+    const explicitTemplate = getClothingTemplate(explicitTemplateId);
 
     if (explicitTemplate) {
       return explicitTemplate;

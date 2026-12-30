@@ -2,6 +2,7 @@ import {textiles,textileTile} from "../sketches/brushes/TextileBrush.js";
 import {getPatternLayers} from "../sketches/editor/GarmentPatternLayers.js";
 import {colour,swatches,validHex} from "./packFabrics.js";
 import {makePage} from "./packPages.js";
+import {finishes} from "../sketches/brushes/SurfaceFinish.js";
 
 const caption=value=>String(value||"").replace(/[-_]+/g," ").trim().slice(0,80);
 export function editorMaterials(objects,layers,brushes=[],selected=null){
@@ -43,6 +44,15 @@ export function editorMaterials(objects,layers,brushes=[],selected=null){
   for(const item of selected?[selected]:Object.values(objects)){
     if(!item||item.visible===false||item.opacity===0||!visible.has(item.layerId))continue;
     const meta=item.metadata||{};
+    const piece=meta.inspiration;
+    if(piece?.base){
+      const id=piece.settings?.finish;
+      const finish=Object.hasOwn(finishes,id)?finishes[id]:"Original";
+      const placement=caption(piece.name)||"Inspiration piece";
+      const shades=Array.isArray(piece.palette)?piece.palette.filter(validHex).slice(0,7):[];
+      sample(piece.swatch||item.src,finish+" finish",placement,shades[0]);
+      for(const hex of shades)addColour(placement,hex);
+    }
     if(item.fashion?.id&&item.strokeOpacity!==0)brush(item.fashion.id,item.color,"Brushwork");
     for(const [part,hex] of Object.entries(meta.clothingColours||{}))addColour(caption(part),hex);
     for(const [part,stack] of Object.entries(meta.clothingArtworkLayers||{})){

@@ -1,5 +1,6 @@
 import { fabricFamilies, fabricFamily, isSheer } from "../brushes/TextileBrush";
 import { trimFamily } from "../brushes/TrimStyles";
+import { trimGroups } from "../brushes/CoutureTrims";
 import { blendModes, samplesArtwork, shapedShade } from "../brushes/ShadingBrush";
 import { memo, useLayoutEffect, useEffect, useRef, useState } from "react";
 import useModalFocus from "../../../components/useModalFocus";
@@ -54,8 +55,17 @@ const Preview = memo(function Preview({ settings, tile, large = false }) {
     className="block max-h-[min(80px,12dvh)] w-full rounded-lg bg-gradient-to-br from-[#faf8f4] to-[#dedbd6]"/>;
 });
 
-export default function FashionBrushDialog({ initial, fabrics = [], editing, onApply, onClose, onTrims }) {
+export default function FashionBrushDialog({ initial, fabrics = [], editing, onApply, onClose, onTrims, edges=[], owner }) {
   const dialog = useModalFocus(true,onClose);
+  const storageKey="dby:brushes:v1:"+(owner||"guest");
+  const [edgeIndex,setEdgeIndex]=useState(0);
+  const [presetName,setPresetName]=useState("");
+  const [favourites,setFavourites]=useState(()=>{
+    try {
+      const saved=JSON.parse(window.localStorage.getItem(storageKey)||"[]");
+      return saved.filter(item=>fashionBrushes.some(p=>p.id===item?.id)).slice(0,40);
+    } catch {return [];}
+  });
   const [value,setValue] = useState(() => ({
     ...fashionBrushes[0], spacing:1, opacity:1, straight:false,
     strength:initial?.id==="blur" ? Math.min(1,(initial.spacing ?? 1)/2) : .5, ...initial,
@@ -73,6 +83,25 @@ export default function FashionBrushDialog({ initial, fabrics = [], editing, onA
   const [pending,setPending] = useState(null);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
+  function saveFavourites(next) {
+    try {
+      window.localStorage.setItem(storageKey,JSON.stringify(next));
+      setFavourites(next);
+      setError("");
+    } catch {setError("Browser storage is unavailable. You can still use the brush.");}
+  }
+  function saveBrush(){
+    const preset=fashionPreset(value.id);
+    const settings={id:preset.id};
+    for(const key of ["size","spacing","opacity","straight","color","hardware","slider","weight","fabricAngle","blendMode","flip","light","taper","lightPosition","strength","reverse"]){
+      if(value[key]!==undefined) settings[key]=value[key];
+    }
+    const label=presetName.trim().slice(0,36)||preset.name;
+    const next=favourites.filter(item=>item.label!==label);
+    if(next.length>=40)return setError("Remove a favourite before saving another.");
+    saveFavourites([{...settings,label},...next]);
+    setPresetName("");
+  }
   const library = pending ? [pending,...fabrics] : fabrics;
   const selected = library.find(item=>item.id===value.id);
   const family = group === "Trims" ? trimFamily(value.id) : null;
@@ -166,10 +195,12 @@ export default function FashionBrushDialog({ initial, fabrics = [], editing, onA
               className="min-h-11 rounded-md text-xs font-medium aria-pressed:bg-surface aria-pressed:text-action aria-pressed:shadow"
               onClick={()=>selectTextile(label)}>{label}</button>)}
           </div>}
-          {family && <div role="group" aria-label="Trim type" className="grid grid-cols-4 gap-1 px-2 pb-1">
-            {["Zippers","Stitches","Buttons","Details"].map(label=>
+          {family && <div role="group" aria-label="Trim type" className="grid shrink-0 grid-cols-3 gap-1 px-2 pb-1 min-[370px]:grid-cols-5">
+            {["Zippers","Stitches","Buttons","Details",...trimGroups].map(label=>
               <button key={label} type="button" aria-pressed={family===label} onClick={()=>selectFamily(label)}
-                className="min-h-11 rounded-md text-xs font-medium aria-pressed:bg-surface aria-pressed:text-action aria-pressed:shadow">{label}</button>)}
+                className="min-h-11 rounded-md text-[11px] font-medium aria-pressed:bg-surface aria-pressed:text-action aria-pressed:shadow">
+                {label==="Folds"?"Ruffles & pleats":label}
+              </button>)}
           </div>}
           {items.length>2 && <p className="shrink-0 px-3 text-[11px] text-muted min-[520px]:hidden">Swipe for more styles <span aria-hidden="true">&rarr;</span></p>}
           <div data-guide="presets" ref={list} role="group" aria-label={group+" brushes"} className="relative flex min-h-0 max-[519px]:shrink-0 snap-x gap-2 overflow-x-auto overscroll-contain p-2 pt-1 min-[520px]:grid min-[520px]:max-h-[55dvh] min-[520px]:grid-cols-2 sm:grid-cols-3 min-[520px]:content-start min-[520px]:overflow-y-auto">
@@ -193,6 +224,25 @@ export default function FashionBrushDialog({ initial, fabrics = [], editing, onA
           <div className="sticky top-0 z-10 bg-surface py-1">
             <Sample large settings={value} src={selected?.src}/>
           </div>
+          {family && <>
+            <label className="flex min-h-11 items-center gap-2 text-xs font-semibold">
+              <input type="checkbox" checked={!!value.reverse} onChange={e=>change({reverse:e.target.checked})}/>
+              Reverse direction
+            </label>
+            {!!edges.length && !editing && <div className="space-y-1 rounded-lg bg-subtle p-2 text-xs">
+              <label className="block font-semibold">Follow garment edge
+                <select className="mt-1 block min-h-11 w-full rounded-md border border-line bg-surface px-2"
+                  value={edgeIndex} onChange={e=>setEdgeIndex(Number(e.target.value))}>
+                  {edges.map(({label},i)=><option key={i} value={i}>{label}</option>)}
+                </select>
+              </label>
+              <button type="button" disabled={busy} className="min-h-11 w-full rounded-md bg-action font-bold text-on-action"
+                onClick={()=>{try {onApply(value,null,false,edges[edgeIndex]);}catch(e){setError(e.message);}}}>
+                Apply along edge
+              </button>
+              <p>Creates a separate stroke. Reapply after changing the garment shape.</p>
+            </div>}
+          </>}
           <div className="flex gap-1 rounded-lg bg-subtle p-1">
             {["Freehand","Straight"].map((mode,i)=><button key={mode} type="button" aria-pressed={value.straight===Boolean(i)}
               className="min-h-11 flex-1 rounded-md text-xs font-semibold aria-pressed:bg-surface aria-pressed:shadow"
@@ -229,6 +279,20 @@ export default function FashionBrushDialog({ initial, fabrics = [], editing, onA
           {textile && range("fabricAngle","Fabric rotation",-180,180,1,"°",0)}
           {mixer && range("strength","Strength",.01,1,.01,"%",.5)}
           {range("opacity","Opacity",.01,1,.01,"%")}
+          <details className="text-xs">
+            <summary className="cursor-pointer py-3 font-semibold">Favourites on this device ({favourites.length})</summary>
+            {!isCustomFabric(value.id) && <div className="space-y-1">
+              <input className="min-h-11 w-full rounded-md border border-line bg-surface px-2" maxLength={36}
+                value={presetName} placeholder={value.name} aria-label="Favourite name" onChange={e=>setPresetName(e.target.value)}/>
+              <button type="button" onClick={saveBrush} className="min-h-11 w-full rounded-md border border-line">Save current settings</button>
+            </div>}
+            {favourites.map((item,i)=><div key={i} className="flex items-center gap-1 border-b border-line">
+              <button type="button" className="min-h-11 min-w-0 flex-1 truncate text-left"
+                onClick={()=>setValue({...fashionPreset(item.id),straight:false,...item})}>{item.label}</button>
+              <button type="button" aria-label={"Remove "+item.label} className="min-h-11 px-2 text-muted"
+                onClick={()=>saveFavourites(favourites.filter((_,j)=>j!==i))}>Remove</button>
+            </div>)}
+          </details>
           <p className="text-xs text-muted">{selected ? "Uses the original fabric colours. Adjust repeat size to scale the print. Applying saves this brush in this project." : group==="Fabrics" ? "Use brush to paint freely or Fill panel to cover a closed Pencil, Pen or Line outline on this layer." :
             mixer ? (value.id==="smudge" ? "Drag across a colour boundary to pull paint along your stroke. Samples visible artwork beneath it." : "Brush across an edge to soften the visible artwork beneath this stroke.") :
             shapedShade(value.id) ? "Draw along the fabric. Flip light to change which side catches the light." :

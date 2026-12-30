@@ -33,8 +33,21 @@ test("shared trim controls preview, apply and insert new styles", async t => {
     assert.ok(btn,label);
     await act(async()=>btn.click());
   };
-  let current;
-  await act(async()=>root.render(h(Brushes,{initial:{},onApply:settings=>current=settings})));
+  let current,edge;
+  await act(async()=>root.render(h(Brushes,{initial:{},edges:[{label:"Front hem"}],owner:"creator",
+    onApply:(settings,_fabric,_panel,selected)=>{current=settings;edge=selected;}})));
+  await click("Ruffles & pleats");
+  await click("Layered ruffle");
+  await act(async()=>document.querySelector('input[type="checkbox"]').click());
+  await click("Save current settings");
+  await click("Hardware");
+  await click("Eyelets");
+  await click("Layered ruffle");
+  await click("Apply along edge");
+  assert.equal(edge.label,"Front hem");
+  assert.equal(current.id,"tiers");
+  assert.equal(current.reverse,true);
+  assert.equal(JSON.parse(window.localStorage.getItem("dby:brushes:v1:creator"))[0].id,"tiers");
   for(const [category,name,id] of [["Stitches","Flatlock","seam-flat"],["Buttons","Wood button","btn-wood"],["Zippers","Half-open","zip-half"]]){
     await click(category);
     await click(name);
@@ -43,8 +56,8 @@ test("shared trim controls preview, apply and insert new styles", async t => {
   }
   assert.equal(document.querySelector('[aria-label="Opening"]').value,"0.5");
   let inserted,returned;
-  await act(async()=>root.render(h(Accessories,{initial:current,onBrushes:settings=>returned=settings,regions:[{id:"front",label:"Front"}],onClose(){},
-    onInsert(file,region,settings,size){inserted={file,region,settings,size};}})));
+  await act(async()=>root.render(h(Accessories,{owner:"creator:8",initial:current,onBrushes:settings=>returned=settings,regions:[{id:"front",label:"Front"}],onClose(){},
+    onInsert(file,region,settings,size,_position,trimKey){inserted={file,region,settings,size,trimKey};}})));
   assert.equal(document.querySelector('[aria-label="Accessory style"]').value,"zip-half");
   assert.equal(document.querySelector('[aria-label="Place on"]').value,"");
   assert.equal(document.querySelectorAll('[aria-label="Accessory type"] button').length,9);
@@ -60,7 +73,7 @@ test("shared trim controls preview, apply and insert new styles", async t => {
   for (const [kind,style] of [["Button","btn-heart"],["Stitch","seam-chain"],["Zipper","zip-two"]]) {
     await click(kind);
     await select(style);
-    renders.add(document.querySelector("canvas").toDataURL());
+    renders.add(document.querySelector('[aria-label="Trim preview"]').toDataURL());
   }
   assert.equal(renders.size,3);
   await select("front");
@@ -70,6 +83,7 @@ test("shared trim controls preview, apply and insert new styles", async t => {
   });
   assert.equal(inserted?.region,"front");
   assert.equal(inserted.file.type,"image/png");
+  assert.equal(inserted.trimKey,"Zipper/zip-two");
   assert.ok(inserted.file.size>100);
   const previews=new Set();
   for(const kind of ["Shoes","Jewellery","Decorations"]){
@@ -104,6 +118,31 @@ test("shared trim controls preview, apply and insert new styles", async t => {
   assert.equal(inserted.region,"");
   assert.equal(inserted.settings.id,"pump");
   assert.equal(inserted.size,.075);
+  const results=()=>document.querySelector('[aria-label="Accessory results"]');
+  const search=async term=>{
+    const field=document.querySelector('[aria-label="Search accessories"]');
+    await act(async()=>{
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set.call(field,term);
+      field.dispatchEvent(new Event("input",{bubbles:true}));
+    });
+  };
+  await act(async()=>document.querySelector('[aria-label="Add to favourites"]').click());
+  await click("Favourites");
+  assert.equal(results().querySelectorAll("button").length,1);
+  assert.match(results().textContent,/Pointed pumpShoes/);
+  await click("Recent");
+  assert.match(results().textContent,/Two-way zipperZipper/);
+  await click("Browse");
+  await search("pearl necklace");
+  assert.match(results().textContent,/Pearl strandJewellery/);
+  await search("missing style");
+  assert.ok(document.querySelector('[data-guide="trim-place"]').disabled);
+  await search("wood button");
+  await click("Wood button");
+  assert.equal(document.querySelector('[aria-label="Accessory style"]').value,"btn-wood");
+  await click("Favourites");
+  await click("Pointed pump");
+  await click("Mirror");
   const saved=JSON.parse(JSON.stringify(inserted.settings));
   const mirrored=preview();
   await act(()=>root.render(h(Accessories,{key:"edit",initial:{accessory:saved},onClose(){},
@@ -113,6 +152,11 @@ test("shared trim controls preview, apply and insert new styles", async t => {
   assert.equal(preview(),before);
   await apply();
   assert.deepEqual(inserted.settings,{...saved,mirror:false});
+  for(const [owner,count] of [["creator:8",1],["designer:8",0]]){
+    await act(async()=>root.render(h(Accessories,{key:owner,owner,onClose(){}})));
+    await click("Favourites");
+    assert.equal(results().querySelectorAll("button").length,count);
+  }
   assert.deepEqual(errors,[]);
 });
 
@@ -131,6 +175,9 @@ test("placed illustration accessories retain their colours and position across u
   const obj=createImageObject({id:"shoe",layerId:"art",bounds:{x:23,y:42,width:86,height:60},
     asset:{dataUrl:"data:image/png;base64,AAAA",illustrationAccessory:settings}});
   state().addObject(obj);
+  const trim=createImageObject({id:"trim",layerId:"art",bounds:{x:0,y:0,width:30,height:45},
+    asset:{dataUrl:"data:image/png;base64,AAAA",trimKey:"Button/btn-wood"}});
+  assert.equal(trim.metadata.trimKey,"Button/btn-wood");
   state().undo();
   assert.ok(!state().objects.shoe);
   state().redo();

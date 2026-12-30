@@ -19,6 +19,7 @@ test("guest controls require login, then restore the editable design without a g
     absWorkingDir:require("node:path").resolve(__dirname,".."),
     stdin:{contents:`
       export {default as Editor} from "./src/pages/sketches/editor/FashionEditor";
+      export {draftStorage} from "./src/pages/sketches/editor/localDrafts";
       export {default as Comparison} from "./src/pages/sketches/editor/DesignComparison";
       export {default as GuestDesignReturn} from "./src/pages/auth/GuestDesignReturn";
       export {useFashionEditorStore as store} from "./src/pages/sketches/useFashionEditorStore";
@@ -32,7 +33,7 @@ test("guest controls require login, then restore the editable design without a g
         ? 'export default new Proxy({},{get(_,key){if(global.allowSave && key==="post") return async (path,body)=>{global.requests.push({path,body});return {data:{data:{id:123,version:1}}}};global.requests.push(key);throw Error("Unexpected request")}})'
         : `export default function Stub(){return null}
            export function useAuth(){return {user:global.editorUser || null}}
-           export function useConfirmation(){return async()=>true}
+           export function useConfirmation(){return async options=>{global.lastConfirmation=options;return !global.cancelEditorAction}}
            export function useToolHandoff(){}
            export function prepareHandoff(){}
            export function prepareModelHandoff(){}
@@ -54,6 +55,14 @@ test("guest controls require login, then restore the editable design without a g
     const compact = {matches:true,addEventListener(_,listener){this.update=listener;},removeEventListener(){}};
     window.matchMedia = query => query.includes("max-width: 1023px") ? compact : {matches:false,addEventListener(){},removeEventListener(){}};
     await mount(true);
+    await click("Garment");
+    const builderButton = [...document.querySelectorAll('[aria-label="DesignByYou garment catalog"] button')]
+      .find(button=>button.textContent.includes("Garment Builder"));
+    assert.ok(builderButton,"Mobile garment catalog includes the builder");
+    await act(async()=>builderButton.click());
+    assert.equal(document.querySelector("dialog[open] h2").textContent,"Garment Builder");
+    await act(async()=>document.querySelector("dialog[open] header button").click());
+    assert.equal(document.querySelector("dialog[open]"),null);
     const trigger = document.querySelector('[title="Toggle tool options"]');
     const options = () => document.getElementById("editor-tool-options");
     assert.equal(options(),null);
@@ -172,6 +181,12 @@ test("guest controls require login, then restore the editable design without a g
       store.getState().setDocumentName("Guest jacket");
       store.getState().addObject({id:"seam",type:"line",points:[12,24,64,90],stroke:"#333333",strokeWidth:4});
     });
+    global.cancelEditorAction=true;
+    await click("Back");
+    assert.equal(global.lastConfirmation?.label,"Leave without saving");
+    assert.equal(window.location.pathname,"/try/fashion-editor");
+    assert.ok(store.getState().objects.seam);
+    delete global.cancelEditorAction;
     await act(async()=>new Promise(resolve=>setTimeout(resolve,1700)));
     const dialog=document.querySelector("#guest-access-title").closest("dialog");
     for (const key of ["ctrlKey","metaKey"]) {
@@ -262,6 +277,58 @@ test("guest controls require login, then restore the editable design without a g
     assert.equal(global.requests[0].path,"/designer/editor-projects");
     assert.deepEqual(global.requests[0].body.project_data.objects.collar.points,[10,20,50,60]);
     assert.equal(window.location.pathname,"/designer/fashion-editor/123");
+    const sourceCanvas=document.createElement("canvas");
+    sourceCanvas.width=60;sourceCanvas.height=90;
+    sourceCanvas.getContext("2d").fillRect(0,0,60,90);
+    const originalSource=sourceCanvas.toDataURL();
+    const browserImage=global.Image;
+    global.Image=class extends require("canvas").Image {async decode(){}};
+    await act(async()=>store.getState().addObject({type:"image",id:"inspire",src:originalSource,width:60,height:90}));
+    await click("File");
+    await click("Inspiration Studio");
+    await click("Use selected image");
+    const studio=()=>document.querySelector('[aria-label="Inspiration Studio"]');
+    await act(async()=>{
+      const select=studio().querySelector("select");
+      select.value="beetle";
+      select.dispatchEvent(new window.Event("change",{bubbles:true}));
+    });
+    await click("Add editable piece");
+    const placed=()=>Object.values(store.getState().objects).find(item=>item.metadata?.inspiration);
+    assert.equal(placed().metadata.inspiration.settings.finish,"beetle");
+    assert.notEqual(placed().src,originalSource);
+    assert.equal(store.getState().objects.inspire.src,originalSource);
+    const storage=mod.exports.draftStorage;
+    const savedMethods={...storage},library=new Map();
+    Object.assign(storage,{
+      libraryItems:async prefix=>[...library.values()].filter(row=>row.key.startsWith(prefix)),
+      put:async row=>library.set(row.key,row),
+      get:async key=>library.get(key)
+    });
+    await click("Design library");
+    const inputName=document.querySelector('[aria-label="Library name"]');
+    await act(async()=>{
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set.call(inputName,"Collar");
+      inputName.dispatchEvent(new window.Event("input",{bubbles:true}));
+    });
+    await click("Save component");
+    assert.equal(library.size,1);
+    assert.match([...library.keys()][0],/designer-1/);
+    assert.doesNotMatch(document.querySelector('[aria-label="Design library"]').textContent,/Technical Pack/);
+    await click("Use copy");
+    await click("Add editable piece");
+    assert.equal(Object.values(store.getState().objects).filter(o=>o.metadata?.inspiration).length,2);
+    Object.assign(storage,savedMethods);
+    await act(async()=>{store.getState().undo();store.getState().selectObjects([placed().id]);});
+    await click("Edit inspiration piece");
+    await click("Reset effects");
+    await click("Apply changes");
+    assert.equal(placed().metadata.inspiration.settings.finish,"plain");
+    await act(async()=>store.getState().undo());
+    assert.equal(placed().metadata.inspiration.settings.finish,"beetle");
+    await act(async()=>store.getState().undo());
+    await act(async()=>store.getState().undo());
+    global.Image=browserImage;
     await click("Fashion brushes");
     await click("Fabrics");
     await click("Lace");
@@ -322,19 +389,40 @@ test("guest controls require login, then restore the editable design without a g
     assert.equal(store.getState().brush.opacity,.43);
     global.Path2D = class {};
     const getContext=window.HTMLCanvasElement.prototype.getContext;
-    window.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, {get:()=>()=>{}});
+    window.HTMLCanvasElement.prototype.getContext = function(...args){
+      return this.width===180 ? getContext.apply(this,args) : new Proxy({}, {get:()=>()=>{}});
+    };
     window.HTMLCanvasElement.prototype.toDataURL = () => "data:image/png;base64,AA==";
     await click("Illustration");
     await click("Runway");
+    await click("Gallery");
+    for (const label of ["Mirror drawing","Proportion guides"]) {
+      const input=[...document.querySelectorAll("label")].find(el=>el.textContent.trim()===label).querySelector("input");
+      await act(async()=>input.click());
+    }
     await click("Start drawing");
     const figure = () => Object.values(store.getState().objects).find(obj=>obj.metadata?.croquis);
     assert.equal(figure().metadata.croquis.pose,"Runway");
+    assert.equal(figure().metadata.croquis.guides,true);
+    assert.equal(store.getState().document.illustrationScene,"gallery");
+    assert.equal(store.getState().symmetry.enabled,true);
     assert.equal(store.getState().activeTool,"pencil");
     await click("Illustration");
     await click("Remove figure");
     assert.equal(figure(),undefined);
     assert.ok(store.getState().objects.collar);
     const openLayers=()=>act(async()=>document.querySelector('nav [data-guide="layers"]').click());
+    const guestState=store.getState;
+    assert.equal(guestState().layers.length,1);
+    await act(async()=>guestState().setObjectFlag(["collar"],"locked",true));
+    await openLayers();
+    await click("Clear");
+    assert.equal(global.lastConfirmation.label,"Clear layer");
+    assert.deepEqual(Object.keys(guestState().objects),["collar"]);
+    assert.equal(guestState().layers.length,1);
+    await act(async()=>{guestState().undo();guestState().undo();});
+    assert.ok(guestState().objects.testfold&&!guestState().objects.collar.locked);
+    await act(async()=>document.querySelector('aside [aria-label="Close panel"]').click());
     await act(async()=>{
       store.getState().setActiveTool("select");
       store.getState().selectObjects(["testfold"]);
@@ -346,6 +434,47 @@ test("guest controls require login, then restore the editable design without a g
     await openLayers();
     await click("Release clipping mask");
     assert.equal(active().clipTo,null);
+    const tap=async selector=>{
+      const el=document.querySelector(selector);
+      assert.ok(el,selector);
+      await act(async()=>el.click());
+    };
+    const state=store.getState;
+    await act(async()=>{
+      state().addObject({id:"alpha",name:"Alpha",type:"line",points:[0,0,20,35]});
+      state().addObject({id:"beta",name:"Beta",type:"line",points:[0,20,50,35]});
+      state().clearSelection();
+    });
+    await tap('[data-layer-id="'+active().id+'"] [aria-expanded]');
+    await tap('[aria-label="Hide Alpha"]');
+    assert.equal(state().objects.alpha.visible,false);
+    await tap('[aria-label="Show Alpha"]');
+    await tap('[aria-label="Lock Alpha"]');
+    assert.equal(state().objects.alpha.locked,true);
+    assert.ok(document.querySelector('[aria-label="Delete Alpha"]').disabled);
+    assert.equal(state().deleteLayer(active().id),false);
+    await tap('[aria-label="Unlock Alpha"]');
+    await tap('[aria-label="Add to selection Alpha"]');
+    await tap('[aria-label="Add to selection Beta"]');
+    global.cancelEditorAction=true;
+    await click("Delete selected (2)");
+    assert.equal(global.lastConfirmation.label,"Delete 2 items");
+    assert.ok(state().objects.alpha&&state().objects.beta);
+    delete global.cancelEditorAction;
+    await click("Delete selected (2)");
+    assert.ok(!state().objects.alpha&&!state().objects.beta);
+    await tap('[role="status"] + button.underline');
+    assert.ok(state().objects.alpha&&state().objects.beta);
+    await tap('[aria-label="Select Alpha"]');
+    await tap('[aria-label="Selection actions"] [aria-label="Delete selected"]');
+    assert.ok(!state().objects.alpha&&state().objects.beta);
+    await tap('[role="status"] + button.underline');
+    assert.ok(state().objects.alpha);
+    await tap('[aria-label="Back"]');
+    assert.equal(window.location.pathname,"/designer/fashion-editor/123");
+    assert.ok(state().persistence.dirty);
+    assert.match(document.body.textContent,/could not be saved/);
+    delete global.lastConfirmation;
     window.HTMLCanvasElement.prototype.getContext=getContext;
     const snapshot=background=>({background,width:40,height:40,image:Object.assign(document.createElement("canvas"),{width:40,height:40})});
     const before=snapshot("#ff0000"),after=snapshot("#0000ff");
