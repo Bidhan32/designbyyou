@@ -1,5 +1,6 @@
 import test from "node:test";
-import { studLayout, studBrushes } from "../src/pages/sketches/editor/decorativeStuds.js";
+import { studLayout, studBrushes, paintStudRow } from "../src/pages/sketches/editor/decorativeStuds.js";
+import { canCommitTrim } from "../src/pages/sketches/editor/trimRecipe.js";
 import { repeatAlong, fashionPath, fashionBrushes, paintFashion } from "../src/pages/sketches/brushes/StampBrush.js";
 import { createBrushSettingsFromPreset } from "../src/pages/sketches/brushes/BrushPresets.js";
 import { textileTile, textiles, fabricFamilies, isSheer, repeatSize } from "../src/pages/sketches/brushes/TextileBrush.js";
@@ -7,6 +8,26 @@ import { drawFabric, drawFabricLayers } from "../src/pages/sketches/editor/image
 import { useFashionEditorStore } from "../src/pages/sketches/useFashionEditorStore.js";
 import assert from "node:assert/strict";
 import { newPack, campaignPrompt, viewForm } from "../src/pages/Creator/studioDesign.js";
+
+test("delayed trim saves reject changed, deselected, locked or hidden targets",()=>{
+  const target={id:"belt",layerId:"waist"};
+  const state={layers:[{id:"waist"}],objects:{belt:target},selectedObjectIds:["belt"]};
+  assert.ok(canCommitTrim(state,target));
+  for(const changes of [{objects:{belt:{...target}}},{selectedObjectIds:[]},{layers:[]},
+    {layers:[{id:"waist",locked:true}]},{layers:[{id:"waist",visible:false}]}]){
+    assert.equal(canCommitTrim({...state,...changes},target),false);
+  }
+});
+
+test("large trim previews are bounded without downsampling placed artwork",async()=>{
+  const {createCanvas}=await import("canvas");
+  const opts={stud:{id:"star"},finish:"Silver",colour:"#bfc7d1",count:14,spacing:144,mode:"circle"};
+  const preview=createCanvas(1,1),output=createCanvas(1,1);
+  paintStudRow(preview,{...opts,maxEdge:600});
+  paintStudRow(output,opts);
+  assert.ok(Math.max(preview.width,preview.height)<=600);
+  assert.ok(output.width>preview.width*2);
+});
 
 test("garment laces render distinct editable paths and keep hardware and cord settings",async()=>{
   const {createCanvas}=await import("canvas");

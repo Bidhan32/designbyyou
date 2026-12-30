@@ -289,7 +289,9 @@ test("shared trim controls preview, apply and insert new styles", async t => {
     await click("Favourites");
     assert.equal(results().querySelectorAll("button").length,count);
   }
+  let commits=0;
   const trimProps={onClose(){},onInsert(file,region,settings,size,position,trimKey,recipe){
+    commits++;
     inserted={file,region,settings,trimKey,recipe};
   }};
   for(const recipe of [
@@ -301,7 +303,22 @@ test("shared trim controls preview, apply and insert new styles", async t => {
     const original=preview();
     assert.equal(document.querySelector('[data-guide="trim-place"]').textContent,"Apply changes");
     assert.ok(!document.querySelector('[aria-label="Place on"]'));
-    await apply();
+    const target=document.querySelector('[aria-label="Trim preview"]');
+    target.setPointerCapture=()=>{};
+    const send=(type,x,y)=>act(()=>target.dispatchEvent(Object.assign(new Event(type,{bubbles:true}),
+      {pointerId:42,isPrimary:true,button:0,clientX:x,clientY:y,pointerType:"touch"})));
+    await send("pointerdown",50,50);
+    await send("pointermove",25,80);
+    assert.notEqual(preview(),original);
+    await send("pointercancel",25,80);
+    assert.equal(preview(),original);
+    const previous=commits;
+    await act(async()=>{
+      const submit=document.querySelector('[data-guide="trim-place"]');
+      submit.click();submit.click();
+      for(let i=0;i<100&&commits===previous;i++)await new Promise(resolve=>setTimeout(resolve,10));
+    });
+    assert.equal(commits,previous+1);
     assert.deepEqual(inserted.recipe,recipe);
     const layer={id:"detail",source:original,trimRecipe:recipe,rotation:20,scale:.5};
     const panel=mod.exports.normalizeRegionArtworkStack(JSON.parse(JSON.stringify({logos:[layer]})));

@@ -187,7 +187,7 @@ const GarmentBuilder = React.lazy(() => import("./GarmentBuilder"));
 const FashionEditorBookingModal = React.lazy(() => import("./FashionEditorBookingModal"));
 const EditorShowcaseDialog = React.lazy(() => import("./EditorShowcaseDialog"));
 const EditorPreviewDialog = React.lazy(() => import("./EditorPreviewDialog"));
-import {trimRecipe} from "./trimRecipe.js";
+import {trimRecipe,canCommitTrim} from "./trimRecipe.js";
 import {waistBand} from "../brushes/GarmentLaces.js";
 const TrimsDialog = React.lazy(() => import("./TrimsDialog"));
 const MockupStudio = React.lazy(() => import("./MockupStudio"));
@@ -3731,11 +3731,12 @@ function FashionEditor({ guest = false, designer = false }) {
             throw new Error("The selected image cannot be replaced.");
           }
 
+          if(operation?.trimRecipe&&!canCommitTrim(state,operation.target))throw Error("The trim changed. Reopen it before applying edits.");
           if (operation?.fabricMask) checkFabricEdit(state,{
             ...currentObject,src:asset.dataUrl,source:asset.dataUrl,dataUrl:asset.dataUrl,imageSource:asset.dataUrl,
             metadata:{...currentObject.metadata,fabricMask:operation.fabricMask},
           });
-          updateObject(
+          const changed=updateObject(
             currentObject.id,
             {
               src: asset.dataUrl,
@@ -3787,6 +3788,7 @@ function FashionEditor({ guest = false, designer = false }) {
             operation?.illustrationAccessory || operation?.trimRecipe ? "Edit accessory" : operation?.mockup ? "Edit paint layers" : operation ? "Apply image fabric" : "Replace image",
           );
 
+          if(operation?.trimRecipe&&!changed)throw Error("Could not update this trim. Check its layer and try again.");
           showToast(operation?.illustrationAccessory || operation?.trimRecipe ? "Accessory updated." : operation?.mockup ? "Artwork applied." : operation ? "Fabric applied." : "Image replaced.");
 
           return;
@@ -4971,6 +4973,7 @@ function FashionEditor({ guest = false, designer = false }) {
         // Read current metadata AFTER awaiting the file, avoiding outdated
         // stacks when several images have been added to the same region.
         const liveObject = liveState.objects[originalObjectId];
+        if(recipe&&!canCommitTrim(liveState,selectedImageObject))return false;
         const rawLayers = liveObject?.metadata?.clothingArtworkLayers || {};
         const rawArtwork = liveObject?.metadata?.clothingArtwork || {};
         const { flattenRegionArtworkStack, normalizeRegionArtworkStack } =
@@ -5017,9 +5020,11 @@ function FashionEditor({ guest = false, designer = false }) {
         );
         if (garmentLayerRevisionRef.current.get(jobKey) !== version)
           return false;
-        const selectedNow = useFashionEditorStore.getState().selectedObjectIds;
+        const latest=useFashionEditorStore.getState();
+        const selectedNow = latest.selectedObjectIds;
         if (selectedNow.length !== 1 || selectedNow[0] !== originalObjectId)
           return false;
+        if(recipe&&!canCommitTrim(latest,liveObject))return false;
         const nextArtwork = { ...rawArtwork };
         if (flattened) nextArtwork[regionId] = flattened;
         else delete nextArtwork[regionId];
@@ -10970,7 +10975,7 @@ function FashionEditor({ guest = false, designer = false }) {
             onClick={()=>openInspiration(true)}>Edit inspiration piece</button>}
         {trimRecipe(selectedImageObject?.metadata?.trimRecipe) && !selectedImageLocked &&
           <button type="button" className="shrink-0 min-h-11 rounded-lg px-2 text-xs font-semibold text-action"
-            onClick={()=>setTrimsOpen({recipe:selectedImageObject.metadata.trimRecipe,objectId:selectedImageObject.id})}>
+            onClick={()=>setTrimsOpen({target:selectedImageObject,recipe:selectedImageObject.metadata.trimRecipe,objectId:selectedImageObject.id})}>
             Edit trim
           </button>}
         {selectedImageObject?.metadata?.illustrationAccessory && !selectedImageLocked &&
@@ -12012,7 +12017,7 @@ function FashionEditor({ guest = false, designer = false }) {
               onEdit={()=>{
                 if(selectedStroke)return openFashionBrushes(selectedStroke);
                 if(trimRecipe(selectedImageObject?.metadata?.trimRecipe))
-                  return setTrimsOpen({recipe:selectedImageObject.metadata.trimRecipe,objectId:selectedImageObject.id});
+                  return setTrimsOpen({target:selectedImageObject,recipe:selectedImageObject.metadata.trimRecipe,objectId:selectedImageObject.id});
                 const accessory=selectedImageObject?.metadata?.illustrationAccessory;
                 if(accessory)return setTrimsOpen({accessory,objectId:selectedImageObject.id});
                 if(selectedImageObject?.metadata?.inspiration?.base)return openInspiration(true);
@@ -12297,7 +12302,7 @@ function FashionEditor({ guest = false, designer = false }) {
           if(!edge)showToast("Draw on the canvas to place studs along your stroke.");
         }}
         key={trimsOpen.panelId||trimsOpen.objectId||(guest?"guest":guideRole+signedInUser?.id)}
-        onEditPanel={(region,logo)=>setTrimsOpen({recipe:logo.trimRecipe,panelId:logo.id,region,objectId:selectedImageObject.id})}
+        onEditPanel={(region,logo)=>setTrimsOpen({target:selectedImageObject,recipe:logo.trimRecipe,panelId:logo.id,region,objectId:selectedImageObject.id})}
         owner={!guest&&signedInUser?.id?guideRole+":"+signedInUser.id:null}
         getOutfit={()=>captureArtwork(trimsOpen.objectId)}
         figure={figure && layers.some(layer=>layer.id===figure.layerId && layer.visible!==false) ? figure : null}
@@ -12308,14 +12313,14 @@ function FashionEditor({ guest = false, designer = false }) {
         canPin={Boolean(selectedClothingTemplate && getGarment3DConfig(selectedClothingTemplate.id)?.url)}
         onInsert={async (file,region,accessory,size,position,trimKey,recipe)=>{
           if(trimsOpen.recipe){
-            if(!recipe||trimsOpen.objectId!==selectedImageObject?.id||selectedImageLocked)
+            if(!recipe||!canCommitTrim(useFashionEditorStore.getState(),trimsOpen.target)||selectedImageLocked)
               throw Error("Select the unlocked accessory again.");
             if(trimsOpen.panelId){
               if(!await handle3DArtworkUpload(trimsOpen.region,"image",file,recipe,trimsOpen.panelId))
                 throw Error("Select the garment again to edit this trim.");
               return;
             }
-            return importImageFile(file,{mode:"replace",objectId:trimsOpen.objectId,trimKey,trimRecipe:recipe});
+            return importImageFile(file,{mode:"replace",objectId:trimsOpen.objectId,target:trimsOpen.target,trimKey,trimRecipe:recipe});
           }
           if (region && accessory) {
             const panel=selectedClothingArtworkRegions.find(p=>p.id===region);

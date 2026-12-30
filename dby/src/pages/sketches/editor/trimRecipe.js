@@ -1,6 +1,13 @@
 import {studs,studFinishes} from "./decorativeStuds.js";
 import {garmentLaces} from "../brushes/GarmentLaces.js";
 
+// A different object instance means the editor replaced or revised the target.
+export function canCommitTrim(state,target){
+  if(!target||state.objects[target.id]!==target||target.locked||target.visible===false)return false;
+  if(state.selectedObjectIds.length!==1||state.selectedObjectIds[0]!==target.id)return false;
+  return state.layers.some(layer=>layer.id===target.layerId&&!layer.locked&&layer.visible!==false);
+}
+
 // Old image-only placements stay untouched. Never feed unbounded project values to a canvas.
 export function trimRecipe(raw){
   if(raw?.version!==1)return null;

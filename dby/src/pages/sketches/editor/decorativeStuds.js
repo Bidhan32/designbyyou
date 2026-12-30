@@ -172,12 +172,12 @@ export function studLayout(count,spacing,mode="straight",sweep=120){
   });
 }
 
-export function paintStudRow(canvas,{stud,finish,colour,accent,count,spacing,size=42,mode, sweep,align}){
+export function paintStudRow(canvas,{stud,finish,colour,accent,count,spacing,size=42,mode, sweep,align,maxEdge=3840}){
   const points=studLayout(count,spacing,mode,sweep);
   const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
   const left=Math.min(...xs)-48,top=Math.min(...ys)-52;
   const width=Math.ceil(Math.max(...xs)+48-left),height=Math.ceil(Math.max(...ys)+52-top);
-  const ratio=Math.min(2,3840/Math.max(width,height),Math.sqrt(3000000/(width*height)));
+  const ratio=Math.min(2,Math.min(3840,maxEdge)/Math.max(width,height),Math.sqrt(3000000/(width*height)));
   canvas.width=Math.ceil(width*ratio);
   canvas.height=Math.ceil(height*ratio);
   const c=canvas.getContext("2d");
