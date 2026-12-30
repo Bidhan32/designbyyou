@@ -17,12 +17,16 @@ test("shared trim controls preview, apply and insert new styles", async t => {
   const result = await build({
     stdin:{contents:`
       export {default as Brushes} from "./FashionBrushDialog";
+      export {default as FabricPicker} from "./FabricPicker";
+      export {default as PanelFabric} from "./PanelFabric";
+      export {normalizeRegionArtworkStack} from "./Garment3DTextures";
+      export {editorMaterials} from "../../Creator/editorPackMaterials";
       export {default as Accessories} from "./TrimsDialog";
     `,resolveDir:path.resolve(__dirname,"../src/pages/sketches/editor")},
     bundle:true,platform:"node",packages:"external",jsx:"automatic",write:false,format:"cjs",
     plugins:[{name:"unused-image", setup(b){
       b.onResolve({filter:/objects\/ImageObject$/},()=>({path:"image",namespace:"stub"}));
-      b.onLoad({filter:/.*/,namespace:"stub"},()=>({contents:"export function useCachedImage(){}"}));
+      b.onLoad({filter:/.*/,namespace:"stub"},()=>({contents:"export function useCachedImage(){return {}}"}));
     }}],
   });
   const mod={};
@@ -157,6 +161,64 @@ test("shared trim controls preview, apply and insert new styles", async t => {
     await click("Favourites");
     assert.equal(results().querySelectorAll("button").length,count);
   }
+  const upload={id:"fabric-test",name:"My red silk",src:"data:image/png;base64,AA=="};
+  let custom;
+  await act(async()=>root.render(h(Brushes,{owner:"creator:8",fabrics:[upload],initial:{id:"linen",name:"Linen",color:"#ff0000"},
+    onApply:(_,fabric)=>{custom=fabric;},onClose(){}})));
+  await act(async()=>document.querySelector('[aria-label="Add fabric to favourites"]').click());
+  await click("My Fabrics");
+  await click("My red silk");
+  await click("Use brush");
+  assert.equal(custom,upload);
+  for(const [owner,count] of [["creator:8",1],["designer:8",0]]){
+    await act(async()=>root.render(h(mod.exports.FabricPicker,{key:owner,owner,onChoose(){}})));
+    await click("Favourites");
+    assert.equal(document.querySelectorAll('img[loading="lazy"]').length,count);
+    assert.equal(document.querySelectorAll("canvas").length,0);
+    if(count){
+      await act(async()=>document.querySelector("img").dispatchEvent(new Event("error")));
+      assert.equal(document.querySelectorAll("canvas").length,1);
+    }
+  }
+  let batch;
+  await act(async()=>root.render(h(mod.exports.PanelFabric,{owner:"creator:8",regions:["front","back"],
+    setBusy(){},onApply(...args){batch=args;return true;}})));
+  await click("Choose fabric");
+  await click("Favourites");
+  await click("Linen");
+  await click("Apply fabric to 2 panels");
+  const [ids,kind,{tile,panels}]=batch;
+  assert.deepEqual(ids,["front","back"]);
+  assert.equal(kind,"pattern");
+  assert.match(tile,/^data:image\/png;base64,/);
+  assert.equal(panels.front.fabric.id,"linen");
+  assert.deepEqual(panels.front,panels.back);
+  const fabric={...panels.front.fabric,finish:{shine:24,gap:11,accent:"#123456",privateField:"ignore"}};
+  const stack=mod.exports.normalizeRegionArtworkStack({pattern:{...panels.front,source:tile,fabric,rotation:35,opacity:0.6}});
+  assert.equal(stack.pattern.fabric.finish.privateField,undefined);
+  assert.equal(stack.pattern.fabric.finish.shine,24);
+  const back=mod.exports.normalizeRegionArtworkStack(JSON.parse(JSON.stringify(stack)));
+  back.pattern.rotation=90;
+  const hidden={pattern:{...stack.pattern,hidden:true}};
+  const obj={layerId:"a",metadata:{clothingArtworkLayers:{front:stack,back,hidden}}};
+  const pack=mod.exports.editorMaterials({obj},[{id:"a"}]);
+  assert.deepEqual(Object.values(pack.images),[tile]);
+  assert.equal(pack.pages[0].fabric.name,"Linen");
+  assert.equal(pack.pages[0].fabric.placement,"front, back");
+  assert.match(pack.pages[0].note,/front.*shine 24%.*angle 35°.*opacity 60%\nback.*angle 90°/);
+  assert.ok(pack.pages[1].colours.some(c=>c.hex==="#123456"));
+  await act(async()=>root.render(h(mod.exports.PanelFabric,{owner:"creator:8",uploads:[upload],regions:["front"],
+    setBusy(){},onApply(...args){batch=args;return true;}})));
+  await click("My Fabrics");
+  assert.ok(document.querySelector("img").src===upload.src);
+  const customFabric={id:upload.id,name:upload.name};
+  const panel=mod.exports.normalizeRegionArtworkStack({pattern:{source:upload.src,fabric:customFabric}});
+  assert.deepEqual(panel.pattern.fabric,customFabric);
+  const mask={layers:[{settings:{tile:upload.src,fabric:customFabric,opacity:77,scale:11}}]};
+  const materials=mod.exports.editorMaterials({obj:{layerId:"a",metadata:{fabricMask:mask,clothingArtworkLayers:{front:panel}}}},[{id:"a"}]);
+  assert.equal(materials.pages[0].fabric.name,upload.name);
+  assert.equal(materials.pages[0].fabric.placement,"front, Image mask");
+  assert.match(materials.pages[0].note,/Image mask.*repeat 11%.*opacity 77%/);
   assert.deepEqual(errors,[]);
 });
 

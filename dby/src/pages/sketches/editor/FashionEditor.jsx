@@ -733,6 +733,7 @@ function FashionEditor({ guest = false, designer = false }) {
   const [saveConflict, setSaveConflict] = useState(false);
   const cloudCreateKey = useRef(null);
   const guideRole=guest?"guest":designer?"designer":"creator";
+  const fabricOwner=!guest&&signedInUser?.id?guideRole+":"+signedInUser.id:null;
   const guidePrefs=useGuidePreferences(guideRole,signedInUser?.id,"editor");
   function undoWithTip(){
     undo();
@@ -6193,7 +6194,7 @@ function FashionEditor({ guest = false, designer = false }) {
       } : {},
     });
   }
-  function applyFashionBrush({id, name, color, size, spacing, opacity, straight, hardware, slider, weight, fabricAngle=0,
+  function applyFashionBrush({id, name, color, size, spacing, opacity, straight, hardware, slider, weight, finish, fabricAngle=0,
     blendMode="source-over", flip=false, light=id==="gloss"?"#ffffff":"#fff4dc", taper=.55,
     lightPosition=1, strength=.5, reverse=false}, fabric, panel=false, edge=null) {
     if (fabric) {
@@ -6218,6 +6219,7 @@ function FashionEditor({ guest = false, designer = false }) {
     else if (fashionPreset(id)?.group==="Shading") fashion.blendMode=blendMode;
     if (shapedShade(id)) Object.assign(fashion,{light,flip,taper,lightPosition});
     if (fashionPreset(id)?.group==="Fabrics") fashion.fabricAngle=fabricAngle;
+    if(finish&&fashionPreset(id)?.group==="Fabrics"&&!isCustomFabric(id))fashion.finish=finish;
     if (id.startsWith("zip-")) {
       if (hardware) fashion.hardware = hardware;
       if (slider != null && id !== "zip-two") fashion.slider = slider;
@@ -6246,7 +6248,7 @@ function FashionEditor({ guest = false, designer = false }) {
         fashion, color, size, opacity, minimumSize:3, maximumSize:fashionPreset(id).group==="Trims" ? 100 : 300,
       });
       if (panel) {
-        setFillSettings({mode:"solid",fillType:"solid",color,opacity,panelFabric:{id,name,spacing,fabricAngle}});
+        setFillSettings({mode:"solid",fillType:"solid",color,opacity,panelFabric:{id,name,spacing,fabricAngle,finish:fashion.finish}});
         handleEditorToolSelection(EDITOR_TOOLS.FILL);
         showToast("Tap inside a closed drawing to fill it with "+name+".");
       } else {
@@ -8483,7 +8485,7 @@ function FashionEditor({ guest = false, designer = false }) {
                               regions={selectedClothingColourRegions}
                               disabled={selectedImageLocked}
                               onApply={handleMultiRegionClothingColourChange}
-                              onApplyArtwork={handleMultiRegionArtworkApply}
+                              uploads={documentData.fabricBrushes} fabricOwner={fabricOwner} onApplyArtwork={handleMultiRegionArtworkApply}
                               onTransferArtwork={handleRegionArtworkTransfer}
                               onEditText={handleEditGarmentText}
                               onEditPattern={handleEditGarmentPattern}
@@ -11972,7 +11974,7 @@ function FashionEditor({ guest = false, designer = false }) {
                       if(item)updateSelectedImage({metadata:{...item.metadata,meshPulls,
                         clothingUpdatedAt:new Date().toISOString()}},meshPulls.length?"Reshape 3D garment":"Reset garment shape");
                     }}
-                    onMultiRegionArtworkApply={handleMultiRegionArtworkApply}
+                    uploads={documentData.fabricBrushes} fabricOwner={fabricOwner} onMultiRegionArtworkApply={handleMultiRegionArtworkApply}
                     onArtworkTransfer={handleRegionArtworkTransfer}
                     onManageArtwork={handleManageGarmentArtwork}
                     garmentObjectId={selectedImageObject?.id || ""}
@@ -12258,7 +12260,7 @@ function FashionEditor({ guest = false, designer = false }) {
           showToast("Sketch created. Drag an anchor to reshape, or tap the line to add one.");
           return true;
         }}/>}
-      {maskImageId && selectedImageObject?.id === maskImageId && <ImageFabricDialog
+      {maskImageId && selectedImageObject?.id === maskImageId && <ImageFabricDialog uploads={documentData.fabricBrushes} owner={fabricOwner}
         saved={selectedImageObject.metadata?.fabricMask}
         placeCopy={Boolean(selectedImageObject.metadata?.paintStudio)}
         source={selectedImageObject.src || selectedImageObject.dataUrl || selectedImageObject.source || selectedImageObject.imageSource || selectedImageObject.asset?.dataUrl}
@@ -12266,7 +12268,7 @@ function FashionEditor({ guest = false, designer = false }) {
         onApply={(file,fabricMask)=>importImageFile(file,selectedImageObject.metadata?.paintStudio?
           {mode:"place",placement:{fabricMask,placementWidth:selectedImageObject.width,placementHeight:selectedImageObject.height}}:
           {mode:"replace",objectId:maskImageId,fabricMask})}/>}
-      {fashionDialog && <FashionBrushDialog fabrics={documentData.fabricBrushes} initial={fashionDialog.initial} editing={Boolean(fashionDialog.target)}
+      {fashionDialog && <FashionBrushDialog fabricOwner={fabricOwner} fabrics={documentData.fabricBrushes} initial={fashionDialog.initial} editing={Boolean(fashionDialog.target)}
         edges={fashionDialog.edges} owner={signedInUser?.id}
         onTrims={settings=>{setFashionDialog(null);setTrimsOpen(settings);}}
         onApply={applyFashionBrush} onClose={()=>setFashionDialog(null)}/>}
@@ -12327,7 +12329,7 @@ function FashionEditor({ guest = false, designer = false }) {
           }
         }}/>}
       {maskGarmentId && maskGarmentId === selectedImageObject?.id && selectedClothingArtworkEditable &&
-        <GarmentMaskDialog objectId={maskGarmentId} stacks={selectedClothingArtworkLayers} template={selectedClothingTemplate} regions={selectedClothingArtworkRegions}
+        <GarmentMaskDialog uploads={documentData.fabricBrushes} owner={fabricOwner} objectId={maskGarmentId} stacks={selectedClothingArtworkLayers} template={selectedClothingTemplate} regions={selectedClothingArtworkRegions}
           colours={selectedClothingColours} artwork={selectedClothingArtwork}
           onApply={handleMultiRegionArtworkApply} onClose={() => setMaskGarmentId(null)} />}
       {builder && <GarmentBuilder initial={builder.initial} busy={clothingImporting}

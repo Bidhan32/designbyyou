@@ -8,6 +8,7 @@
  */
 
 import * as THREE from "three";
+import {fabricMaterial} from "../brushes/fabricMaterial.js";
 import { clipOutline, validOutline, validPanelBox } from "./garmentMask.js";
 import { getPatternLayers, withPatternLayers } from "./GarmentPatternLayers";
 import { normalizeGarmentTextStyle, sanitizeGarmentText } from "./GarmentTextArtwork";
@@ -274,7 +275,8 @@ export function normalizeRegionArtworkStack(value, legacyEntry = null) {
           ? entry.fit : (prefix === "pattern" ? "cover" : "contain"),
         ...(prefix === "pattern" ? (() => {
           const settings = normalizeGarmentPatternSettings(entry);
-          return { spacingX: settings.spacingX, spacingY: settings.spacingY,
+          const fabric=fabricMaterial(entry.fabric);
+          return { ...(fabric&&{fabric}), spacingX: settings.spacingX, spacingY: settings.spacingY,
             alignment: settings.alignment, layout: settings.layout };
         })() : {}),
       };

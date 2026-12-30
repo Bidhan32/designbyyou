@@ -15,7 +15,8 @@ const box = { width: 100, height: 100 };
 
 test("mask layers survive reopening and edits across panels without replacing other artwork",()=>{
   const boxes={front:{...box,x:0,y:0},back:{...box,x:100,y:0}};
-  const whole={...emptyMask(),mode:"all",source:first.source,opacity:.65};
+  const whole={...emptyMask(),mode:"all",source:first.source,opacity:.65,
+    fabric:{id:"weave-dhaka",color:"#a83248",finish:{shine:40,gap:15,accent:"#ffeeba"}}};
   const patch={...emptyMask(),selected:["front"],points:[[0,0],[50,0],[50,50]],source:second.source,hidden:true};
   const panels=maskPanels([whole,patch],boxes,{});
   const before={logos:[logo],texts:[logo],patterns:[first]};
@@ -23,6 +24,7 @@ test("mask layers survive reopening and edits across panels without replacing ot
   const reopened=readMasks(JSON.parse(JSON.stringify(stacks)),["back","front"]);
   assert.equal(reopened.length,2);
   assert.equal(reopened[0].opacity,.65);
+  assert.deepEqual(reopened[0].fabric,whole.fabric);
   assert.equal(reopened[1].hidden,true);
   assert.deepEqual(reopened[1].points,patch.points);
   const edits=maskPanels([reopened[1],reopened[0]],boxes,stacks);

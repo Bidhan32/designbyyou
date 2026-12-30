@@ -11,7 +11,10 @@ import { createGarmentArtworkClipboard, getGarmentMirrorPartner } from "./Garmen
 import { summarizeGarmentArtwork } from "./GarmentArtworkCleanup";
 import GarmentTextControls, { GarmentTextStyleFields } from "./GarmentTextControls";
 import GarmentPatternControls from "./GarmentPatternControls";
+import PanelFabric from "./PanelFabric";
+import {fabricName} from "../brushes/fabricMaterial.js";
 export default function ClothingMultiRegionColourPanel({
+  fabricOwner, uploads,
   getClothingGroupLabel, getClothingRegionView, CLOTHING_VIEW_LABELS,
   templateId = "", garmentObjectId = "", regions = [], disabled = false,
   onApply = null, onApplyArtwork = null, onTransferArtwork = null,
@@ -92,7 +95,7 @@ export default function ClothingMultiRegionColourPanel({
   const currentSourceStack = sourceRawStack && typeof sourceRawStack === "object"
     ? sourceRawStack : null;
   const availableSourceLayers = [
-    ...getPatternLayers(currentSourceStack).map((item, i) => ({ id: item.id, name: `Fabric pattern ${i + 1}` })),
+    ...getPatternLayers(currentSourceStack).map((item, i) => ({ id: item.id, name: fabricName(item.fabric)||`Fabric pattern ${i + 1}` })),
     ...(currentSourceStack?.logos || []).map((item, i) => ({ id: item.id, name: `Logo ${i + 1}` })),
     ...(currentSourceStack?.texts || []).map((item, i) => ({ id: item.id, name: `Text ${i + 1}${item.text ? `: ${item.text}` : ""}` })),
   ].filter((item) => item.id);
@@ -269,6 +272,8 @@ export default function ClothingMultiRegionColourPanel({
               onClick={() => setArtworkType(id)}
               className={`rounded-md border px-2.5 py-1.5 text-xs ${artworkType === id ? "border-line bg-action text-on-action" : "border-line bg-surface text-muted"}`}>{label}</button>)}
         </div>
+        {artworkType==="pattern"&&onApplyArtwork&&<PanelFabric uploads={uploads} owner={fabricOwner} regions={selected}
+          disabled={disabled||applyingArtwork||transferBusy||patternBusy||cleanupBusy} setBusy={setApplyingArtwork} onApply={onApplyArtwork}/>}
         {artworkType === "text" ? <>
           <input aria-label="2D batch garment text" className="w-full rounded-md border border-line bg-surface px-2 py-2 text-xs text-ink" maxLength={60} value={artworkText} onChange={(event) => setArtworkText(event.target.value)} />
           <label className="flex items-center gap-2 text-[10px] text-muted">Text color
@@ -325,7 +330,7 @@ export default function ClothingMultiRegionColourPanel({
         </label>
         {editablePatterns.length > 1 && <label className="block space-y-1 text-[10px] text-muted">Pattern layer
           <select value={savedPattern?.id || ""} onChange={(event) => setEditingPatternId(event.target.value)} className="w-full rounded border border-line bg-surface p-2 text-ink">
-            {editablePatterns.map((item, i) => <option key={item.id} value={item.id}>Pattern {i + 1}</option>)}
+            {editablePatterns.map((item, i) => <option key={item.id} value={item.id}>{fabricName(item.fabric)||'Pattern'} {i + 1}</option>)}
           </select></label>}
         {savedPattern ? <GarmentPatternControls key={`${patternRegion}:${savedPattern.id}`}
           entry={savedPattern} disabled={disabled || applyingArtwork || transferBusy || patternBusy}

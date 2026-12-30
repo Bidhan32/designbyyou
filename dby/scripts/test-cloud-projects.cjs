@@ -9,7 +9,13 @@ const React = require("react"), { act } = React, { createRoot } = require("react
 const h = React.createElement, host = document.getElementById("root");
 let root;
 async function load(relative) {
-  const result = await esbuild.build({ entryPoints: [path.resolve(__dirname, relative)], bundle: true, write: false, platform: "node", format: "cjs", packages: "external", jsx: "automatic",
+  // Export the page's own context instance so nested controls receive the same signed-in user.
+  const entry = relative.endsWith(".jsx") ? { stdin: {
+    resolveDir: __dirname,
+    contents: `export { default } from ${JSON.stringify(relative)};
+      export { AuthContext } from "../src/context/AuthContext.helpers.js";`,
+  }} : { entryPoints: [path.resolve(__dirname, relative)] };
+  const result = await esbuild.build({ ...entry, bundle: true, write: false, platform: "node", format: "cjs", packages: "external", jsx: "automatic",
     plugins: [{ name: "api-stub", setup(build) {
       build.onResolve({ filter: /api\/axios$/ }, () => ({ path: "api", namespace: "stub" }));
       build.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ contents: "export default globalThis.__projectsAPI;" }));
@@ -78,21 +84,25 @@ async function load(relative) {
   await act(() => root.unmount());
   console.log("PASS Draft capture survives editor unmount, reappears for its owner only, and can be explicitly removed");
   globalThis.__projectsAPI = { get: async () => ({ data: { data: [{ id: "123", title: "Summer shirt", updated_at: "2026-11-12T12:00:00Z" }] } }) };
-  const { default: Projects } = await load("../src/pages/Creator/CreatorProjects.jsx");
+  const Projects = await load("../src/pages/Creator/CreatorProjects.jsx");
   root = createRoot(host);
-  await act(async () => root.render(h(MemoryRouter, {}, h(Projects))));
+  const renderPage = ({default: Component, AuthContext}, props = {}) => {
+    const role = props.role || "creator";
+    return act(async () => root.render(h(MemoryRouter, {},
+      h(AuthContext.Provider, {value:{user:{id:role+"-fixture",role}}}, h(Component, props)))));
+  };
+  await renderPage(Projects);
   assert.ok(host.querySelector('a[href="/creator/fashion-editor/123"]'));
   const input = host.querySelector("input");
   await act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "missing"); input.dispatchEvent(new Event("input", { bubbles: true })); });
   assert.match(host.textContent, /No matching projects/);
   console.log("PASS Saved-project list, reopen link and search empty state");
-  await act(async () => root.render(h(MemoryRouter, {}, h(Projects, {role:"designer", key:"designer"}))));
+  await renderPage(Projects, {role:"designer", key:"designer"});
   for (const path of ["projects", "fashion-editor", "fashion-editor/123"]) {
     assert.ok(host.querySelector('a[href="/designer/'+path+'"]'),path);
   }
   assert.equal(host.querySelector('a[href^="/creator/"]'),null);
-  const {default: Folders} = await load("../src/pages/Creator/ProjectFolders.jsx");
-  const renderPage = (Component, props) => act(async () => root.render(h(MemoryRouter, {}, h(Component, props))));
+  const Folders = await load("../src/pages/Creator/ProjectFolders.jsx");
   await renderPage(Folders, {role:"designer"});
   const links = () => Array.from(host.querySelectorAll("a"), link => link.getAttribute("href"));
   assert.deepEqual(links(), ["editor", "uploads", "published"].map(path => "/" + path));
@@ -105,7 +115,7 @@ async function load(relative) {
     return {data:{data:[{id:"d1",title:"Jacket",source_type:"fashion_editor",editor_project_id:"123",
       is_public:true,is_published:true,slug:"my-jacket"}],pagination:{has_more:params.page === 1}}};
   }};
-  const {default: Designs} = await load("../src/pages/Creator/UploadedDesigns.jsx");
+  const Designs = await load("../src/pages/Creator/UploadedDesigns.jsx");
   await renderPage(Designs, {role:"designer", published:true});
   assert.deepEqual(calls, [{path:"/designer/my-inventory",params:{collection:"published",page:1,limit:12}}]);
   assert.deepEqual(links(), ["/designer/projects","/designer/showcase/my-jacket","/designer/fashion-editor/123"]);

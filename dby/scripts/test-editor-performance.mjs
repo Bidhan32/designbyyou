@@ -1,10 +1,45 @@
 import { test } from "node:test";
+import {readFile} from "node:fs/promises";
+import {createHash} from "node:crypto";
+import {createCanvas} from "canvas";
+import {fabricPreviews} from "../src/pages/sketches/brushes/fabricPreviews.js";
+import {textiles} from "../src/pages/sketches/brushes/TextileBrush.js";
 import assert from "node:assert/strict";
 import { createTexturePool, sameTexture, textureConfig } from "../src/pages/sketches/editor/regionTextures.js";
 import { createViewportQueue, wheelViewport } from "../src/pages/sketches/editor/touchViewport.js";
 import { watchPreviewContext } from "../src/pages/sketches/editor/previewContext.js";
 import { sameLayerArtwork } from "../src/pages/sketches/layers/LayerRenderer.helpers.js";
 import { useFashionEditorStore } from "../src/pages/sketches/useFashionEditorStore.js";
+
+test("every preset has one lightweight, versioned preview in its own category",async()=>{
+  const ids=fabricPreviews.flatMap(([,items])=>items);
+  assert.deepEqual(ids.sort(),textiles.map(t=>t.id).sort());
+  let bytes=0;
+  for(const [file,items] of fabricPreviews){
+    assert.ok(items.length>0&&items.length<=16);
+    assert.equal(new Set(items.map(id=>textiles.find(t=>t.id===id).family)).size,1);
+    const data=await readFile(new URL("../public/fabric-previews/"+file,import.meta.url));
+    assert.equal(data.toString("ascii",8,12),"WEBP");
+    assert.equal(file,createHash("sha256").update(data).digest("hex").slice(0,16)+".webp");
+    bytes+=data.length;
+  }
+  assert.ok(bytes<600*1024);
+});
+
+test("touch devices retain eight full tiles and reuse the most recently painted tile",async t=>{
+  const previous=globalThis.window;
+  t.after(()=>{if(previous===undefined)delete globalThis.window;else globalThis.window=previous;});
+  globalThis.window={matchMedia:()=>({matches:true})};
+  const {textileTile}=await import("../src/pages/sketches/brushes/TextileBrush.js?touch");
+  const target=createCanvas(1,1);
+  const get=i=>textileTile(textiles[i].id,textiles[i].color,target);
+  const first=get(0),second=get(1);
+  for(let i=2;i<8;i++)get(i);
+  assert.equal(get(0),first);
+  get(8);
+  assert.equal(get(0),first);
+  assert.notEqual(get(1),second);
+});
 
 test("previews skip unchanged artwork and detect changed, removed and newly available objects",()=>{
   const base={ seam:{}, collar:{} };

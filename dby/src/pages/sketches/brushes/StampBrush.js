@@ -79,7 +79,7 @@ export function paintFashion(ctx, points, settings) {
   if (preset.group !== "Trims") {
     const amount=clamp(Number(spacing)||1,.25,3);
     try {
-      if(preset.group==="Fabrics") return paintTextile(ctx,points,id,color || preset.color,width,amount,tile,settings.fabricAngle);
+    if(preset.group==="Fabrics") return paintTextile(ctx,points,id,color || preset.color,width,amount,tile,settings.fabricAngle,settings.finish);
       if(samplesArtwork(id)) return paintMixer(ctx,points,id,width,amount,settings.strength);
       if(Object.hasOwn(blendModes,settings.blendMode) && settings.blendMode!=="source-over") {
         ctx.globalCompositeOperation=settings.blendMode;

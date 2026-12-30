@@ -1,4 +1,7 @@
 import { coutureTile } from "./CoutureTiles.js";
+import {expanded,familyNames,originalFamily} from "./FabricCatalog.js";
+import {fabricTile} from "./FabricRepeats.js";
+import {finishRepeat,normalFinish} from "./FabricFinish.js";
 import { finishes, surfaceFinish } from "./SurfaceFinish.js";
 
 // Small, deterministic repeats shared by the live brush, PNG export and pattern masks.
@@ -20,11 +23,12 @@ export const textiles = [
   ["gossamer","Ripple chiffon","#8c669d","Sheer"], ["veil","Veil lace","#d6b88b","Lace"],
   ["sequin","Sequins","#cb9636","Jewels"], ["glitter","Glitter","#c28c46","Jewels"],
   ["pearl-net","Pearl net","#f8ebd3","Jewels"], ["crystal","Rhinestones","#97b4d9","Jewels"],
-].map(([id,name,color,family="Cloth"])=>({id,name,color,family,group:"Fabrics",size:96,spacing:1,opacity:1}));
+].map(([id,name,color,family])=>({id,name,color,family:originalFamily(id,family),group:"Fabrics",size:96,spacing:1,opacity:1})).concat(expanded);
 
-export const fabricFamilies = [...new Set(textiles.map(t=>t.family))];
-export const fabricFamily = id => textiles.find(t=>t.id===id)?.family || "Cloth";
-export const isSheer = id => !["Cloth","Finishes"].includes(fabricFamily(id));
+const byId=new Map(textiles.map(item=>[item.id,item]));
+export const fabricFamilies=familyNames;
+export const fabricFamily=id=>byId.get(id)?.family||familyNames[0];
+export const isSheer=id=>!!byId.get(id)?.openwork||["Lace","Sheer","Jewels","Embroidery"].includes(fabricFamily(id))||id==="weave-voile";
 export const repeatSize = id => id==="lace" ? 112 : fabricFamily(id)==="Lace" ? 156 : 92;
 
 export const shading = [
@@ -45,6 +49,8 @@ export const shading = [
 ].map(([id,name,color,opacity,size])=>({id,name,color,opacity,size,group:"Shading",spacing:1}));
 
 const tiles = new Map();
+const tileLimit=typeof window!=="undefined"&&
+  (window.matchMedia?.("(pointer: coarse)")?.matches||window.navigator?.deviceMemory<=4)?8:24;
 const side = 192;
 const tau = Math.PI*2;
 
@@ -205,13 +211,22 @@ function openwork(ctx,id,color) {
   }
 }
 
-export function textileTile(id,color,canvas) {
-  const key=id+color;
-  if(tiles.has(key)) return tiles.get(key);
+export function textileTile(id,color,canvas,settings) {
+  const finish=normalFinish(settings);
+  const key=id+color+(finish?JSON.stringify(finish):"");
+  if(tiles.has(key)){
+    const cached=tiles.get(key);
+    tiles.delete(key);
+    tiles.set(key,cached);
+    return cached;
+  }
   const tile=typeof document!=="undefined" ? document.createElement("canvas") : new canvas.constructor(side,side);
   tile.width=tile.height=side;
   const ctx=tile.getContext("2d");
-  if(Object.hasOwn(finishes,id)){
+  const entry=byId.get(id);
+  if(finish)finishRepeat(ctx,textileTile(id,color,canvas),color,finish,isSheer(id));
+  else if(entry?.recipe)fabricTile(ctx,entry,color);
+  else if(Object.hasOwn(finishes,id)){
     ctx.fillStyle=color;
     ctx.fillRect(0,0,side,side);
     surfaceFinish(ctx,id);
@@ -227,7 +242,7 @@ export function textileTile(id,color,canvas) {
   else if(id==="gossamer") weave(ctx,id,color);
   else if(isSheer(id) && id!=="chiffon" && id!=="organza") coutureTile(ctx,id,color);
   else weave(ctx,id,color);
-  if(tiles.size>=24) tiles.delete(tiles.keys().next().value);
+  if(tiles.size>=tileLimit) tiles.delete(tiles.keys().next().value);
   tiles.set(key,tile);
   return tile;
 }
@@ -238,8 +253,8 @@ function path(ctx,points) {
   if(points.length===2) ctx.lineTo(points[0]+.01,points[1]);
 }
 
-export function paintTextile(ctx,points,id,color,width,scale,customTile,angle=0) {
-  const tile=customTile || textileTile(id,color,ctx.canvas);
+export function paintTextile(ctx,points,id,color,width,scale,customTile,angle=0,finish) {
+  const tile=customTile || textileTile(id,color,ctx.canvas,finish);
   const pattern=ctx.createPattern(tile,"repeat");
   // Establish the path first so only the weave scales, never the stroke.
   path(ctx,points);

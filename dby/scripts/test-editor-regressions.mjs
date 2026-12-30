@@ -1,11 +1,45 @@
 import test from "node:test";
 import { repeatAlong, fashionPath, fashionBrushes, paintFashion } from "../src/pages/sketches/brushes/StampBrush.js";
 import { createBrushSettingsFromPreset } from "../src/pages/sketches/brushes/BrushPresets.js";
-import { textileTile, textiles } from "../src/pages/sketches/brushes/TextileBrush.js";
+import { textileTile, textiles, fabricFamilies, isSheer, repeatSize } from "../src/pages/sketches/brushes/TextileBrush.js";
 import { drawFabric, drawFabricLayers } from "../src/pages/sketches/editor/imageFabric.js";
 import { useFashionEditorStore } from "../src/pages/sketches/useFashionEditorStore.js";
 import assert from "node:assert/strict";
 import { newPack, campaignPrompt, viewForm } from "../src/pages/Creator/studioDesign.js";
+
+test("fabric finishes are independent, bounded, transparent and reversible",async()=>{
+  const {createCanvas}=await import("canvas");
+  const canvas=createCanvas(2,2);
+  const tile=finish=>textileTile("weave-dhaka","#733355",canvas,finish);
+  const original=tile().toDataURL();
+  const variants=[null,{accent:"#1188bb"},{shine:65},{density:30},{gap:25}];
+  assert.equal(new Set(variants.map(value=>tile(value).toDataURL())).size,5);
+  assert.equal(tile({accent:"invalid",shine:-2,density:Infinity}).toDataURL(),original);
+  assert.equal(tile({gap:500}),tile({gap:50}));
+  const open=textileTile("lace","#ffbb22",canvas,{shine:75,gap:10,density:45});
+  assert.equal(open.getContext("2d").getImageData(0,0,1,1).data[3],0);
+  assert.equal(tile().toDataURL(),original);
+});
+
+test("157 unique fabric repeats retain legacy sizes and transparency across cache eviction",async()=>{
+  const {createCanvas}=await import("canvas");
+  const {createHash}=await import("node:crypto");
+  assert.equal(textiles.length,157);
+  assert.equal(new Set(fashionBrushes.map(item=>item.id)).size,fashionBrushes.length);
+  assert.deepEqual(fabricFamilies.map(f=>textiles.filter(t=>t.family===f).length),
+    [12,10,8,10,10,12,8,10,12,10,10,12,15,10,8]);
+  assert.deepEqual(["lace","vine","denim","beetle"].map(repeatSize),[112,156,92,92]);
+  const canvas=createCanvas(1,1);
+  const hash=id=>{
+    const tile=textileTile(id,"#795566",canvas);
+    const pixels=tile.getContext("2d").getImageData(0,0,192,192).data;
+    assert.equal(pixels.some((v,i)=>i%4===3&&v<255),isSheer(id),id);
+    return createHash("sha256").update(pixels).digest("hex");
+  };
+  const hashes=textiles.map(t=>hash(t.id));
+  assert.equal(new Set(hashes).size,157);
+  assert.equal(hash("weave-muslin"),hashes[textiles.findIndex(t=>t.id==="weave-muslin")]);
+});
 
 test("workspace keeps front and rear roles, carries fabric and leaves sizes unguessed",()=>{
   const front=new Blob(["front"],{type:"image/png"}),rear=new File(["back"],"back.jpg",{type:"image/jpeg"});
@@ -270,7 +304,9 @@ test("fabric repeats, lace openings and sheer mesh survive masked image export",
   try {
     for(const item of textiles) {
       const tile=textileTile(item.id,item.color,out);
-      const open=["lace","veil","mesh","tulle","rosette","vine","bridal","glitter","crystal","sequin","pearl-net"].includes(item.id);
+      const open=["lace","veil","mesh","tulle","rosette","vine","bridal","glitter","crystal","sequin","pearl-net",
+        "weave-crochet","weave-pointelle","weave-devore","weave-perf","weave-fishnet"].includes(item.id)
+        ||["Embroidery","Jewels","Lace"].includes(item.family);
       const pixels=tile.getContext("2d").getImageData(0,0,192,192).data;
       assert.equal(pixels.some((n,i)=>i%4===3 && n===0),open,item.id);
       if(["organza","chiffon","gossamer"].includes(item.id)) {

@@ -23,7 +23,7 @@ function panelPaths(template, regions) {
   }).filter(p => labels.has(p.id));
 }
 
-export default function GarmentMaskDialog({ objectId, stacks, template, regions, colours, artwork, onApply, onClose }) {
+export default function GarmentMaskDialog({ uploads, owner, objectId, stacks, template, regions, colours, artwork, onApply, onClose }) {
   const parts = useMemo(() => panelPaths(template, regions), [template, regions]);
   const ids=useMemo(()=>[...new Set(parts.map(p=>p.id))],[parts]);
   const existing=useMemo(()=>readMasks(stacks,ids),[stacks,ids]);
@@ -268,8 +268,8 @@ export default function GarmentMaskDialog({ objectId, stacks, template, regions,
                 key={p.id} onClick={()=>chooseRegion(p.id)}>{p.label}</button>)}
             </div>
           </div>}
-          <div><FabricPicker selected={fabric} onChoose={(item,canvas)=>{
-            stack.change({source:canvas.toDataURL("image/png"),fabric:item}); setError("");
+          <div><FabricPicker uploads={uploads} owner={owner} selected={fabric} onChoose={(item,canvas,src)=>{
+            stack.change({source:src||canvas.toDataURL("image/png"),fabric:item}); setError("");
           }}/></div>
           <label className="block text-sm">Repeat size · {Math.round(scale*100)}%
             <input type="range" className="h-9 w-full" min=".1" max="3" step=".05" value={scale} onChange={e=>stack.change({scale:+e.target.value})}/>

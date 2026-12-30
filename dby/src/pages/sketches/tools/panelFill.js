@@ -93,7 +93,7 @@ export function fillPanel(state, point, color, opacity, remove) {
   const material=state.fill?.panelFabric;
   const preset=textiles.find(item=>item.id===material?.id);
   if (preset) {
-    const repeat=textileTile(preset.id,color,tile);
+    const repeat=textileTile(preset.id,color,tile,material.finish);
     const ratio=repeatSize(preset.id)*Math.max(.25,Math.min(3,Number(material.spacing)||1))*scale/repeat.width;
     // Anchor all panels at the same document origin, even across separate taps.
     paint.beginPath();

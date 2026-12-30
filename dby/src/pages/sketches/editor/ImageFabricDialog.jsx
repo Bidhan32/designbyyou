@@ -1,3 +1,4 @@
+import {isCustomFabric} from "../brushes/CustomFabric";
 import SmartParts from "./SmartParts";
 import MaskViewport from "./MaskViewport";
 import { useEffect, useRef, useState } from "react";
@@ -23,18 +24,18 @@ async function restoreLayer({marks,settings,hidden}){
     if(!/^data:image\//i.test(src)) throw new Error("Invalid layer image");
     return decode(src);
   };
-  const tile=settings.fabric ? textileTile(settings.fabric.id,settings.fabric.color) :
+  const tile=settings.fabric && !isCustomFabric(settings.fabric.id) ? textileTile(settings.fabric.id,settings.fabric.color,undefined,settings.fabric.finish) :
     settings.tile ? await restore(settings.tile) : null;
   return {hidden,settings:{...settings,tile},marks:await Promise.all(marks.map(async mark=>
     mark.type==="auto" ? {...mark,mask:await restore(mark.mask)} : mark))};
 }
 function saveLayer({marks,settings,hidden}){
   const src=image=>image?.src || image?.toDataURL() || null;
-  return {hidden,settings:{...settings,tile:settings.fabric ? null : src(settings.tile)},
+  return {hidden,settings:{...settings,tile:settings.fabric && !isCustomFabric(settings.fabric.id) ? null : src(settings.tile)},
     marks:marks.map(mark=>mark.type==="auto"?{...mark,mask:src(mark.mask)}:mark)};
 }
 
-export default function ImageFabricDialog({source,saved,onClose,onApply,placeCopy=false}){
+export default function ImageFabricDialog({uploads,owner,source,saved,onClose,onApply,placeCopy=false}){
   const canvas=useRef(null), pen=useRef(null), library=useRef(null), fabric=useRef(null);
   const [image,setImage]=useState(null);
   const [expanded,setExpanded]=useState(false);
@@ -197,7 +198,7 @@ export default function ImageFabricDialog({source,saved,onClose,onApply,placeCop
           <button type="button" className={control} disabled={!settings.tile && !settings.unpainted}
             onClick={()=>change({tile:null,fabric:null,colour:settings.colour})}>Use solid colour</button>
           </div>
-          <FabricPicker key={index} selected={settings.fabric} onChoose={(fabric,tile)=>{
+        <FabricPicker uploads={uploads} owner={owner} key={index} selected={settings.fabric} onChoose={(fabric,tile)=>{
             change({fabric,tile}); setError("");
           }}/>
           <label className="block">Lighting

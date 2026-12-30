@@ -1,3 +1,5 @@
+import PanelFabric from "./PanelFabric";
+import {fabricName} from "../brushes/fabricMaterial.js";
 import { watchPreviewContext } from "./previewContext";
 import { createTexturePool, textureConfig, sameTexture } from "./regionTextures";
 import {validHardware,detailAtRay,buildHardware,releaseHardware,pinHit,traceSurface,openFabric} from "./hardware3D";
@@ -646,6 +648,7 @@ export function GarmentFrontSnapshot({ shape, hardware, modelUrl, templateId, co
 export default function Garment3DViewer({
   templateId = "tshirt", colours = {}, artwork = {}, artworkLayers = {},
   onColourChange = null, onMultiRegionColourChange = null,
+  fabricOwner, uploads,
   onArtworkChange = null, onArtworkUpload = null, onMultiRegionArtworkApply = null, onPaintStudio = null, shape = null, onShapeChange = null, hardware = null, initialAccessory = null, onHardwareChange = null,
   onArtworkTransfer = null, onManageArtwork = null, garmentObjectId = "",
   canTryOn = false, disabled = false, onUndo, onRedo, canUndo = false, canRedo = false,
@@ -854,7 +857,7 @@ export default function Garment3DViewer({
   const hasStack = Object.prototype.hasOwnProperty.call(artworkLayers || {}, selectedRegion);
   const stack = normalizeRegionArtworkStack(artworkLayers?.[selectedRegion], hasStack ? null : legacyEntry);
   const layers = [
-    ...getPatternLayers(stack).map((item, index) => ({ ...item, kind: "pattern", name: `Fabric Pattern ${index + 1}` })),
+    ...getPatternLayers(stack).map((item, index) => ({ ...item, kind: "pattern", name: fabricName(item.fabric)||`Fabric Pattern ${index + 1}` })),
     ...stack.logos.map((item, index) => ({ ...item, kind: "logo", name: `Logo / Image ${index + 1}` })),
     ...stack.texts.map((item, index) => ({ ...item, kind: "text", name: item.text ? `Text: ${item.text}` : `Text ${index + 1}` })),
   ];
@@ -1452,6 +1455,8 @@ export default function Garment3DViewer({
             <GarmentTextStyleFields value={{ ...newTextStyle, color: textColour }}
               onChange={(value) => { setNewTextStyle(value); setTextColour(value.color); }} disabled={!editable || busy}/>
           </div> : <div className="space-y-2">
+            {activeTab==="pattern"&&hasBatchArtworkBridge&&<PanelFabric uploads={uploads} owner={fabricOwner} regions={[selectedRegion]}
+              disabled={!editable||busy||placementSaving} setBusy={setBusy} onApply={onMultiRegionArtworkApply}/>}
             <input ref={inputRef} type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" className="hidden" onChange={handleUpload}/>
             <button type="button" className={BTN} disabled={!editable || busy || !hasUploadBridge} onClick={() => inputRef.current?.click()}>{busy ? "Importing…" : activeTab === "pattern" ? "Upload Pattern" : "Upload Logo / Image"}</button>
             <p className="text-[10px] text-muted">PNG, JPG, WebP, SVG · uses secure 2D asset import</p>
@@ -1483,6 +1488,8 @@ export default function Garment3DViewer({
               {busy ? "Applying…" : `Add text to ${selectedRegions.length} selected region${selectedRegions.length === 1 ? "" : "s"}`}
             </button>
           </div> : <div>
+            {activeTab==="pattern"&&hasBatchArtworkBridge&&<PanelFabric uploads={uploads} owner={fabricOwner} regions={selectedRegions}
+              disabled={!canBatchArtwork} setBusy={setBusy} onApply={onMultiRegionArtworkApply}/>}
             <input ref={bulkInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml"
               className="hidden" onChange={(event) => void handleBatchUpload(event)} />
             <button type="button" className="garment-apply w-full min-h-9 rounded-md px-3 text-xs font-semibold"
@@ -1491,7 +1498,7 @@ export default function Garment3DViewer({
             </button>
           </div>}
           {!hasBatchArtworkBridge && <p className="text-[10px] text-action">Install the accompanying FashionEditor.jsx to enable batch artwork saves.</p>}
-          <p className="text-[10px] text-muted">A new pattern replaces only the pattern layer on each selected region. Existing logos and texts are preserved.</p>
+          <p className="text-[10px] text-muted">Each new pattern adds a layer. Existing patterns, logos and text stay in place.</p>
         </section>
 
           }

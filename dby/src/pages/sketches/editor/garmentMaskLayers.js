@@ -22,7 +22,7 @@ export function readMasks(stacks,ids) {
       } else {
         layers.push({id:entry.id,mode:custom?"custom":"parts",selected:[id],
           points:custom?entry.outline.map(([u,v])=>[x+u*width,y+v*height]):[],
-          source:entry.source,scale:entry.scale??1,angle:entry.rotation??0,
+          source:entry.source,fabric:entry.fabric,scale:entry.scale??1,angle:entry.rotation??0,
           opacity:entry.opacity??1,hidden:entry.hidden,order:entry.maskOrder,
           originals:{[id]:entry}});
       }
@@ -57,7 +57,7 @@ export function maskPanels(layers,boxes,previous) {
       const outline=mode==="custom"?points.map(([u,v])=>[unit((u-x)/width),unit((v-y)/height)]):undefined;
       if(mode==="custom" && !validOutline(outline))throw new Error(`Finish the outline on layer ${i+1}.`);
       (panels[id]??=[]).push({...layer.originals?.[id],id:layer.id,type:"pattern",
-        source,scale,rotation:angle,opacity,hidden:!!hidden,maskOrder:i,panelBox,outline});
+        source,fabric:layer.fabric,scale,rotation:angle,opacity,hidden:!!hidden,maskOrder:i,panelBox,outline});
     }
   });
   return panels;
