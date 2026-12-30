@@ -22,6 +22,7 @@ test("shared trim controls preview, apply and insert new styles", async t => {
       export {normalizeRegionArtworkStack} from "./Garment3DTextures";
       export {editorMaterials} from "../../Creator/editorPackMaterials";
       export {default as Accessories} from "./TrimsDialog";
+      export {accessoryLabel} from "./accessoryCatalog.js";
     `,resolveDir:path.resolve(__dirname,"../src/pages/sketches/editor")},
     bundle:true,platform:"node",packages:"external",jsx:"automatic",write:false,format:"cjs",
     plugins:[{name:"unused-image", setup(b){
@@ -59,8 +60,24 @@ test("shared trim controls preview, apply and insert new styles", async t => {
     assert.equal(current.id,id);
   }
   assert.equal(document.querySelector('[aria-label="Opening"]').value,"0.5");
-  let inserted,returned;
+  const zipper=current;
+  await act(()=>root.render(h(Brushes,{key:"edit",editing:true,initial:{id:"stud-star",name:"Star stud",
+    size:37,color:"#bfc7d1",spacing:1.35,align:false,studFinish:"Silver"},onApply:settings=>current=settings})));
+  const metal=document.querySelector('[aria-label="Metal finish"]');
+  assert.equal(metal.value,"Silver");
+  await act(()=>{metal.value="Rose gold";metal.dispatchEvent(new Event("change",{bubbles:true}));});
+  await click("Heart stud");
+  await click("Apply changes");
+  assert.equal(current.id,"stud-heart");
+  assert.equal(current.studFinish,"Rose gold");
+  assert.equal(current.color,"#d38c78");
+  assert.equal(current.align,false);
+  assert.equal(current.size,37);
+  assert.equal(current.spacing,1.35);
+  current=zipper;
+  let inserted,returned,studPath;
   await act(async()=>root.render(h(Accessories,{owner:"creator:8",initial:current,onBrushes:settings=>returned=settings,regions:[{id:"front",label:"Front"}],onClose(){},
+    onStudPath:(brush,edge)=>{studPath={brush,edge};},
     onInsert(file,region,settings,size,_position,trimKey){inserted={file,region,settings,size,trimKey};}})));
   assert.equal(document.querySelector('[aria-label="Accessory style"]').value,"zip-half");
   assert.equal(document.querySelector('[aria-label="Place on"]').value,"");
@@ -69,7 +86,8 @@ test("shared trim controls preview, apply and insert new styles", async t => {
   assert.equal(returned.id,"zip-half");
   assert.equal(returned.slider,.5);
   const select=async value=>{
-    const field=[...document.querySelectorAll("select")].find(el=>[...el.options].some(opt=>opt.value===value));
+    const field=value===""?document.querySelector('[aria-label="Place on"]'):
+      [...document.querySelectorAll("select")].find(el=>[...el.options].some(opt=>opt.value===value));
     assert.ok(field,value);
     await act(async()=>{field.value=value;field.dispatchEvent(new Event("change",{bubbles:true}));});
   };
@@ -89,6 +107,73 @@ test("shared trim controls preview, apply and insert new styles", async t => {
   assert.equal(inserted.file.type,"image/png");
   assert.equal(inserted.trimKey,"Zipper/zip-two");
   assert.ok(inserted.file.size>100);
+  await click("Decorative Studs");
+  const studOptions=()=>document.querySelectorAll('[aria-label="Stud styles"] button');
+  assert.equal(studOptions().length,26);
+  const studPreview=()=>document.querySelector('[aria-label="Trim preview"]').toDataURL();
+  const shapes=new Set();
+  for(const option of studOptions()){
+    await act(()=>option.click());
+    shapes.add(studPreview());
+  }
+  assert.equal(shapes.size,26);
+  assert.equal(mod.exports.accessoryLabel({metadata:{trimKey:"Stud/classic"}}).name,"Metal stud");
+  await select("Pyramid");
+  assert.equal(studOptions().length,3);
+  await click("Raised pyramid");
+  const finishes=new Set();
+  const metals=document.querySelector('[aria-label="Metal finish"]');
+  assert.equal(metals.options.length,10);
+  for(const option of metals.options){
+    await select(option.value);
+    finishes.add(studPreview());
+  }
+  assert.equal(finishes.size,10);
+  const placeStud=async(region,key)=>{
+    inserted=null;
+    await act(async()=>{
+      document.querySelector('[data-guide="trim-place"]').click();
+      for(let i=0;i<100&&!inserted;i++)await new Promise(resolve=>setTimeout(resolve,10));
+    });
+    assert.equal(inserted.region,region);
+    assert.equal(inserted.trimKey,key);
+    assert.equal(inserted.file.type,"image/png");
+    assert.ok(inserted.file.size>100);
+    assert.equal(inserted.settings,null);
+  };
+  await select("Antique bronze");
+  await placeStud("front","Stud/raised");
+  await select("");
+  await select("Decorative");
+  await click("Star stud");
+  await select("Silver");
+  await placeStud("","Stud/star");
+  const modes=new Set();
+  for(const mode of ["Single","Straight","Curved","Circular"]){
+    await click(mode);
+    modes.add(studPreview());
+    assert.equal(Boolean(document.querySelector('[aria-label="Bend"]')),mode==="Curved");
+    if(mode==="Curved"){
+      const right=studPreview();
+      await click("Left");
+      assert.notEqual(studPreview(),right);
+      await click("Right");
+      assert.equal(studPreview(),right);
+    }
+  }
+  assert.equal(modes.size,4);
+  await placeStud("","Stud/star");
+  await click("Outline");
+  assert.ok(document.querySelector('[data-guide="trim-place"]').disabled);
+  await click("Freehand");
+  await click("Use stud brush");
+  assert.equal(studPath.brush.id,"stud-star");
+  assert.equal(studPath.brush.studFinish,"Silver");
+  assert.equal(studPath.edge,null);
+  await click("Open Fashion brushes");
+  assert.deepEqual(returned,studPath.brush);
+  await click("Straight");
+  await select("front");
   const previews=new Set();
   for(const kind of ["Shoes","Jewellery","Decorations"]){
     await click(kind);
@@ -139,6 +224,15 @@ test("shared trim controls preview, apply and insert new styles", async t => {
   await click("Browse");
   await search("pearl necklace");
   assert.match(results().textContent,/Pearl strandJewellery/);
+  await search("decorative studs diamond");
+  assert.equal(results().querySelectorAll("button").length,1);
+  await click("Diamond stud");
+  assert.equal(document.querySelector('[aria-label="Metal finish"]').value,"Silver");
+  await act(async()=>document.querySelector('[aria-label="Add to favourites"]').click());
+  await click("Favourites");
+  assert.match(results().textContent,/Diamond studStud/);
+  await click("Browse");
+  await act(async()=>document.querySelector('[aria-label="Remove from favourites"]').click());
   await search("missing style");
   assert.ok(document.querySelector('[data-guide="trim-place"]').disabled);
   await search("wood button");

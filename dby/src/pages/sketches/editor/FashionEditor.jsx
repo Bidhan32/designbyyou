@@ -6179,7 +6179,7 @@ function FashionEditor({ guest = false, designer = false }) {
   },[customId,fashionBrush,setBrushSettings]);
   const selectedStroke = selectedObjects.length === 1 && selectedObjects[0]?.type === OBJECT_TYPES.BRUSH &&
     fashionPreset(selectedObjects[0]?.fashion?.id) ? selectedObjects[0] : null;
-  function openFashionBrushes(stroke = null, followEdge = false) {
+  function openFashionBrushes(stroke = null, followEdge = false, settings = null) {
     remember("open-brushes");
     setPanelDrawerOpen(false);
     setTrimsOpen(false);
@@ -6187,16 +6187,17 @@ function FashionEditor({ guest = false, designer = false }) {
       target: stroke?.id,
       edges: !stroke && selectedClothingTemplate && !selectedImageLocked ? garmentEdges(selectedClothingTemplate) : [],
       garment: selectedImageObject,
-      initial: followEdge && fashionBrush?.group!=="Trims" ? fashionPreset("ruffle") : stroke ? {
+      initial: settings ?? (followEdge && fashionBrush?.group!=="Trims" ? fashionPreset("ruffle") : stroke ? {
         ...stroke.fashion, color: stroke.color, size: stroke.strokeWidth, opacity: stroke.strokeOpacity,
       } : fashionBrush ? {
         ...brush.fashion, color: colours.primary, size: brush.size, opacity: brush.opacity,
-      } : {},
+      } : {}),
     });
   }
   function applyFashionBrush({id, name, color, size, spacing, opacity, straight, hardware, slider, weight, finish, fabricAngle=0,
+    studFinish,studAccent,align,
     blendMode="source-over", flip=false, light=id==="gloss"?"#ffffff":"#fff4dc", taper=.55,
-    lightPosition=1, strength=.5, reverse=false}, fabric, panel=false, edge=null) {
+    lightPosition=1, strength=.5, reverse=false}, fabric, panel=false, edge=null, garment=fashionDialog?.garment) {
     if (fabric) {
       const state = useFashionEditorStore.getState();
       if (!state.document.fabricBrushes?.some(item=>item.id===id)) {
@@ -6211,6 +6212,7 @@ function FashionEditor({ guest = false, designer = false }) {
       color = colours.primary;
     }
     const fashion = {id, name, spacing, straight};
+    if(id.startsWith("stud-"))Object.assign(fashion,{studFinish,studAccent,align});
     if (fashionPreset(id)?.group==="Trims") fashion.reverse=reverse;
     if (samplesArtwork(id)) {
       color=colours.primary;
@@ -6227,7 +6229,7 @@ function FashionEditor({ guest = false, designer = false }) {
     if (weight != null) fashion.weight = weight;
     if(edge){
       const state=useFashionEditorStore.getState();
-      const image=fashionDialog.garment;
+      const image=garment;
       if (!image || image!==state.objects[image.id] || image.locked || image.visible===false)
         throw Error("Select the garment again before applying the trim.");
       const stroke=edgeStroke(image,edge,{fashion,color,size,opacity});
@@ -6235,7 +6237,7 @@ function FashionEditor({ guest = false, designer = false }) {
         throw Error("Unlock the garment layer to add this trim.");
       setActiveTool(EDITOR_TOOLS.SELECT);
       showToast("Trim added as a separate editable stroke.");
-    } else if (fashionDialog.target) {
+    } else if (fashionDialog?.target) {
       const stroke = objects[fashionDialog.target];
       if (!stroke || !updateObject(stroke.id, {
         fashion, name, color, size, strokeWidth:size, strokeOpacity:opacity,
@@ -12274,16 +12276,18 @@ function FashionEditor({ guest = false, designer = false }) {
         onTrims={settings=>{setFashionDialog(null);setTrimsOpen(settings);}}
         onApply={applyFashionBrush} onClose={()=>setFashionDialog(null)}/>}
       {trimsOpen && <TrimsDialog
+        template={!selectedImageLocked?selectedClothingTemplate:null}
+        garment={selectedImageObject}
+        onStudPath={(settings,edge)=>{
+          applyFashionBrush(settings,null,false,edge,selectedImageObject);
+          if(!edge)showToast("Draw on the canvas to place studs along your stroke.");
+        }}
         key={guest?"guest":guideRole+signedInUser?.id}
         owner={!guest&&signedInUser?.id?guideRole+":"+signedInUser.id:null}
         getOutfit={()=>captureArtwork(trimsOpen.objectId)}
         figure={figure && layers.some(layer=>layer.id===figure.layerId && layer.visible!==false) ? figure : null}
         initial={trimsOpen===true ? null : trimsOpen}
-        onBrushes={settings=>{
-          if (!settings) return openFashionBrushes();
-          setTrimsOpen(false);
-          setFashionDialog({initial:settings});
-        }}
+        onBrushes={settings=>openFashionBrushes(null,false,settings)}
         regions={selectedClothingArtworkEditable && !selectedImageLocked ? selectedClothingArtworkRegions : []}
         onClose={()=>setTrimsOpen(false)}
         canPin={Boolean(selectedClothingTemplate && getGarment3DConfig(selectedClothingTemplate.id)?.url)}

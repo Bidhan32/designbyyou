@@ -1,6 +1,8 @@
 import { paintFashion } from "../brushes/StampBrush";
 import {catalog,findAccessories,readChoices,styles} from "./accessoryCatalog.js";
-import {memo,useEffect,useRef,useState} from "react";
+import {paintStudRow,studFamilies,studFinishes,studs,studBrushes} from "./decorativeStuds.js";
+import {edgeStroke,garmentEdges} from "./garmentEdges.js";
+import {memo,useEffect,useMemo,useRef,useState} from "react";
 import {Star} from "lucide-react";
 import useModalFocus from "../../../components/useModalFocus";
 import ShoeFitting from "./ShoeFitting";
@@ -79,15 +81,13 @@ function paintTrim(canvas,{kind,colour,count,spacing,bend,holes}){
     const t=i/Math.max(n-1,1);
     c.translate(Math.sin(t*Math.PI)*curve,i*step);
     const finish=metal(c,colour);
-    if(kind==="Button" || kind==="Stud"){
-      const radius=kind==="Stud"?21:34;
+    if(kind==="Button"){
+      const radius=34;
       ellipse(c,0,2,radius,radius,"#191919");
       ellipse(c,0,0,radius,radius,finish,"#0005",2);
-      if(kind==="Button"){
-        ellipse(c,0,0,26,26,colour,"#0006",2);
-        for(const x of [-7,7])for(const y of holes===2?[0]:[-7,7])
-          ellipse(c,x,y,3.6,3.6,"#151515","#ffffff90",1.25);
-      }
+      ellipse(c,0,0,26,26,colour,"#0006",2);
+      for(const x of [-7,7])for(const y of holes===2?[0]:[-7,7])
+        ellipse(c,x,y,3.6,3.6,"#151515","#ffffff90",1.25);
     }else if(chain){
       c.rotate(-Math.atan2(Math.cos(Math.PI*t)*curve*Math.PI,length));
       const w=i%2?6:15;
@@ -116,10 +116,16 @@ function paintTrim(canvas,{kind,colour,count,spacing,bend,holes}){
 }
 
 const defaultAccent="#d4a65a";
+const studAccent=id=>id==="tinted"?"#df8bb2":id==="gem"?"#21865e":"#9bd3ef";
+const studDefaults=stud=>studFinishes[stud.id==="engraved"?3:0];
 const Swatch=memo(function Swatch({entry}) {
   const ref=useRef(null);
   useEffect(()=>{
     const {kind,item,style}=entry;
+    if(entry.stud){
+      const [finish,colour]=studDefaults(entry.stud);
+      return paintStudRow(ref.current,{stud:entry.stud,finish,colour,accent:studAccent(entry.stud.id),size:58,count:1,spacing:96});
+    }
     if(item)return paintAccessory(ref.current,{...item,accent:defaultAccent},1);
     const settings={kind,style,colour:style?.color||"#b38a51",count:kind==="Button"?1:3,spacing:88,
       bend:0,holes:4,hardware:"#c1c5cc",slider:style?.id==="zip-half" ? .5 : 0,weight:1,density:1};
@@ -129,10 +135,25 @@ const Swatch=memo(function Swatch({entry}) {
   return <canvas ref={ref} aria-hidden="true" className="w-full h-20 object-contain rounded bg-[#ebe4da] p-1"/>;
 });
 
-export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onBrushes,initial,figure,getOutfit,owner}){
+function pathPreview(canvas,brush,points){
+  canvas.width=360;
+  canvas.height=400;
+  const ctx=canvas.getContext("2d");
+  const xs=points.filter((_,i)=>i%2===0),ys=points.filter((_,i)=>i%2);
+  const x=Math.min(...xs),y=Math.min(...ys);
+  const w=Math.max(...xs)-x,h=Math.max(...ys)-y;
+  const scale=Math.min(360/(w+2*brush.size),400/(h+2*brush.size));
+  ctx.translate(180,200);
+  ctx.scale(scale,scale);
+  ctx.translate(-x-w/2,-y-h/2);
+  paintFashion(ctx,points,brush);
+}
+
+export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onBrushes,onStudPath,template,garment,initial,figure,getOutfit,owner}){
   const initialKind=Object.keys(styles).find(key=>styles[key].some(item=>item.id===initial?.id));
   const editing=accessoryById(initial?.accessory?.id);
-  const [kind,setKind]=useState(editing?.kind || initialKind || "Button");
+  const initialStud=studs.find(s=>"stud-"+s.id===initial?.id);
+  const [kind,setKind]=useState(initialStud?"Stud":editing?.kind || initialKind || "Button");
   const [item,setItem]=useState(editing || null);
   const [accent,setAccent]=useState(initial?.accessory?.accent || defaultAccent);
   const [fitting,setFitting]=useState(editing?.kind==="Shoes" && initial?.accessory?.footwear===true);
@@ -161,6 +182,37 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
   const [count,setCount]=useState(defaultCounts[kind]);
   const [spacing,setSpacing]=useState(96);
   const [bend,setBend]=useState(0);
+  const [stud,setStud]=useState(initialStud||studs[0]);
+  const [family,setFamily]=useState("");
+  const [finish,setFinish]=useState(studFinishes.find(([name])=>name===initial?.studFinish)||null);
+  const [customMetal,setCustomMetal]=useState(initialStud?initial.color:"#b38a51");
+  const [stone,setStone]=useState(initial?.studAccent||null);
+  const [mode,setMode]=useState(initialStud&&onStudPath&&!initial.straight?"freehand":"straight");
+  const [sweep,setSweep]=useState(120);
+  const [align,setAlign]=useState(initial?.align??true);
+  const [edgeIndex,setEdgeIndex]=useState(0);
+  const [pathSize,setPathSize]=useState(initialStud?initial.size:22);
+  const [pathSpacing,setPathSpacing]=useState(initialStud?initial.spacing:1);
+  const pathMode=kind==="Stud"&&(mode==="freehand"||mode==="outline");
+  const edges=useMemo(()=>pathMode&&mode==="outline"&&template?garmentEdges(template):[],[template,mode,pathMode]);
+  const edge=edges[edgeIndex];
+  const outline=useMemo(()=>{
+    if(!edge||!garment)return null;
+    try{return {points:edgeStroke(garment,edge,{fashion:{}}).flatPoints};}
+    catch(e){return {error:e.message};}
+  },[edge,garment]);
+  const [studSize,setStudSize]=useState(42);
+  const [finishName,metalColour]=finish||studDefaults(stud);
+  const surface=finishName==="Custom"?customMetal:metalColour;
+  const inset=stone||studAccent(stud.id);
+  const brush=useMemo(()=>({...studBrushes.find(b=>b.id==="stud-"+stud.id),color:surface,size:pathSize,
+    opacity:initialStud?(initial.opacity??1):1,reverse:initialStud?!!initial.reverse:false,
+    spacing:pathSpacing,studFinish:finishName,studAccent:inset,align,straight:false}),
+    [stud,surface,pathSize,pathSpacing,finishName,inset,align,initialStud,initial]);
+  const circle=mode==="circle";
+  const fixedCount=kind==="Stud"?(mode==="single"?1:Math.max(circle||mode==="curve"?3:1,count)):count;
+  const sweepLimit=Math.floor(360*(fixedCount-1)/fixedCount);
+  const arc=Math.max(-sweepLimit,Math.min(sweepLimit,sweep));
   const [holes,setHoles]=useState(4);
   const [region,setRegion]=useState("");
   const [busy,setBusy]=useState(false);
@@ -170,11 +222,11 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
   const storageKey=owner?"dby:accessories:v1:"+owner:null;
   const [choices,setChoices]=useState(()=>readChoices(storageKey));
   const [temporary,setTemporary]=useState(false);
-  const current=catalog.find(e=>e.kind===kind&&(item?e.item===item:(e.style||null)===style));
+  const current=catalog.find(e=>e.kind===kind&&(e.stud?e.stud===stud:item?e.item===item:(e.style||null)===style));
   const starred=choices.stars.includes(current.key);
   const searching=!!query.trim()||!!list;
-  const results=searching?findAccessories(query,choices[list]):catalog.filter(e=>e.kind===kind);
-  const ready=!searching||results.includes(current);
+  const results=searching?findAccessories(query,choices[list]):catalog.filter(e=>e.kind===kind&&(!e.stud||!family||family===e.stud.family));
+  const ready=(!searching||results.includes(current))&&(!pathMode||mode==="freehand"||!!outline?.points);
   function remember(field,key,remove=false){
     const keys=choices[field].filter(id=>id!==key);
     if(!remove)keys.unshift(key);
@@ -184,6 +236,10 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
   }
   function pick(entry){
     setQuery("");setList("");setError("");
+    if(entry.stud){
+      setStud(entry.stud);
+      if(searching||kind!=="Stud")setFamily("");
+    }
     if(current===entry)return;
     if(kind!==entry.kind)setCount(defaultCounts[entry.kind]);
     setKind(entry.kind);
@@ -203,12 +259,22 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
   useEffect(()=>{
     if(fitting)return;
     if(item) paintAccessory(canvas.current,{id:item.id,colour,accent,mirror});
+    else if(pathMode&&mode==="freehand")pathPreview(canvas.current,brush,[20,10,65,25,96,53,105,86,95,120,58,147,26,180,20,211,31,238,65,258,110,260]);
+    else if(pathMode&&outline?.points)pathPreview(canvas.current,brush,outline.points);
+    else if(kind==="Stud")paintStudRow(canvas.current,{stud,finish:finishName,colour:surface,accent:inset,count:pathMode?1:fixedCount,spacing,size:studSize,mode,sweep:arc,align});
     else if (style) paintStyle(canvas.current,{kind,style,colour,count,spacing,hardware,slider,weight,density});
     else paintTrim(canvas.current,{kind,colour,count,spacing,bend,holes});
-  },[kind,style,colour,count,spacing,bend,holes,hardware,slider,weight,density,item,accent,mirror,fitting]);
+  },[kind,style,colour,count,spacing,bend,holes,hardware,slider,weight,density,item,accent,mirror,fitting,stud,finishName,surface,inset,studSize,mode,arc,align,fixedCount,pathMode,outline,brush]);
   async function insert(){
+    if(!ready||busy)return;
     setBusy(true);setError("");
     try{
+      if(pathMode){
+        await onStudPath(brush,mode==="outline"?edge:null);
+        remember("recent",current.key);
+        onClose();
+        return;
+      }
       const settings=item ? {id:item.id,colour,accent,mirror} : null;
       await onInsert(item && region ? null : await imageFile(canvas.current,current.name),region,settings,item?.size,null,item?null:current.key);
       remember("recent",current.key);
@@ -235,8 +301,19 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
         </div>}
         {!editing && !searching && <div data-guide="trim-types" role="group" aria-label="Accessory type" className="grid grid-cols-3 gap-1 min-[510px]:grid-cols-6">{kinds.map(label=><button type="button" disabled={busy} className={(accessoryKinds.includes(label)?"min-[510px]:col-span-2 ":"")+"flex min-h-14 flex-col items-center justify-center gap-1 rounded-lg border border-line text-xs font-semibold aria-pressed:bg-action aria-pressed:text-on-action"} key={label} aria-pressed={label===kind} onClick={()=>category(label)}>
             <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{symbols[label]}</svg>
-            {label}
+            {label==="Stud"?<span className="leading-tight">Decorative Studs</span>:label}
           </button>)}</div>}
+        {kind==="Stud"&&!searching&&<label className="mt-3 flex items-center gap-2 text-xs font-semibold">Stud family
+          <select className={control+" min-w-0 flex-1 bg-surface"} disabled={busy} value={family}
+            onChange={event=>{
+              const group=event.target.value;
+              setFamily(group);
+              if(group&&stud.family!==group)setStud(studs.find(s=>s.family===group));
+            }}>
+            <option value="">All styles ({studs.length})</option>
+            {studFamilies.map(name=><option key={name}>{name}</option>)}
+          </select>
+        </label>}
         {kind==="Shoes" && !editing && !searching && <button type="button" disabled={busy}
           className={control+" mt-2 w-full bg-action font-semibold text-on-action"} onClick={()=>setFitting(true)}>
           Try on 3D shoes
@@ -262,11 +339,39 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
         </div>
         {(temporary||!storageKey)&&<p className="mt-1 text-xs text-muted">Favourites and recent items last until you close this picker.</p>}
         {searching&&!ready&&<p className="mt-1 text-xs">Choose a result or return to Browse to place the current selection.</p>}
-        {!editing && (!item || canPin) && !!regions.length && <label className="mt-3 block text-sm">Place on<select aria-label="Place on" value={region} onChange={e=>setRegion(e.target.value)} className={control+" mt-1 w-full bg-surface"}>
+        {kind==="Stud"&&<fieldset disabled={busy} className="mt-3 min-w-0 text-xs">
+          <legend className="font-semibold">Stud placement</legend>
+          <div className="mt-1 grid grid-cols-3 gap-1">
+            {["Single","Straight","Curved","Circular",...(onStudPath?["Freehand","Outline"]:[])].map((label,i)=>{
+              const key=["single","straight","curve","circle","freehand","outline"][i];
+              return <button key={key} type="button" className={control+" min-w-0 px-1 text-xs"}
+                aria-pressed={mode===key} onClick={()=>{setMode(key);setError("");}}>{label}</button>;
+            })}
+          </div>
+          {mode==="curve"&&<label className="mt-2 block">Bend · {arc}°
+            <input aria-label="Bend" type="range" className="block h-11 w-full" min={-sweepLimit} max={sweepLimit}
+              value={arc} onChange={e=>setSweep(Number(e.target.value))}/>
+          </label>}
+          {mode==="curve"&&<div role="group" aria-label="Bend direction" className="grid grid-cols-3 gap-1">
+            {["Left","Flat","Right"].map((label,i)=><button key={label} type="button"
+              className={control+" min-w-0"} aria-pressed={Math.sign(arc)===i-1}
+              onClick={()=>setSweep((i-1)*(Math.abs(arc)||120))}>{label}</button>)}
+          </div>}
+          {circle&&<p className="mt-2">Increase count or spacing to enlarge the ring.</p>}
+          {mode==="outline"&&edges.length>0&&<label className="mt-2 block">Garment outline
+            <select aria-label="Garment outline" className={control+" mt-1 w-full bg-surface"} value={edgeIndex} onChange={e=>setEdgeIndex(Number(e.target.value))}>
+              {edges.map((entry,i)=><option value={i} key={i}>{entry.label}</option>)}
+            </select>
+          </label>}
+          {!["single","straight"].includes(mode)&&<label className="flex min-h-11 items-center gap-2">
+            <input type="checkbox" checked={align} onChange={e=>setAlign(e.target.checked)}/>Align studs to path
+          </label>}
+        </fieldset>}
+        {!pathMode && !editing && (!item || canPin) && !!regions.length && <label className="mt-3 block text-sm">Place on<select aria-label="Place on" value={region} onChange={e=>setRegion(e.target.value)} className={control+" mt-1 w-full bg-surface"}>
           <option value="">Canvas · movable layer</option>
           {regions.map(panel=><option key={panel.id} value={panel.id}>{panel.label} · {item?"3D pin":"garment artwork"}</option>)}
         </select></label>}
-        <p className="mt-2 text-xs text-muted">{editing ? "Editing "+item.name+" in place." : region && item?"Tap the selected panel in 3D to attach. Reopen 3D hardware to adjust it.":region?"Added as flat artwork. Adjust placement in garment controls.":item?"Tap to place. Use Select to move, resize, rotate or edit the accessory.":"Tap the canvas to place. Use Select to move, resize or rotate the group."}</p>
+        <p className="mt-2 text-xs text-muted">{pathMode?(mode==="freehand"?"Choose Use stud brush, then draw directly on the canvas. Spacing follows your stroke.":outline?.points?"Follow the selected edge as a separate stroke on the garment layer.":outline?.error||"Select an unlocked garment with a supported outline first, or use Freehand for photos."):editing ? "Editing "+item.name+" in place." : region && item?"Tap the selected panel in 3D to attach. Reopen 3D hardware to adjust it.":region?"Added as flat artwork. Adjust placement in garment controls.":item?"Tap to place. Use Select to move, resize, rotate or edit the accessory.":"Tap the canvas to place. Use Select to move, resize or rotate the group."}</p>
         <div className="mt-3 grid grid-cols-[36%_minmax(0,1fr)] gap-3">
           <div className="sticky top-0 grid min-w-0 min-h-36 self-start place-items-center rounded-md bg-subtle p-2" style={item?{backgroundColor:"#ebe4da"}:undefined}><canvas ref={canvas} className="h-auto max-h-[40dvh] w-full object-contain" aria-label="Trim preview"/></div>
           <fieldset disabled={busy} className="min-w-0 space-y-3 text-sm">
@@ -277,7 +382,32 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
                 {styles[kind].map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
               </select>
             </label>}
-            <label className="flex items-center justify-between">Colour<input type="color" value={colour} className="h-10" onChange={e=>setColour(e.target.value)}/></label>
+            {kind==="Stud"?<>
+              <label className="block">Metal finish
+                <select aria-label="Metal finish" className={control+" mt-1 w-full bg-surface"} value={finishName}
+                  onChange={e=>setFinish(studFinishes.find(([name])=>name===e.target.value))}>
+                  {studFinishes.map(([name])=><option key={name}>{name}</option>)}
+                </select>
+              </label>
+              <label className="flex items-center justify-between gap-1">Metal colour
+                <input type="color" value={surface} className="size-11 shrink-0" onChange={e=>{
+                  setCustomMetal(e.target.value);
+                  setFinish(studFinishes.find(([name])=>name==="Custom"));
+                }}/>
+              </label>
+              {(stud.family==="Crystal"||["tinted","framed","halo"].includes(stud.id))&&
+                <label className="flex items-center justify-between gap-1">{stud.id==="tinted"?"Pearl":"Stone"} colour
+                  <input type="color" className="size-11 shrink-0" value={inset} onChange={e=>setStone(e.target.value)}/>
+                </label>}
+              {pathMode?<><label className="block">Stud size · {pathSize} px
+                <input aria-label="Stud size" type="range" min="3" max="100" value={pathSize} className="block h-11 w-full" onChange={e=>setPathSize(+e.target.value)}/>
+              </label>
+              <label className="block">Spacing · {Math.round(pathSpacing*100)}%
+                <input aria-label="Stud spacing" type="range" min=".55" max="3" step=".05" value={pathSpacing} className="block h-11 w-full" onChange={e=>setPathSpacing(+e.target.value)}/>
+              </label></>:<label className="block">Stud size · {Math.round(studSize/42*100)}%
+                <input aria-label="Stud size" type="range" className="block h-11 w-full" min="18" max="54" value={studSize} onChange={e=>setStudSize(+e.target.value)}/>
+              </label>}
+            </>:<label className="flex items-center justify-between">Colour<input type="color" value={colour} className="h-10" onChange={e=>setColour(e.target.value)}/></label>}
             {item && <>
               <label className="flex items-center justify-between">Accent<input type="color" className="h-10" value={accent} onChange={e=>setAccent(e.target.value)}/></label>
               <button type="button" aria-pressed={mirror} className={control+" w-full min-h-11 aria-pressed:bg-action aria-pressed:text-on-action"} onClick={()=>setMirror(!mirror)}>Mirror</button>
@@ -295,19 +425,22 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
               <input type="range" className="block h-9 w-full" min=".55" max="3" step=".05" value={density} onChange={e=>setDensity(+e.target.value)}/>
             </label>}
             {kind==="Button" && !style && <label className="flex justify-between">Holes<select className={control+" bg-surface"} value={holes} onChange={e=>setHoles(+e.target.value)}><option>2</option><option>4</option></select></label>}
-            {!item && <><label className="block">{["Zipper","Stitch"].includes(kind)?"Length":"Count"} · {count}<input className="block h-9 w-full" type="range" min={["Lacing","Chain","Zipper"].includes(kind)?2:1} max={kind==="Chain"?32:14} value={count} onChange={e=>setCount(+e.target.value)}/></label>
+            {!item && !pathMode && !(kind==="Stud"&&mode==="single") && <><label className="block">{["Zipper","Stitch"].includes(kind)?"Length":"Count"} · {fixedCount}<input className="block h-9 w-full" type="range" min={kind==="Stud"&&(circle||mode==="curve")?3:["Lacing","Chain","Zipper"].includes(kind)?2:1} max={kind==="Chain"?32:14} value={fixedCount} onChange={e=>setCount(+e.target.value)}/></label>
             {kind==="Chain" ? <label className="block">Curve<input className="block h-9 w-full" type="range" min={-count*7} max={count*7} value={Math.max(-count*7,Math.min(count*7,bend))} onChange={e=>setBend(+e.target.value)}/></label> :
-              count>1 && !["Zipper","Stitch"].includes(kind) && <label className="block">Spacing<input className="block h-9 w-full" type="range" min="72" max="144" value={spacing} onChange={e=>setSpacing(+e.target.value)}/></label>}
+              fixedCount>1 && !["Zipper","Stitch"].includes(kind) && <label className="block">Spacing {kind==="Stud"&&spacing}<input aria-label={kind==="Stud"?"Stud spacing":"Spacing"} className="block h-11 w-full" type="range" min="72" max="144" value={spacing} onChange={e=>setSpacing(+e.target.value)}/></label>}
           </>}
           </fieldset>
         </div>
-        {!item && onBrushes && <button type="button" disabled={busy} onClick={()=>onBrushes(style ? {
+        {kind==="Stud"&&onBrushes&&<button type="button" disabled={busy} className={control+" mt-3 w-full bg-subtle"}
+          onClick={()=>onBrushes(pathMode?brush:{...brush,size:Math.round(studSize*22/42),
+            spacing:Math.max(.55,Math.min(3,Math.round(spacing/studSize/brush.pitch*20)/20)),straight:mode==="straight"})}>Open Fashion brushes</button>}
+        {!item && kind!=="Stud" && onBrushes && <button type="button" disabled={busy} onClick={()=>onBrushes(style ? {
             ...style, color:colour, hardware, slider, weight, spacing:density,
           } : null)}
           className="mt-3 min-h-11 w-full rounded-lg bg-subtle text-sm font-semibold text-action">Draw along a path · Fashion brushes</button>}
       </div>
       {error && <p className="px-3 text-sm text-red-600" role="alert">{error}</p>}
-      <button type="button" className={control+" m-2 shrink-0 bg-action text-on-action"} disabled={busy||!ready} data-guide="trim-place" onClick={insert}>{busy?"Preparing…":editing?"Apply changes":region && item?"Place in 3D":region?"Add to garment":"Place on canvas"}</button>
+      <button type="button" className={control+" m-2 shrink-0 bg-action text-on-action"} disabled={busy||!ready} data-guide="trim-place" onClick={insert}>{busy?"Preparing…":pathMode?(mode==="freehand"?"Use stud brush":"Apply along outline"):editing?"Apply changes":region && item?"Place in 3D":region?"Add to garment":"Place on canvas"}</button>
       </>}
     </section>
   </div>;

@@ -46,6 +46,16 @@ test("edge samples respect the image frame, offset and rotation and are editable
     assert.deepEqual(state().objects[id].flatPoints,points);
     assert.equal(state().objects[id].fashion.straight,false);
     assert.equal(state().objects[id].fashion.reverse,true);
+    const fashion={id:"stud-star",name:"Star stud",studFinish:"Silver",studAccent:"#88aacc",align:true,spacing:1.2,straight:false};
+    const stars=edgeStroke(image,edge,{fashion,size:22,opacity:1,color:"#dddddd"});
+    const starId=state().addObject(stars);
+    assert.ok(starId);
+    state().undo();
+    assert.equal(state().objects[starId],undefined);
+    assert.ok(state().objects[id]);
+    state().redo();
+    assert.deepEqual(state().objects[starId].fashion,fashion);
+    assert.deepEqual(state().objects[starId].flatPoints,points);
   } finally {delete globalThis.document;}
 });
 

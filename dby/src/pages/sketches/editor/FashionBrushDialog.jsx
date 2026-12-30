@@ -2,6 +2,7 @@ import { fabricFamily, isSheer } from "../brushes/TextileBrush";
 import FabricCategory,{FabricSwatch} from "./FabricCategory";
 import {FabricFinishControls,ShelfControls,useFabricShelf} from "./FabricShelf";
 import { trimFamily } from "../brushes/TrimStyles";
+import { studFinishes } from "./decorativeStuds";
 import { trimGroups } from "../brushes/CoutureTrims";
 import { blendModes, samplesArtwork, shapedShade } from "../brushes/ShadingBrush";
 import { memo, useLayoutEffect, useEffect, useRef, useState } from "react";
@@ -96,7 +97,7 @@ export default function FashionBrushDialog({ initial, fabrics = [], editing, onA
   function saveBrush(){
     const preset=fashionPreset(value.id);
     const settings={id:preset.id,...(value.finish&&{finish:value.finish})};
-    for(const key of ["size","spacing","opacity","straight","color","hardware","slider","weight","fabricAngle","blendMode","flip","light","taper","lightPosition","strength","reverse"]){
+    for(const key of ["size","spacing","opacity","straight","color","hardware","slider","weight","fabricAngle","blendMode","flip","light","taper","lightPosition","strength","reverse","studFinish","studAccent","align"]){
       if(value[key]!==undefined) settings[key]=value[key];
     }
     const label=presetName.trim().slice(0,36)||preset.name;
@@ -152,10 +153,16 @@ export default function FashionBrushDialog({ initial, fabrics = [], editing, onA
     remembered.current[group]=value;
     change(remembered.current[category] || fashionBrushes.find(item=>item.group===category));
   }
+  function choosePreset(item) {
+    if(family!=="Studs")return change(item);
+    change({...item,size:value.size,spacing:value.spacing,align:value.align,
+      opacity:value.opacity,color:value.color,studFinish:value.studFinish,
+      studAccent:item.id===value.id?value.studAccent:item.studAccent});
+  }
   function step(delta) {
     if(!items.length)return;
     const index=items.findIndex(item=>item.id===value.id);
-    change(items[index===-1?(delta>0?0:items.length-1):(index+delta+items.length)%items.length]);
+    choosePreset(items[index===-1?(delta>0?0:items.length-1):(index+delta+items.length)%items.length]);
   }
   useLayoutEffect(()=>{
     const panel=list.current;
@@ -208,7 +215,7 @@ export default function FashionBrushDialog({ initial, fabrics = [], editing, onA
             {!shelf.tab&&!shelf.query.trim()&&<FabricCategory value={textile} onChange={selectTextile}/>}
           </div>}
           {family && <div role="group" aria-label="Trim type" className="grid shrink-0 grid-cols-3 gap-1 px-2 pb-1 min-[370px]:grid-cols-5">
-            {["Zippers","Stitches","Buttons","Details",...trimGroups].map(label=>
+            {["Zippers","Stitches","Buttons","Studs","Details",...trimGroups].map(label=>
               <button key={label} type="button" aria-pressed={family===label} onClick={()=>selectFamily(label)}
                 className="min-h-11 rounded-md text-[11px] font-medium aria-pressed:bg-surface aria-pressed:text-action aria-pressed:shadow">
                 {label==="Folds"?"Ruffles & pleats":label}
@@ -217,7 +224,7 @@ export default function FashionBrushDialog({ initial, fabrics = [], editing, onA
           {items.length>2 && <p className="shrink-0 px-3 text-[11px] text-muted min-[520px]:hidden">Swipe for more styles <span aria-hidden="true">&rarr;</span></p>}
           <div data-guide="presets" ref={list} role="group" aria-label={group+" brushes"} className="relative flex min-h-24 max-[519px]:shrink-0 snap-x gap-2 overflow-x-auto overscroll-contain p-2 pt-1 min-[520px]:grid min-[520px]:max-h-[55dvh] min-[520px]:grid-cols-2 sm:grid-cols-3 min-[520px]:content-start min-[520px]:overflow-y-auto">
           {items.map(item => <button type="button" key={item.id} aria-pressed={value.id===item.id}
-            onClick={()=>change(item)}
+            onClick={()=>choosePreset(item)}
             className="w-28 min-w-0 shrink-0 snap-center rounded-xl border border-line bg-surface p-1.5 min-[520px]:w-full text-xs font-medium aria-pressed:border-action aria-pressed:ring-1 aria-pressed:ring-action">
             <Sample settings={item} src={library.find(f=>f.id===item.id)?.src}/><span className="mt-1 block break-words">{item.name}</span>
           </button>)}
@@ -230,7 +237,7 @@ export default function FashionBrushDialog({ initial, fabrics = [], editing, onA
             <button type="button" aria-label="Next brush" className="size-11 shrink-0 text-xl min-[520px]:hidden" onClick={()=>step(1)}>›</button>
             {!mixer && !isCustomFabric(value.id) && <label className="flex items-center gap-1 text-xs"><span className="sr-only min-[380px]:not-sr-only">Colour</span>
               <input type="color" className="h-11 w-12 rounded bg-transparent" value={value.color}
-                onChange={event=>change({color:event.target.value})}/>
+                onChange={event=>change({color:event.target.value,...(family==="Studs"&&{studFinish:"Custom"})})}/>
             </label>}
           </div>
           <div className="sticky top-0 z-10 bg-surface py-1">
@@ -266,6 +273,27 @@ export default function FashionBrushDialog({ initial, fabrics = [], editing, onA
                 onChange={event=>change({hardware:event.target.value})}/>
             </label>
             {value.id!=="zip-two" && range("slider",value.id==="zip-half"?"Opening":"Slider position",0,1,.01,"%",value.id==="zip-half" ? .5 : 0)}
+          </>}
+          {family==="Studs"&&<>
+            <label className="block text-xs font-medium">Metal finish
+              <select aria-label="Metal finish" className="mt-1 min-h-11 w-full rounded-md border border-line bg-surface px-2"
+                value={value.studFinish||"Custom"} onChange={event=>{
+                  const [studFinish,color]=studFinishes[event.target.selectedIndex];
+                  change({studFinish,color:studFinish==="Custom"?value.color:color});
+                }}>
+                {studFinishes.map(([name])=><option key={name}>{name}</option>)}
+              </select>
+            </label>
+            {["stud-tinted","stud-stone","stud-crystal","stud-gem","stud-framed","stud-halo"].includes(value.id)&&
+              <label className="flex items-center justify-between text-xs font-medium">
+                {value.id==="stud-tinted"?"Pearl":"Stone"} colour
+                <input type="color" className="size-11" value={value.studAccent||"#9bd3ef"}
+                  onChange={event=>change({studAccent:event.target.value})}/>
+              </label>}
+            <label className="flex min-h-11 items-center gap-2 text-xs">
+            <input type="checkbox" checked={!!value.align} onChange={e=>change({align:e.target.checked})}/>
+            Align studs to path
+            </label>
           </>}
           {family==="Stitches" && range("weight","Thread weight",.5,2,.05,"%")}
           {group==="Shading" && !mixer && <label className="flex items-center justify-between gap-2 text-xs font-medium">

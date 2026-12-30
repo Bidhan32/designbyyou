@@ -1,16 +1,18 @@
 import {accessories,accessoryById} from "./IllustrationAccessories.js";
 import {fashionBrushes} from "../brushes/StampBrush.js";
 import {trimFamily} from "../brushes/TrimStyles.js";
+import {studs} from "./decorativeStuds.js";
 
 export const styles = {
   Button: fashionBrushes.filter(item=>item.group==="Trims" && trimFamily(item.id)==="Buttons" && item.id!=="button"),
   Zipper: fashionBrushes.filter(item=>item.id.startsWith("zip-")),
   Stitch: fashionBrushes.filter(item=>item.group==="Trims" && trimFamily(item.id)==="Stitches"),
 };
-const classics={Button:"Classic button",Stud:"Metal stud",Zipper:"Classic zipper",Chain:"Link chain",Lacing:"Cross lacing"};
+const classics={Button:"Classic button",Zipper:"Classic zipper",Chain:"Link chain",Lacing:"Cross lacing"};
 export const catalog=[
   ...accessories.map(item=>({key:"art/"+item.id,name:item.name,kind:item.kind,item})),
   ...Object.entries(classics).map(([kind,name])=>({key:kind+"/classic",kind,name})),
+  ...studs.map(stud=>({key:"Stud/"+stud.id,kind:"Stud",name:stud.name,stud})),
   ...Object.entries(styles).flatMap(([kind,list])=>list.map(style=>({key:kind+"/"+style.id,kind,name:style.name,style}))),
 ];
 const byKey=new Map(catalog.map(entry=>[entry.key,entry]));
@@ -18,6 +20,7 @@ export function accessoryLabel(object){
   const meta=object?.metadata;
   const art=accessoryById(meta?.illustrationAccessory?.id);
   if(art)return art;
+  if(object?.fashion?.id?.startsWith("stud-"))return byKey.get("Stud/"+object.fashion.id.slice(5));
   if(object?.fashion?.id)return catalog.find(e=>e.style?.id===object.fashion.id);
   return byKey.get(meta?.trimKey);
 }
@@ -26,8 +29,8 @@ const aliases={strand:"pearl necklace",chandelier:"earrings",trainer:"trainers s
 export function findAccessories(query,keys){
   const words=query.toLowerCase().trim().replace(/jewelry/g,"jewellery").split(/[\s-]+/);
   const entries=keys?keys.map(key=>byKey.get(key)).filter(Boolean):catalog;
-  return entries.filter(({kind,name,item})=>{
-    const text=[kind,name,aliases[item?.id]||""].join(" ").toLowerCase();
+  return entries.filter(({kind,name,item,stud})=>{
+    const text=[kind,name,aliases[item?.id]||"",stud?"decorative studs "+stud.family:""].join(" ").toLowerCase();
     return words.every(word=>text.includes(word)||word.length>3&&word.endsWith("s")&&text.includes(word.slice(0,-1)));
   });
 }

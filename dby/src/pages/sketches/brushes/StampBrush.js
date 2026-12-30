@@ -1,3 +1,4 @@
+import {studBrushes,paintStudPath} from "../editor/decorativeStuds.js";
 import { coutureFamily, coutureStamp, coutureTrims } from "./CoutureTrims.js";
 import { extraTrims, buttonStamp, stitchStamp, zipperStroke } from "./TrimStyles.js";
 import { isCustomFabric } from "./CustomFabric.js";
@@ -22,7 +23,7 @@ export const fashionBrushes = [
   ...extraTrims,
   ...coutureTrims,
 ].map(([id,name,size,pitch,color]) => ({id,name,size,pitch,color,group:"Trims",opacity:1,spacing:1}))
-  .concat(textiles,shading);
+  .concat(studBrushes,textiles,shading);
 
 export const fashionPreset = id => isCustomFabric(id)
   ? {id, name:"Custom fabric", group:"Fabrics", size:96, spacing:1, opacity:1, color:"#ffffff"}
@@ -87,6 +88,11 @@ export function paintFashion(ctx, points, settings) {
       if(shapedShade(id)) return paintDrape(ctx,points,{...settings,color:color || preset.color},width,amount);
       paintShade(ctx,points,id,color || preset.color,width,amount);
     } finally { ctx.restore(); }
+    return;
+  }
+  if(id.startsWith("stud-")){
+    try { paintStudPath(ctx,points,settings,width,pitch,repeatAlong); }
+    finally { ctx.restore(); }
     return;
   }
   if (id.startsWith("zip-")) {

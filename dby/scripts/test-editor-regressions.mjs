@@ -1,4 +1,5 @@
 import test from "node:test";
+import { studLayout, studBrushes } from "../src/pages/sketches/editor/decorativeStuds.js";
 import { repeatAlong, fashionPath, fashionBrushes, paintFashion } from "../src/pages/sketches/brushes/StampBrush.js";
 import { createBrushSettingsFromPreset } from "../src/pages/sketches/brushes/BrushPresets.js";
 import { textileTile, textiles, fabricFamilies, isSheer, repeatSize } from "../src/pages/sketches/brushes/TextileBrush.js";
@@ -6,6 +7,35 @@ import { drawFabric, drawFabricLayers } from "../src/pages/sketches/editor/image
 import { useFashionEditorStore } from "../src/pages/sketches/useFashionEditorStore.js";
 import assert from "node:assert/strict";
 import { newPack, campaignPrompt, viewForm } from "../src/pages/Creator/studioDesign.js";
+
+test("stud bends and rings preserve spacing including the closing gap",()=>{
+  for(const count of [3,6,14]){
+    for(const [mode,bend] of [["curve",-170],["curve",0],["curve",170],["circle",360]]){
+      const row=studLayout(count,72,mode,bend);
+      assert.equal(row.length,count);
+      if(mode==="circle")row.push(row[0]);
+      for(let i=1;i<row.length;i++){
+        const [x,y]=row[i-1];
+        assert.ok(Math.abs(Math.hypot(row[i][0]-x,row[i][1]-y)-72)<1e-6);
+      }
+      if(!bend)assert.deepEqual(row,studLayout(count,72));
+    }
+  }
+});
+
+test("freehand studs retain their appearance across sampling rates and saved settings",async()=>{
+  const {createCanvas}=await import("canvas");
+  const brush=studBrushes.find(b=>b.id==="stud-star");
+  const render=(path,settings)=>{
+    const canvas=createCanvas(240,70);
+    paintFashion(canvas.getContext("2d"),path,settings);
+    return canvas.toDataURL();
+  };
+  const line=[20,35,220,35];
+  const expected=render(line,brush);
+  assert.notEqual(expected,createCanvas(240,70).toDataURL());
+  assert.equal(expected,render([20,35,55,35,68,35,180,35,220,35],JSON.parse(JSON.stringify(brush))));
+});
 
 test("fabric finishes are independent, bounded, transparent and reversible",async()=>{
   const {createCanvas}=await import("canvas");
