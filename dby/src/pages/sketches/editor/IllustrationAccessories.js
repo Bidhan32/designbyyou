@@ -1,3 +1,4 @@
+import {shoeStyles,shoeStyle} from "./shoeStyles.js";
 // Original fashion illustration assets. Sizes are fractions of figure height.
 const catalog = {
   Shoes: [
@@ -39,7 +40,16 @@ const catalog = {
 };
 export const accessoryKinds=Object.keys(catalog);
 export const accessories=accessoryKinds.flatMap(kind=>catalog[kind].map(([id,name,colour,size,w,h])=>({id,name,colour,size,w,h,kind})));
-export const accessoryById=id=>accessories.find(item=>item.id===id);
+const originals=new Map(accessories.map(item=>[item.id,item]));
+for(const style of shoeStyles){
+  if(style.id===style.base)continue;
+  const item=originals.get(style.base);
+  const shape=style.silhouette||item.name;
+  accessories.push({...item,id:style.id,colour:style.colour,
+    name:style.label?style.label+" "+shape.toLowerCase():shape});
+}
+const lookup=new Map(accessories.map(item=>[item.id,item]));
+export const accessoryById=id=>lookup.get(id);
 
 export function paintAccessory(canvas,{id,colour,accent,mirror},resolution=4) {
   const item=accessoryById(id);
@@ -98,22 +108,36 @@ export function drawAccessory(c,{id,w,h},{colour,accent,mirror},resolution=1) {
   function chain(d,thickness=4){
     line(d,ink,thickness+1.5);line(d,gold,thickness);
   }
-  switch(id){
+  const style=shoeStyle(id);
+  if(style && style.profile!=="classic"){
+    const vertical=["wrap","flat","sandal"].includes(style.base);
+    const slim=style.profile==="slim";
+    const sx=vertical?(slim?.81:1.02):(slim?1:.94);
+    const sy=vertical?1:(slim?.8:1.02);
+    c.translate(w*(1-sx)/2,h*(1-sy)*.8);
+    c.scale(sx,sy);
+  }
+  const bold=style?.profile==="bold",slim=style?.profile==="slim";
+  switch(style?.base||id){
     case "sandal":
+      if(bold)oval(47,88,41,77,ink);
       oval(47,83,37,76,"#dab586",gold,4);
       path("M9 38 Q47 12 85 38 L84 61 Q47 37 10 61Z",colour);
       line("M11 117 L82 63 M83 117 L12 63",colour,10);
       oval(47,126,31,13,null,colour,9);jewel(47,91,7,accent);break;
     case "loafer":
+      if(bold)line("M12 84 Q56 99 124 82 L168 82",ink,13);
       path("M8 66 Q14 47 51 43 L90 18 Q126 40 164 14 L171 75 L128 75 Q57 94 8 77Z",colour);
       line("M10 79 Q56 95 124 78 L170 78",ink,9);
       line("M60 40 L81 63 M95 28 L110 53",dark,9);
       line("M75 46 L103 36",gold,6);jewel(89,41,6,accent);break;
     case "platform":
+      if(bold)path("M117 59 L160 54 L163 136 L121 136Z",colour);
       path("M9 96 Q63 111 118 17 L157 9 L162 133 L139 133 L127 70 Q87 81 84 130 Q42 143 10 127Z",colour);
       line("M12 115 Q66 131 85 108 Q134 35 156 56",gold,6);
       line("M145 23 L150 116",shine,4);break;
     case "high":
+      if(bold)path("M9 113 L172 110 L172 132 L9 133Z",ink);
       path("M9 103 Q21 81 57 77 L89 10 L155 14 L170 116 L10 120Z",colour);
       path("M10 105 Q65 117 170 98 L171 122 L9 127Z","#eee4d2");
       for(let i=0;i<5;i++)line(`M${60+6*i} ${80-i*13} L${89+5*i} ${85-i*13}`,accent,5);
@@ -165,8 +189,8 @@ export function drawAccessory(c,{id,w,h},{colour,accent,mirror},resolution=1) {
       line("M90 9 L150 56 L90 103 L30 56Z",gold,11);
       jewel(90,56,14,accent);break;
     case "wrap":
-      for(let y=14;y<106;y+=30){
-        const d=`M19 ${y} Q44 ${y+9} 64 ${y+30} M64 ${y} Q40 ${y+16} 19 ${y+30}`;
+      for(let y=14,step=slim?45:bold?18:30;y<104;y+=step){
+        const d=`M19 ${y} Q44 ${y+step*.3} 64 ${y+step} M64 ${y} Q40 ${y+step*.55} 19 ${y+step}`;
         line(d,ink,5);line(d,colour,3.3);
       }
       line("M19 104 L10 119 M64 104 L74 119",ink,5);
@@ -178,12 +202,15 @@ export function drawAccessory(c,{id,w,h},{colour,accent,mirror},resolution=1) {
       line("M57 138 L45 159",shine,4);
       break;
     case "pump":
+      if(bold)path("M117 50 L148 45 L148 111 L120 111Z",colour);
       path("M9 65 Q27 82 66 64 Q99 50 119 18 Q139 10 147 7 Q160 37 146 55 L141 111 L134 111 L130 57 C93 51 99 97 64 99 Q22 98 9 78Z",colour);
       path("M12 79 Q57 108 89 73 Q115 37 148 29 L145 51 Q112 40 89 85 Q61 114 12 79Z",dark,null);
       line("M11 78 Q68 108 92 72 Q113 40 144 52 M134 106 L142 106",gold,3);
       line("M25 76 Q45 79 61 72",shine,3);
       break;
     case "flat":
+      if(slim)path("M9 98 Q10 128 43 151 Q76 128 77 98Z",colour);
+      if(bold)path("M7 84 L7 139 Q43 151 79 139 L79 84Z",colour);
       oval(43,76,36,70,colour);
       oval(43,62,27,46,"#e6bb98",gold,3);
       oval(43,57,23,39,"#c69379",null);
@@ -192,6 +219,7 @@ export function drawAccessory(c,{id,w,h},{colour,accent,mirror},resolution=1) {
       jewel(43,105,6,accent);line("M26 129 Q42 140 60 127",shine,3);
       break;
     case "boot":
+      if(bold)path("M9 128 L149 116 L149 151 L116 151 L114 130 Q78 150 10 145Z",ink);
       path("M79 9 Q120 18 151 8 L157 95 L148 147 L118 147 L115 120 Q82 145 22 140 Q1 138 10 117 Q16 107 47 99 Q76 83 79 9Z",colour);
       path("M10 126 Q60 145 116 109 L154 105 L148 147 L118 147 L115 120 Q81 146 12 138Z",ink);
       line("M78 58 Q112 68 153 55",dark,16);
@@ -200,6 +228,7 @@ export function drawAccessory(c,{id,w,h},{colour,accent,mirror},resolution=1) {
       line("M139 17 L142 91 M21 116 Q38 106 55 104",shine,3);
       break;
     case "trainer":
+      if(bold)path("M9 78 L171 73 L171 91 Q100 101 10 93Z",ink);
       path("M9 68 Q15 56 46 52 L92 11 Q125 43 154 22 Q168 27 171 77 L12 84Z",colour);
       path("M10 68 Q79 80 170 63 L171 84 Q64 99 9 84Z","#fcf3e5");
       path("M71 60 Q114 48 154 30 L146 45 L96 64Z",accent);
@@ -274,4 +303,24 @@ export function drawAccessory(c,{id,w,h},{colour,accent,mirror},resolution=1) {
       }
       jewel(0,0,23,accent);break;
   }
+  if(!style || style.id===style.base)return;
+  // Local vamp coordinates for each illustration, including top views.
+  const [x,y,angle,length]={
+    wrap:[42,142,0,28],flat:[43,120,0,51],sandal:[47,125,0,55],
+    pump:[52,84,-.13,45],boot:[55,118,-.29,55],trainer:[47,64,-.17,46],
+    loafer:[48,63,-.22,53],platform:[51,109,-.23,50],high:[53,95,-.16,53],
+    western:[73,137,-.3,52],
+  }[style.base];
+  c.translate(x,y);c.rotate(angle);c.scale(length/50,length/50);
+  if(style.profile==="bold")line("M-24 10 Q0 17 24 10",ink,6);
+  if(style.profile==="slim")line("M-21 -7 Q0 -13 21 -7",gold,2);
+  if(style.detail==="beads")for(let i=-2;i<=2;i++)jewel(10*i,3-i*i,4.4,accent);
+  if(style.detail==="stud")for(let i=-2;i<=2;i++){
+    c.save();c.translate(i*10,0);
+    path("M-5 0 L0 -6 L5 0 L0 6Z",gold,ink,1);
+    path("M-5 0 L0 -6 L0 0Z",shine,null);c.restore();
+  }
+  if(style.detail==="cross")chain("M-21 -8 L21 8 M-21 8 L21 -8",4);
+  if(style.detail==="stripe")line("M-23 -5 Q0 0 23 -5 M-23 2 Q0 7 23 2",accent,3);
+  if(style.detail==="band")line("M-23 -2 Q0 5 23 -2",gold,11);
 }

@@ -256,6 +256,22 @@ test("shared trim controls preview, apply and insert new styles", async t => {
   await click("Recent");
   assert.match(results().textContent,/Two-way zipperZipper/);
   await click("Browse");
+  await search("footwear");
+  assert.equal(results().querySelectorAll("canvas").length,24);
+  await click("Show more");
+  assert.equal(results().querySelectorAll("canvas").length,48);
+  await search("studded chunky sneaker");
+  await click("Studded chunky sneaker");
+  const family=document.querySelector('[aria-label="Footwear family"]');
+  assert.equal(family.value,"trainer");
+  assert.equal(document.querySelectorAll('[aria-label="Shoes styles"] button').length,18);
+  await apply();
+  assert.equal(inserted.settings.id,"trainer-bold-stud");
+  await act(()=>{family.value="boot";family.dispatchEvent(new Event("change",{bubbles:true}));});
+  assert.equal(document.querySelectorAll('[aria-label="Shoes styles"] button').length,18);
+  await click("Beaded chelsea boot");
+  await apply();
+  assert.equal(inserted.settings.id,"boot-slim-beads");
   await search("pearl necklace");
   assert.match(results().textContent,/Pearl strandJewellery/);
   await search("decorative studs diamond");
@@ -275,6 +291,7 @@ test("shared trim controls preview, apply and insert new styles", async t => {
   await click("Favourites");
   await click("Pointed pump");
   await click("Mirror");
+  await apply();
   const saved=JSON.parse(JSON.stringify(inserted.settings));
   const mirrored=preview();
   await act(()=>root.render(h(Accessories,{key:"edit",initial:{accessory:saved},onClose(){},
@@ -442,12 +459,16 @@ test("placed illustration accessories retain their colours and position across u
   assert.equal(state().objects.belt.width,200);
   const fitted={...settings,footwear:true,finish:"suede",pose:"Runway",side:"pair",
     widthPct:104,lengthPct:92,heelMm:61,yaw:42,tilt:9};
-  state().updateObject("shoe",{metadata:{illustrationAccessory:fitted}});
+  const bounds={x:48,y:52,width:129,height:90};
+  state().updateObject("shoe",{...bounds,metadata:{illustrationAccessory:fitted}},"Edit accessory");
   state().undo();
+  assert.equal(state().objects.shoe.x,23);
+  assert.equal(state().objects.shoe.width,86);
   assert.deepEqual(state().objects.shoe.metadata.illustrationAccessory,settings);
   state().redo();
   state().loadProject(JSON.parse(JSON.stringify(state().getProjectData({compact:true}))));
   assert.deepEqual(state().objects.shoe.metadata.illustrationAccessory,fitted);
+  for(const [key,value] of Object.entries(bounds))assert.equal(state().objects.shoe[key],value);
 });
 
 test("hardware commits once per slider gesture and resets placement on undo", async t => {

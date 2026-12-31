@@ -8,6 +8,7 @@ import {memo,useEffect,useMemo,useRef,useState} from "react";
 import {Star} from "lucide-react";
 import useModalFocus from "../../../components/useModalFocus";
 import ShoeFitting from "./ShoeFitting";
+import {shoeFamilies,shoeStyle,shoeStyles} from "./shoeStyles.js";
 import {imageFile} from "./imageFabric";
 
 import {accessoryKinds,accessoryById,paintAccessory} from "./IllustrationAccessories";
@@ -257,6 +258,8 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [query,setQuery]=useState("");
+  const [shoeGroup,setShoeGroup]=useState("");
+  const [visibleCount,setVisibleCount]=useState(24);
   const [list,setList]=useState("");
   const storageKey=owner?"dby:accessories:v1:"+owner:null;
   const [choices,setChoices]=useState(()=>readChoices(storageKey));
@@ -264,7 +267,14 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
   const current=catalog.find(e=>e.kind===kind&&(e.stud?e.stud===stud:item?e.item===item:(e.style||null)===style));
   const starred=choices.stars.includes(current.key);
   const searching=!!query.trim()||!!list;
-  const results=searching?findAccessories(query,choices[list]):catalog.filter(e=>e.kind===kind&&(!saved||e.style||e.stud)&&(!e.stud||!family||family===e.stud.family));
+  const results=searching?findAccessories(query,choices[list]):catalog.filter(e=>{
+    if(e.kind!==kind)return false;
+    if(kind==="Shoes"){
+      const {base,id}=shoeStyle(e.item.id);
+      return shoeGroup?base===shoeGroup:base===id;
+    }
+    return (!saved||e.style||e.stud)&&(!e.stud||!family||family===e.stud.family);
+  });
   const ready=(!searching||results.includes(current))&&(!pathMode||mode==="freehand"||!!outline?.points);
   function remember(field,key,remove=false){
     const keys=choices[field].filter(id=>id!==key);
@@ -274,6 +284,10 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
     if(storageKey)try{window.localStorage.setItem(storageKey,JSON.stringify(next));}catch{setTemporary(true);}
   }
   function pick(entry){
+    if(entry.kind==="Shoes"){
+      const {base,id}=shoeStyle(entry.item.id);
+      setShoeGroup(base!==id || shoeGroup===base?base:"");
+    }
     setQuery("");setList("");setError("");
     if(entry.stud){
       setStud(entry.stud);
@@ -368,7 +382,7 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
         </details>}
         {!editing&&!saved&&<div className="mb-2 space-y-2">
           <input type="search" disabled={busy} value={query} aria-label="Search accessories"
-            placeholder="Search by name or type" maxLength={64} onChange={e=>setQuery(e.target.value)}
+            placeholder="Search by name or type" maxLength={64} onChange={e=>{setVisibleCount(24);setQuery(e.target.value);}}
             className="min-h-11 w-full rounded-lg border border-line bg-surface px-3 text-base"/>
           <div className="flex gap-1" role="group" aria-label="Accessory collections">
             {[["","Browse"],["stars","Favourites"],["recent","Recent"]].map(([key,title])=>
@@ -391,12 +405,24 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
             {studFamilies.map(name=><option key={name}>{name}</option>)}
           </select>
         </label>}
+        {kind==="Shoes" && !editing && !searching && <label className="flex items-center gap-2 mt-2 text-xs font-semibold">
+          Footwear ({shoeStyles.length})
+          <select aria-label="Footwear family" className={control+" min-w-0 flex-1 bg-surface"} disabled={busy}
+            value={shoeGroup} onChange={e=>{
+              const base=e.target.value;
+              pick(catalog.find(entry=>entry.item?.id===(base||shoeStyle(item.id).base)));
+              setShoeGroup(base);
+            }}>
+            <option value="">Original styles</option>
+            {shoeFamilies.map(({base,name})=><option key={base} value={base}>{name} (18)</option>)}
+          </select>
+        </label>}
         {kind==="Shoes" && !editing && !searching && <button type="button" disabled={busy}
           className={control+" mt-2 w-full bg-action font-semibold text-on-action"} onClick={()=>setFitting(true)}>
           Try on 3D shoes
         </button>}
         {(results.length>1||searching) && !editing && <div key={list+kind} role="group" aria-label={searching?"Accessory results":kind+" styles"} className="grid grid-cols-2 min-[510px]:grid-cols-3 gap-2 mt-2 max-h-[min(19rem,42dvh)] overflow-y-auto p-1">
-          {results.map(entry=><button type="button" key={entry.key} disabled={busy}
+          {results.slice(0,searching?visibleCount:results.length).map(entry=><button type="button" key={entry.key} disabled={busy}
             onClick={()=>pick(entry)} aria-pressed={entry===current}
             className="min-w-0 rounded-lg border border-line p-1 text-left aria-pressed:border-action aria-pressed:ring-1 aria-pressed:ring-action">
             <Swatch entry={entry}/>
@@ -405,6 +431,7 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
               <span className="shrink-0 text-[10px] text-muted">{entry.kind}</span>
             </span>
           </button>)}
+          {searching && results.length>visibleCount && <button type="button" className={control+" col-span-full"} onClick={()=>setVisibleCount(n=>n+24)}>Show more ({results.length-visibleCount} remaining)</button>}
           {!results.length&&<p role="status" className="col-span-full py-4 text-center text-sm">{query.trim()?"No matching accessories.":list==="stars"?"Star an accessory to find it here.":"Used accessories will appear here."}</p>}
         </div>}
         <div className="mt-2 flex items-center gap-2 rounded-lg bg-subtle px-2 text-sm">

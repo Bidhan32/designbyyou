@@ -1,13 +1,25 @@
 // Original fashion plates. The same vector paths drive thumbnails and the saved raster.
 export const poses = ["Front", "Back", "Profile", "Runway", "Hand on hip", "Power pose", "Back runway", "Right hand on hip"];
 export const tones = ["#fee4d0","#efbe99","#d79971","#b67450","#885038","#573225"];
+// The leg plate and shoe preview must use exactly the same shear and stride.
+export function legPose(pose,mirrored){
+  const profile=pose==="Profile",walk=pose==="Runway"||pose==="Back runway";
+  const offset=profile?(mirrored?-16:-18):walk?(mirrored?52:29):0;
+  const scale=walk?(mirrored?.93:1.03):1;
+  const shift=walk?(mirrored?16:-7):0;
+  const shear=offset/345;
+  return {
+    ankle:profile?108:96,
+    transform:[1,0,shear*scale,scale,shear*(shift-228),shift],
+  };
+}
 export function drawFigure(canvas, {pose, frame, tone, hair, shoulders=100, waistline=100, hips=100}) {
   const ctx = canvas.getContext("2d");
   ctx.save();
   ctx.clearRect(0,0,canvas.width,canvas.height);
   ctx.scale(canvas.width/240,canvas.height/600);
   ctx.lineJoin = ctx.lineCap = "round";
-  const back = pose === "Back" || pose==="Back runway", side = pose === "Profile", walk = pose === "Runway" || pose==="Back runway";
+  const back = pose === "Back" || pose==="Back runway", side = pose === "Profile";
   const broad = frame === "Masculine" || frame==="Athletic", curve = frame === "Curvy" || frame==="Full";
   const skin = tones[tone] || tones[1];
   const ink = "#422e2bdd";
@@ -34,12 +46,11 @@ export function drawFigure(canvas, {pose, frame, tone, hair, shoulders=100, wais
   const w = 120-waist;
   if(hair==="Waves") shape("M99 36 Q91 75 82 94 Q73 113 85 128 L154 129 Q170 116 157 83 Q142 53 142 32Z",strand);
   if(hair==="Bun") shape("M108 22 C92 -1 147 -4 132 23Z",strand);
-  function leg(offset) {
+  function leg(mirrored) {
     ctx.save();
-    ctx.transform(1,0,offset/345,1,-offset*228/345,0);
-    if(walk) ctx.transform(1,0,0,offset > 30 ? .93 : 1.03,0,offset > 30 ? 16 : -7);
+    const {ankle,transform}=legPose(pose,mirrored);
+    ctx.transform(...transform);
     const knee = side ? 109 : 95;
-    const ankle = side ? 108 : 96;
     const inner = side ? 133 : 119;
     const calf = broad ? 23 : 17;
     shape(`M${x} 222 Q${x-2} 266 ${knee-13} 358 C${knee-11} 377 ${knee-calf-3} 395 ${knee-calf} 420 L${ankle-7} 526 Q${ankle-6} 537 ${ankle-10} 543 L${ankle-17} 570 Q${ankle-19} 581 ${ankle-5} 580 Q${ankle+9} 580 ${ankle+7} 562 L${ankle+7} 525 C${ankle+9} 473 ${knee+26} 427 ${knee+14} 384 Q${knee+10} 368 ${knee+14} 350 Q${inner+4} 291 ${inner+1} 254 L120 227Z`,skin);
@@ -47,8 +58,8 @@ export function drawFigure(canvas, {pose, frame, tone, hair, shoulders=100, wais
     line(`M${knee-6} 365 q6 6 12 0 M${ankle-6} 541 l8 4`);
     ctx.restore();
   }
-  mirror(true,()=>leg(side?-16:walk?52:0));
-  leg(side?-18:walk?29:0);
+  mirror(true,()=>leg(true));
+  leg(false);
   function arm(bent) {
     if(bent) {
       shape(`M${s+7} 94 Q${s-6} 95 ${s-12} 119 L9 191 Q6 199 17 204 L${x+3} 223 l11 14 6 -1 -7 -17 6 1 -5 -8 -13 -4 L32 191 L${s+19} 132Z`);

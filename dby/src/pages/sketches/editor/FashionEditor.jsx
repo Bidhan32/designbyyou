@@ -2147,7 +2147,9 @@ function FashionEditor({ guest = false, designer = false }) {
       const image=artwork.toCanvas({x:artwork.x(),y:artwork.y(),width:width*scale,height:height*scale,
         pixelRatio:960/(Math.max(width,height)*scale)});
       return {image,width,height,background:documentData.background,
-        existing:editing && {x:editing.x,y:editing.y,width:editing.width,height:editing.height}};
+        existing:editing && {x:editing.x,y:editing.y,width:editing.width,height:editing.height},
+        transform:editing && {rotation:editing.rotation,scaleX:editing.scaleX,scaleY:editing.scaleY,
+          skewX:editing.skewX,skewY:editing.skewY,offsetX:editing.offsetX,offsetY:editing.offsetY}};
     }finally{
       hidden.forEach(node=>node.show());
     }
@@ -3732,6 +3734,10 @@ function FashionEditor({ guest = false, designer = false }) {
           }
 
           if(operation?.trimRecipe&&!canCommitTrim(state,operation.target))throw Error("The trim changed. Reopen it before applying edits.");
+          if(operation?.illustrationAccessory?.footwear &&
+            (currentLayer.visible===false || currentObject.visible===false ||
+              currentObject.metadata?.illustrationAccessory!==operation.originalShoe))
+            throw Error("The shoes changed. Reopen them before applying edits.");
           if (operation?.fabricMask) checkFabricEdit(state,{
             ...currentObject,src:asset.dataUrl,source:asset.dataUrl,dataUrl:asset.dataUrl,imageSource:asset.dataUrl,
             metadata:{...currentObject.metadata,fabricMask:operation.fabricMask},
@@ -3739,6 +3745,7 @@ function FashionEditor({ guest = false, designer = false }) {
           const changed=updateObject(
             currentObject.id,
             {
+              ...(operation?.illustrationAccessory?.footwear && operation.shoeBounds),
               src: asset.dataUrl,
 
               source: asset.dataUrl,
@@ -3788,7 +3795,8 @@ function FashionEditor({ guest = false, designer = false }) {
             operation?.illustrationAccessory || operation?.trimRecipe ? "Edit accessory" : operation?.mockup ? "Edit paint layers" : operation ? "Apply image fabric" : "Replace image",
           );
 
-          if(operation?.trimRecipe&&!changed)throw Error("Could not update this trim. Check its layer and try again.");
+          if((operation?.trimRecipe || operation?.illustrationAccessory?.footwear)&&!changed)
+            throw Error("Could not update this accessory. Check its layer and try again.");
           showToast(operation?.illustrationAccessory || operation?.trimRecipe ? "Accessory updated." : operation?.mockup ? "Artwork applied." : operation ? "Fabric applied." : "Image replaced.");
 
           return;
@@ -12334,7 +12342,8 @@ function FashionEditor({ guest = false, designer = false }) {
             return;
           }
           if (trimsOpen.objectId && accessory) {
-            return importImageFile(file,{mode:"replace",objectId:trimsOpen.objectId,illustrationAccessory:accessory});
+            return importImageFile(file,{mode:"replace",objectId:trimsOpen.objectId,illustrationAccessory:accessory,
+              originalShoe:trimsOpen.accessory,shoeBounds:position});
           }
           if (region) {
             if (!await handle3DArtworkUpload(region,"image",file,recipe)) throw new Error("Choose an unlocked garment panel.");

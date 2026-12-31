@@ -2,6 +2,13 @@
 const accessoryIds=new Set(("wrap pump flat boot sandal loafer platform high western trainer "+
   "pendant strand drop hoop heart choker chandelier studgem beads cuff "+
   "bow rose butterfly buckle daisy leaf ribbon crown diamond star").split(" "));
+for(const base of "wrap pump flat boot sandal loafer platform high western trainer".split(" ")){
+  for(const profile of ["classic","slim","bold"]){
+    for(const detail of ["plain","beads","cross","stripe","stud","band"]){
+      if(profile!=="classic" || detail!=="plain")accessoryIds.add([base,profile,detail].join("-"));
+    }
+  }
+}
 const cost={button:1,snap:1,zip:24,seam:6,accessory:96};
 const budget=2048;
 function canPlaceHardware(items,kind) {

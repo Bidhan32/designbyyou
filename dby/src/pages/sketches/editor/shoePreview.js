@@ -1,8 +1,8 @@
 import * as T from "three";
-import {footwearFit,fittedLegs,makeShoes} from "./shoeGeometry.js";
+import {footwearFit,fittedLegs,makeShoes,shoeGrain,applyShoeFinish} from "./shoeGeometry.js";
 import {watchPreviewContext} from "./previewContext.js";
 import {imageFile} from "./imageFabric.js";
-import {finishes,footAnchors} from "./shoeFit.js";
+import {footAnchors} from "./shoeFit.js";
 
 function disposeTree(root){
   const geometries=new Set(),materials=new Set();
@@ -25,6 +25,10 @@ export function shoePreview(canvas,onReady,onError,outfitCanvas){
   scene.add(key,rim,new T.HemisphereLight(0xfffaff,0xc2b2b0,1.8));
   let pair,legs,frame,paused=false,closed=false,options,request;
   const buffers=new Map();
+  const grain=shoeGrain();
+  const overlay=document.createElement("canvas");
+  overlay.width=overlay.height=size;
+  let dirty=true;
   const bounds=new T.Box3(),centre=new T.Vector3(),corner=new T.Vector3();
   function render(capture=false,view=options){
     if(!pair || paused || closed)return;
@@ -54,7 +58,7 @@ export function shoePreview(canvas,onReady,onError,outfitCanvas){
     camera.updateProjectionMatrix();
     if(legs)legs.visible=fitted;
     if(pair.inset){
-      pair.inset.visible=capture && view!==options && yaw===0;
+      pair.inset.visible=capture && view!==options && Math.abs(yaw)<45;
       if(pair.inset.visible){
         const foot=pair.root.children.find(mesh=>mesh.visible);
         pair.inset.position.copy(foot.position);
@@ -79,10 +83,36 @@ export function shoePreview(canvas,onReady,onError,outfitCanvas){
     for(const anchor of footAnchors(options.pose)){
       if(options.side!=="pair" && options.side!==anchor.side)continue;
       const radius=render(true,anchor);
-      // Project the centre of each sole onto its own pose anchor.
-      const p=corner.set(anchor.side==="left"?95:-95,0,0).project(camera);
-      const edge=radius*2*.214;
-      ctx.drawImage(canvas,anchor.x-(1+p.x)*edge/2,anchor.y-(1-p.y)*edge/2,edge,edge);
+      // Keep the ankle centred and land the lowest visible point on the
+      // plate's floor, even for raised heels and long pointed toes.
+      const foot=pair.root.children.find(mesh=>mesh.visible);
+      const ankle=corner.set(foot.position.x,0,-49*foot.scale.z).project(camera).x*radius;
+      let left=Infinity,right=-Infinity,floor=Infinity;
+      const matrix=new T.Matrix4();
+      for(const mesh of pair.root.children){
+        if(!mesh.visible)continue;
+        const {position}=mesh.geometry.attributes;
+        matrix.multiplyMatrices(camera.matrixWorldInverse,mesh.matrixWorld);
+        for(let i=0;i<position.count;i++){
+          corner.fromBufferAttribute(position,i).applyMatrix4(matrix);
+          left=Math.min(left,corner.x);
+          right=Math.max(right,corner.x);
+          floor=Math.min(floor,corner.y);
+        }
+      }
+      const profile=options.pose==="Profile";
+      // Both profile shoes must shrink equally when a long toe reaches the edge.
+      const spaceLeft=profile?44:anchor.x-1;
+      const spaceRight=profile?44:155-anchor.x;
+      const scale=Math.min(anchor.scale,spaceLeft/(ankle-left),spaceRight/(right-ankle));
+      const edge=radius*2*scale;
+      const rear=anchor.yaw>150;
+      const baseline=Math.min(155,anchor.y+(rear?footwearFit(options.id,options.sex,options).rise*scale:0));
+      ctx.save();
+      ctx.translate(anchor.x,anchor.y);
+      ctx.transform(1,0,anchor.lean,1,0,0);
+      ctx.drawImage(canvas,-(radius+ankle)*scale,baseline-anchor.y-(radius-floor)*scale,edge,edge);
+      ctx.restore();
     }
     ctx.restore();
   }
@@ -94,13 +124,29 @@ export function shoePreview(canvas,onReady,onError,outfitCanvas){
     ctx.clearRect(0,0,outfitCanvas.width,outfitCanvas.height);
     ctx.drawImage(outfit.image,0,0,outfitCanvas.width,outfitCanvas.height);
     const sx=outfitCanvas.width/outfit.width,sy=outfitCanvas.height/outfit.height;
-    drawShoes(ctx,placement.x*sx,placement.y*sy,placement.width*sx,placement.height*sy);
+    // Moving or resizing only composites the cached transparent pair.
+    if(dirty){
+      const layer=overlay.getContext("2d");
+      layer.clearRect(0,0,size,size);
+      drawShoes(layer,0,0,size,size);
+      dirty=false;
+    }
+    const transform=outfit.transform || {};
+    ctx.save();
+    ctx.scale(sx,sy);
+    ctx.translate(placement.x,placement.y);
+    ctx.rotate((transform.rotation||0)*Math.PI/180);
+    ctx.transform(1,transform.skewY||0,transform.skewX||0,1,0,0);
+    ctx.scale(transform.scaleX??1,transform.scaleY??1);
+    ctx.drawImage(overlay,-(transform.offsetX||0),-(transform.offsetY||0),placement.width,placement.height);
+    ctx.restore();
   }
   function invalidate(){
     if(!frame && !closed)frame=requestAnimationFrame(()=>{frame=0;refresh();});
   }
   const stop=watchPreviewContext(canvas,invalidate,value=>{
     paused=value;
+    dirty=true;
     onReady(!paused);
     onError(value?"3D preview paused. Waiting for graphics to recover.":"");
   });
@@ -139,6 +185,13 @@ export function shoePreview(canvas,onReady,onError,outfitCanvas){
     update(next){
       const previous=options;
       options=next;
+      if(previous && previous.outfit===next.outfit && next.outfit &&
+        ["id","heelMm","widthPct","lengthPct","sex","side","pose","yaw","tilt","colour","accent","finish","wear"]
+          .every(key=>previous[key]===next[key])){
+        invalidate();
+        return;
+      }
+      dirty=true;
       const changed=previous?.id!==next.id || previous.heelMm!==next.heelMm;
       const fit=footwearFit(next.id,next.sex,next);
       if(changed){
@@ -158,9 +211,7 @@ export function shoePreview(canvas,onReady,onError,outfitCanvas){
         loadLegs();
       }
       pair.materials[0].color.set(next.colour);
-      const finish=finishes[next.finish] || finishes.leather;
-      pair.materials[0].roughness=finish.roughness;
-      pair.materials[0].metalness=finish.metalness;
+      applyShoeFinish(pair.materials[0],grain,next.finish);
       pair.materials[1].color.set(next.accent);
       invalidate();
     },
@@ -186,6 +237,8 @@ export function shoePreview(canvas,onReady,onError,outfitCanvas){
       stop();
       cancelAnimationFrame(frame);
       disposeTree(scene);
+      grain.dispose();
+      overlay.width=overlay.height=1;
       renderer.dispose();
       renderer.forceContextLoss();
     },
