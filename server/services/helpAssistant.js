@@ -45,6 +45,10 @@ const designer={
   wallet:"Wallet shows balances and payout methods. Never ask for account information.",
 };
 const editor={
+  clone:"Open Clone Stamp in the drawing tools or More on mobile. Pick source, tap the artwork, then paint the copy. Brush settings controls rotation, scale and masks. Apply adds a layer with selectable strokes. Save the project to keep it.",
+  finishes:"Select an uploaded image and open Pattern Mask. Outline the area or detect the garment. Under Premium fabric effects choose Use existing artwork as base to preserve the colours, or start with a weave. Choose Silk sheen, Velvet, Metallic foil, Iridescent or Glitter. Adjust strength and light direction, then Apply.",
+  textures:"Select an uploaded image and open Pattern Mask. Use Detect garment or trace the area. Choose fabric to upload a print, or pick a weave under Texture & grain. Choose Single print or Repeat. Adjust perspective by dragging four corners, tap Done, adjust Noise amount and Apply. Save and reopen Pattern Mask to edit these settings.",
+  blending:"Open Layers and select an unlocked, visible layer with artwork above another visible layer. Choose Preview blend modes. Filter by Advanced for Add, Linear Burn, Subtract, Divide, Linear Light, Pin Light, Hard Mix and Vivid Light. Adjust opacity, Compare original, then Show preview and Apply. Undo reverses the edit.",
   stylus:"If finger strokes do nothing, turn off Stylus only in tool options. Select Pencil and draw on a visible, unlocked layer. Stylus only allows a stylus or mouse. Use two fingers to pan or zoom.",
   clip:"Open Layers. Select a visible base, choose Clip paint to layer or Clip to selected object, then draw on the clipped layer. Release clipping mask removes the restriction.",
   shade:"Open Brushes → Shading. Pick a style, use Multiply for shadows or Screen for highlights. Adjust softness and opacity, then Use brush. Try a separate layer so you can revise the lighting.",

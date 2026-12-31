@@ -23,7 +23,7 @@ function enabled(t){
 test("new tours are limited to the correct role and editor mode",()=>{
   const context=(role,scope,previous)=>prepare({...body,scope,previous},role);
   for(const role of ["designer","creator"]){
-    for(const id of ["fabrics","library","inspiration","remove","back","panel","builder"]){
+    for(const id of ["clone","textures","blending","finishes","fabrics","library","inspiration","remove","back","panel","builder"]){
       assert.ok(context(role,"editor",id)?.facts[id]);
       assert.ok(context(role,"workspace",id)?.facts[id]);
     }

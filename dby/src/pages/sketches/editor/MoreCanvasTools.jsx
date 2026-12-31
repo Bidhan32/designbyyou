@@ -33,6 +33,7 @@ export default function MoreCanvasTools({groups,activeTool,onChoose,onSettings,g
         className="max-h-[96dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-2xl bg-surface px-3 pb-[max(1rem,env(safe-area-inset-bottom))] text-left text-ink shadow-xl sm:rounded-2xl">
         <div className="sticky top-0 z-10 flex items-center justify-between bg-surface">
           <h2 className="text-base">More tools</h2>
+          {!desktop && <button type="button" className={item} aria-haspopup="dialog" data-guide="clone" onClick={()=>{close();onChoose("open-clone");}}>Clone Stamp</button>}
           <button type="button" className="flex min-h-11 items-center gap-1 text-xs text-action" aria-pressed={manage}
             onClick={()=>setManage(!manage)}><Star size={16}/>{manage?"Done":"Favourites"}</button>
           <button type="button" aria-label="Close tools" className="grid size-11 place-items-center" onClick={close}><X/></button>

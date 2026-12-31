@@ -21,6 +21,8 @@ import {
 
 import ObjectRenderer from "../objects/ObjectRenderer";
 import {installLayerClip} from "./clipLayer.js";
+import {installAdvancedLayer} from "./advancedLayer.js";
+import {isAdvanced} from "./advancedBlend.js";
 
 import { useFashionEditorStore } from "../useFashionEditorStore";
 
@@ -132,8 +134,16 @@ function LogicalLayerGroup({
     onObjectRenderError = null
 }) {
     const groupRef=useRef(null);
-    useLayoutEffect(()=>installLayerClip(groupRef.current,layer?.clipTo,layer?.clipObjectId),
-        [layer?.clipTo,layer?.clipObjectId,layer?.visible]);
+    useLayoutEffect(()=>{
+        const group=groupRef.current;
+        const removeBlend=installAdvancedLayer(group);
+        const removeClip=installLayerClip(group,layer?.clipTo,layer?.clipObjectId);
+        return ()=>{removeClip?.();removeBlend?.();};
+    },[layer?.clipTo,layer?.clipObjectId,layer?.visible]);
+    // Inherit the group operation. Repeating the saved mode on each
+    // object would override temporary gallery previews.
+    const childLayer=useMemo(()=>layer?.blendMode && layer.blendMode!=="source-over"
+        ? {...layer,blendMode:"source-over"} : layer,[layer]);
     const layerObjects =
         useMemo(
             () =>
@@ -320,9 +330,8 @@ function LogicalLayerGroup({
             opacity={
                 opacity
             }
-            globalCompositeOperation={
-                blendMode
-            }
+            globalCompositeOperation={isAdvanced(blendMode)?"source-over":blendMode}
+            advancedBlendMode={isAdvanced(blendMode)?blendMode:null}
             x={
                 numberOr(
                     layer.x,
@@ -356,7 +365,7 @@ function LogicalLayerGroup({
         >
             <CommittedArtwork
                 items={layerObjects}
-                layer={layer}
+                layer={childLayer}
                 listening={layerListening}
                 renderers={renderers}
                 fallback={fallback}
@@ -366,7 +375,7 @@ function LogicalLayerGroup({
                 onRenderError={handleObjectRenderError}
             />
             {preview?.map(object => <ObjectRenderer key={object.id} object={object}
-                layer={layer} transient listening={false} />)}
+                layer={childLayer} transient listening={false} />)}
         </Group>
     );
 }

@@ -6,6 +6,22 @@ const {JSDOM}=require("jsdom");
 const {build}=require("esbuild");
 const dir=path.resolve(__dirname,"..");
 
+test("offline editor answers route to the correct texture, clone and blend guides",async()=>{
+  const result=await build({entryPoints:[path.join(dir,"src/components/helpAnswers.js")],bundle:true,format:"cjs",platform:"node",write:false});
+  const mod={};
+  new Function("module",result.outputFiles[0].text)(mod);
+  const topics=["clone","textures","blending","finishes","mask","fabrics","shade"].map(id=>({id}));
+  const samples=[["clone","How to clone a fabric texture?"],["textures","Adjust perspective on denim"],
+    ["finishes","Silk sheen"],["blending","Advanced blend modes"],["fabrics","Fabric finish"]];
+  for(const [guide,question] of samples){
+    for(const lang of ["en","mixed","ne"]){
+      const reply=mod.exports.localReply(question,topics,lang,null,"editor");
+      assert.equal(reply.guide,guide);
+      assert.ok(reply.answer.length>15);
+    }
+  }
+});
+
 test("homepage guidance never submits a prompt or opens registration",()=>{
   const {window}=new JSDOM(fs.readFileSync(path.join(dir,"public/home.html"),"utf8"),{
     url:"https://dby.test/",runScripts:"outside-only"

@@ -56,7 +56,7 @@ function clippedDraw(group,bases,draw,canvas,top,buffer) {
       ctx.resetTransform();
       ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();
       ctx.setTransform(m);
-      draw.call(group,canvas,top,buffer);
+      draw.call(group,canvas,top,buffer,[x,y,w,h]);
       ctx.resetTransform();
       ctx.globalAlpha=1;
       ctx.globalCompositeOperation="destination-in";

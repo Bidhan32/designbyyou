@@ -1,5 +1,9 @@
 import {sourceLight,regionTone,lightFabric} from "./fabricLight.js";
 import { isSheer } from "../brushes/TextileBrush.js";
+import {projectTexture,validFrame} from "./textureProjection.js";
+import {applyGrain,wovenTile} from "./textureGrain.js";
+import {finishFabric,hasFinish} from "./fabricFinish.js";
+import {blendSource,isAdvanced} from "../layers/advancedBlend.js";
 
 // Paths are normalized to the original image so a responsive preview and export share one mask.
 function surface(w,h) {
@@ -75,7 +79,8 @@ export function drawFabricLayers(canvas,image,layers,active=null){
   const cached=buffers.prefix;
   const reuse=cached && cached.length===active && cached.every((layer,i)=>layer===layers[i]);
   const needsLight=!buffers.light && layers.some(({hidden,marks,settings:s})=>
-    !hidden && marks.length && !s.unpainted && s.shade && s.lighting==="natural");
+    !hidden && marks.length && !s.unpainted && (hasFinish(s) ||
+      (!s.originalGrain && s.shade && s.lighting==="natural")));
   ctx.clearRect(0,0,w,h);
   if(!reuse || needsLight){
     ctx.drawImage(image,0,0,w,h);
@@ -131,7 +136,7 @@ export function drawSelection(paint,marks,w,h){
 function composite(ctx,image,{marks,settings},buffers,w,h,preview,index) {
   const layer=buffers.layer, paint=layer.getContext("2d");
   drawSelection(paint,marks,w,h);
-  const natural=settings.shade && settings.lighting==="natural";
+  const natural=!settings.originalGrain && settings.shade && settings.lighting==="natural";
   let mid=preview && natural ? buffers.tones.get(marks) : undefined;
   if(!preview || (natural && mid===undefined)){
     mid=regionTone(paint,natural ? buffers.light : null);
@@ -142,20 +147,24 @@ function composite(ctx,image,{marks,settings},buffers,w,h,preview,index) {
   if(natural && mid===null)return;
   paint.globalCompositeOperation="source-in";
   paint.fillStyle=settings.colour;
-  if(settings.tile){
-    const tile=settings.tile;
+  const tile=wovenTile(settings)||settings.tile;
+  if(settings.originalGrain){
+    paint.drawImage(ctx.canvas,0,0);
+  }else if(tile && (settings.placement==="single" || validFrame(settings.frame))){
+    projectTexture(paint,{...settings,tile});
+  }else if(tile){
     const size=Math.max(w,h)*settings.scale/100;
     const fabric=paint.createPattern(tile,"repeat");
     fabric.setTransform(new DOMMatrix().translate(w*settings.x/100,h*settings.y/100)
       .rotate(settings.angle).scale(size/tile.width));
     paint.fillStyle=fabric;
-  }
-  paint.fillRect(0,0,w,h);
+    paint.fillRect(0,0,w,h);
+  }else paint.fillRect(0,0,w,h);
   ctx.save();
   ctx.globalAlpha=settings.opacity/100;
   if(natural){
     lightFabric(paint,buffers.light,mid,settings);
-  }else if(settings.shade){
+  }else if(!settings.originalGrain && settings.shade){
     // Shade the fabric before compositing inside the original alpha.
     paint.globalCompositeOperation="multiply";
     const mask=buffers.mask ||= surface(w,h);
@@ -171,6 +180,9 @@ function composite(ctx,image,{marks,settings},buffers,w,h,preview,index) {
     paint.globalCompositeOperation="destination-in";
     paint.drawImage(mask,0,0);
   }
+  if(settings.noise)applyGrain(paint,settings);
+  if(hasFinish(settings))finishFabric(paint,buffers.light,settings);
+  if(isAdvanced(settings.textureBlend))blendSource(paint,ctx,settings.textureBlend,0,0,w,h);
   ctx.globalCompositeOperation="source-atop";
   ctx.drawImage(layer,0,0);
   ctx.restore();

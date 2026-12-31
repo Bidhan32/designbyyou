@@ -26,6 +26,11 @@ function editorTopics(role,mode,tools,selected,empty){
     mark("place","Tap Place on canvas. If disabled, check that your layer is visible and unlocked.",true),
     mark("canvas","Wait for the template to load, then tap the canvas once to insert it. Select Next when you see your garment.")
   ];
+  const imageMask=[
+    tool("SELECT","Select an uploaded image on a visible, unlocked layer."),
+    tool("PATTERN_MASK","Open Pattern Mask for the image."),
+    step('[aria-label="Draw fabric selection"]',"Trace an area, or tap Detect garment. Check the selection edges.",false,"Use an uploaded image. Templates have different controls.")
+  ];
   const enter=in3D?[]:[...(empty?addGarment:[]),model];
   const studio=[
     guide("panel",drawing,"Apply fabric to panels","2D or 3D parts, repeat size, angle and opacity",
@@ -63,6 +68,18 @@ function editorTopics(role,mode,tools,selected,empty){
     guide("layers",basics,"Organize layers","Add, hide or lock parts of your design",
       step('[title="Open the Layers panel"],[data-guide="layers"]',"Open Layers.",true),
       mark("add-layer","Add a layer for new work. Select its row to draw there. Lock finished layers to protect them.")),
+    guide("clone",drawing,"Clone Stamp","Sample and copy parts of a drawing or fabric",
+      step('[data-guide="clone"],[data-guide="more-tools"]',"Open Clone Stamp. On mobile choose More, then Clone Stamp.",false,"Add artwork on a visible, unlocked layer first."),
+      mark("clone-canvas","Pick source and tap the detail to sample. Paint elsewhere to copy it. Brush settings includes masks, rotation and scale.",false,"Choose Clone Stamp from More or the drawing tools."),
+      mark("clone-apply","Apply adds a Clone Stamp layer. Each stroke can be selected. Save your project to keep it.")),
+    guide("blending",drawing,"Preview layer blend modes","Advanced modes, opacity and comparison",
+      step('[title="Open the Layers panel"],[data-guide="layers"]',"Open Layers. Choose a visible, unlocked layer with artwork above another design layer.",true),
+      mark("blend","Open Preview blend modes.",true,"Select a layer containing artwork."),
+      mark("blend-options","Choose Advanced in Blend group. Tap a sample and adjust Opacity. Compare original, then Show preview and Apply.")),
+    guide("textures",drawing,"Fit a fabric texture","Perspective, repeat, single print, grain and noise",
+      ...imageMask,mark("textures","Choose fabric imports a print. Alternatively, select a weave. Try Repeat or Single print. Adjust perspective lets you drag four corners. Choose Done, then set Noise amount."),finishMask),
+    guide("finishes",drawing,"Premium fabric effects","Silk sheen, velvet, foil, iridescence and glitter",
+      ...imageMask,mark("finishes","Use existing artwork as base keeps your original colours. Pick a finish, then adjust strength and light direction."),finishMask),
     guide("mask",drawing,"Apply a pattern mask","Outline a region or cover the whole garment",
       ...(empty?addGarment:!selected?[tool("SELECT","Choose Select."),mark("canvas","Select one unlocked garment or uploaded image. If the canvas is empty, start with a garment first.")]:[]),
       tool("PATTERN_MASK","Open Pattern Mask on your selected item."),

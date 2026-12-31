@@ -66,6 +66,7 @@ export const OBJECT_TYPES = Object.freeze({
 Blend Modes and Settings Constants
 =========================================================*/
 
+import {advancedModes} from "./layers/advancedBlend.js";
 export const BLEND_MODES = Object.freeze([
     "source-over",
 
@@ -88,7 +89,8 @@ export const BLEND_MODES = Object.freeze([
     "hue",
     "saturation",
     "color",
-    "luminosity"
+    "luminosity",
+    ...advancedModes
 ]);
 
 const IMAGE_FIT_MODES = Object.freeze([
@@ -3565,6 +3567,10 @@ export const useFashionEditorStore =
                         const prepared =
                             [];
 
+                        // A single history entry owns both the new layer and its contents.
+                        const destination = options.newLayerName
+                            ? createDefaultLayer({name:options.newLayerName},state.layers.length)
+                            : null;
                         objects.forEach(
                             object => {
                                 if (
@@ -3576,11 +3582,12 @@ export const useFashionEditorStore =
                                 }
 
                                 const layerId =
+                                    destination?.id ||
                                     object.layerId ||
                                     state.activeLayerId;
 
                                 const layer =
-                                    getLayerById(
+                                    destination || getLayerById(
                                         state,
                                         layerId
                                     );
@@ -3596,7 +3603,7 @@ export const useFashionEditorStore =
 
                                 const normalized =
                                     normalizeEditorObject(
-                                        object,
+                                        destination ? {...object,layerId} : object,
                                         layerId
                                     );
 
@@ -3671,12 +3678,14 @@ export const useFashionEditorStore =
                                     }
                                 );
 
+                                const layers = destination ? [...currentState.layers,destination] : currentState.layers;
                                 return {
+                                    ...(destination && {activeLayerId:destination.id}),
                                     objects:
                                         nextObjects,
 
                                     layers:
-                                        currentState.layers.map(
+                                        layers.map(
                                             layer => {
                                                 const ids =
                                                     idsByLayer.get(

@@ -83,6 +83,7 @@ import {
 
 import "./CanvasToolbar.css";
 import MoreCanvasTools from "./MoreCanvasTools";
+import {blendName,commitBlend} from "./blendPreview.js";
 import DesignComparison from "./DesignComparison";
 import useDesignComparison from "./useDesignComparison";
 import useEditorShortcuts from "./useEditorShortcuts";
@@ -193,6 +194,8 @@ const TrimsDialog = React.lazy(() => import("./TrimsDialog"));
 const MockupStudio = React.lazy(() => import("./MockupStudio"));
 const IllustrationLibrary = React.lazy(() => import("./IllustrationLibrary"));
 const InspirationStudio = React.lazy(() => import("./InspirationStudio"));
+const CloneStamp = React.lazy(() => import("./CloneStamp"));
+const LayerBlendDialog = React.lazy(() => import("./LayerBlendDialog"));
 const DesignLibrary = React.lazy(() => import("./DesignLibrary"));
 const DesignWorkspace = React.lazy(() => import("../../Creator/DesignWorkspace"));
 const FashionBrushDialog = React.lazy(() => import("./FashionBrushDialog"));
@@ -593,12 +596,16 @@ function FashionEditor({ guest = false, designer = false }) {
   const [illustrating, setIllustrating] = useState(true);
   const [figurePicker, setFigurePicker] = useState(false);
   const [inspiration,setInspiration]=useState(null);
+  const [cloneScene,setCloneScene]=useState(null);
+  const [blendSession,setBlendSession]=useState(null);
   const [libraryOpen,setLibraryOpen]=useState(false);
   const [board,setBoard]=useState([]);
   const [pin,setPin]=useState(null);
   const [pinRight,setPinRight]=useState(false);
   useEffect(()=>{
     setBoard([]);setPin(null);setInspiration(null);
+    setCloneScene(null);
+    setBlendSession(null);
     setLibraryOpen(false);
   },[documentData.id,signedInUser?.id]);
   const figure = useMemo(() => Object.values(objects).find(item =>
@@ -1474,7 +1481,7 @@ function FashionEditor({ guest = false, designer = false }) {
   }, [isDesktopPanel]);
 
   useEffect(() => {
-    if (!panelDrawerOpen && !mobileMenuOpen && !focusMode) {
+    if (blendSession || (!panelDrawerOpen && !mobileMenuOpen && !focusMode)) {
       return undefined;
     }
 
@@ -1500,7 +1507,7 @@ function FashionEditor({ guest = false, designer = false }) {
     return () => {
       window.removeEventListener("keydown", handleEscape, true);
     };
-  }, [panelDrawerOpen, mobileMenuOpen, focusMode]);
+  }, [panelDrawerOpen, mobileMenuOpen, focusMode, blendSession]);
 
   /*=====================================================
     Toast
@@ -2130,7 +2137,7 @@ function FashionEditor({ guest = false, designer = false }) {
     PNG Export
     =====================================================*/
 
-  function captureArtwork(excludeId){
+  function captureArtwork(excludeId,maxEdge=960){
     const stage=stageRef.current;
     const artwork=stage?.findOne(".fashion-editor-artwork-group");
     if(!artwork)throw Error("Wait for the drawing to load.");
@@ -2145,7 +2152,7 @@ function FashionEditor({ guest = false, designer = false }) {
       // Render a bounded copy directly from the artwork without resizing
       // the main stage or capturing the user's selection and grid.
       const image=artwork.toCanvas({x:artwork.x(),y:artwork.y(),width:width*scale,height:height*scale,
-        pixelRatio:960/(Math.max(width,height)*scale)});
+        pixelRatio:maxEdge/(Math.max(width,height)*scale)});
       return {image,width,height,background:documentData.background,
         existing:editing && {x:editing.x,y:editing.y,width:editing.width,height:editing.height},
         transform:editing && {rotation:editing.rotation,scaleX:editing.scaleX,scaleY:editing.scaleY,
@@ -3733,6 +3740,9 @@ function FashionEditor({ guest = false, designer = false }) {
             throw new Error("The selected image cannot be replaced.");
           }
 
+          if(operation?.maskTarget && (currentObject!==operation.maskTarget || currentLayer.visible===false ||
+            currentObject.visible===false || state.document.id!==operation.projectId))
+            throw Error("The image changed. Reopen Pattern Mask to edit the current version.");
           if(operation?.trimRecipe&&!canCommitTrim(state,operation.target))throw Error("The trim changed. Reopen it before applying edits.");
           if(operation?.illustrationAccessory?.footwear &&
             (currentLayer.visible===false || currentObject.visible===false ||
@@ -3795,6 +3805,8 @@ function FashionEditor({ guest = false, designer = false }) {
             operation?.illustrationAccessory || operation?.trimRecipe ? "Edit accessory" : operation?.mockup ? "Edit paint layers" : operation ? "Apply image fabric" : "Replace image",
           );
 
+          if(operation?.maskTarget && !changed)
+            throw Error("The fabric edit could not be applied. Check the layer and try again.");
           if((operation?.trimRecipe || operation?.illustrationAccessory?.footwear)&&!changed)
             throw Error("Could not update this accessory. Check its layer and try again.");
           showToast(operation?.illustrationAccessory || operation?.trimRecipe ? "Accessory updated." : operation?.mockup ? "Artwork applied." : operation ? "Fabric applied." : "Image replaced.");
@@ -6300,6 +6312,83 @@ function FashionEditor({ guest = false, designer = false }) {
     setLibraryOpen(true);
   }
 
+  const blendBlocked = editorViewMode!=="2d" ? "Switch to 2D to preview blending."
+    : activeLayer?.locked || activeLayer?.visible===false ? "Show and unlock this layer to preview blending."
+    : !activeLayer?.objectIds.length ? "Add artwork to preview blending." : "";
+
+  function openBlendPreview(){
+    if(blendBlocked || projectLoading)return;
+    const artwork=stageRef.current?.findOne(".fashion-editor-artwork-group");
+    const node=artwork?.findOne(item=>item.id()===activeLayer.id && item.hasName("fashion-editor-logical-layer"));
+    if(!node?.isVisible())return showToast("Wait for the layer to load and try again.","error");
+    const hasBase=layers.slice(0,layers.indexOf(activeLayer))
+      .some(layer=>layer.visible!==false && layer.opacity>0 && layer.objectIds.length);
+    setBlendSession({layer:activeLayer,node,capture:captureArtwork,hasBase});
+  }
+
+  function openClone(){
+    setPanelDrawerOpen(false);
+    setMobileMenuOpen(false);
+    setShowOptions(false);
+    if(!activeLayer || activeLayer.locked || activeLayer.visible===false)
+      return showToast("Choose a visible, unlocked layer for the clone.","error");
+    if(!objectCount)return showToast("Add a reference image or draw something to sample first.");
+    try{
+      const edge=Math.min(2048,Math.max(documentData.width,documentData.height));
+      const scene=captureArtwork(null,edge);
+      scene.image.getContext("2d").getImageData(0,0,1,1);
+      const target=selectedImageObject||selectedPatternMaskShape;
+      const artwork=stageRef.current.findOne(".fashion-editor-artwork-group");
+      const active=artwork.findOne(item=>item.id()===activeLayer.id);
+      if(active?.isVisible()){
+        const scale=artwork.scaleX();
+        scene.layerSource=active.toCanvas({x:artwork.x(),y:artwork.y(),
+          width:scene.width*scale,height:scene.height*scale,pixelRatio:edge/(Math.max(scene.width,scene.height)*scale)});
+      }
+      const node=target && artwork.findOne(item=>item.id()===target.id);
+      if(node?.isVisible()){
+        const scale=artwork.scaleX();
+        scene.selection=node.toCanvas({x:artwork.x(),y:artwork.y(),
+          width:scene.width*scale,height:scene.height*scale,pixelRatio:edge/(Math.max(scene.width,scene.height)*scale)});
+        scene.selection.getContext("2d").getImageData(0,0,1,1);
+        scene.patternShape=Boolean(selectedPatternMaskActive);
+        const geometry=node.findOne?.(".fashion-editor-image-geometry");
+        const masks=target.metadata?.fabricMask?.layers?.filter(layer=>!layer.hidden);
+        if(geometry && masks?.length){
+          scene.maskData={layers:masks,matrix:geometry.getAbsoluteTransform(artwork).getMatrix().slice(),
+            width:geometry.width(),height:geometry.height(),crop:geometry.crop(),
+            naturalWidth:geometry.image().width,naturalHeight:geometry.image().height};
+        }
+      }
+      setCloneScene({...scene,layerId:activeLayer.id,project:documentData.id});
+    }catch{showToast("Could not sample this canvas. Check that your images have loaded.","error");}
+  }
+
+  function applyClone(pieces){
+    const state=useFashionEditorStore.getState();
+    const {project,layerId}=cloneScene;
+    const layer=state.layers.find(item=>item.id===layerId);
+    if(state.document.id!==project || state.document.width!==cloneScene.width ||
+      state.document.height!==cloneScene.height || state.activeLayerId!==layerId ||
+      !layer || layer.locked || layer.visible===false)throw Error("The canvas changed. Reopen Clone Stamp.");
+    const objects={...state.objects};
+    const images=pieces.map(({src,width,height,bounds},index)=>{
+      const name="Clone stroke "+(index+1);
+      const image=createImageObject({id:crypto.randomUUID(),layerId,bounds,
+        asset:{dataUrl:src,naturalWidth:width,naturalHeight:height,mimeType:"image/png",name:name+".png"}});
+      image.name=name;
+      objects[image.id]=image;
+      return image;
+    });
+    assertProjectSize({document:state.document,layers:state.layers,objects:compactImageObjects(objects),
+      symmetry:state.symmetry},4096+images.length*128);
+    if(!state.addObjects(images,{label:"Clone stamp",newLayerName:"Clone Stamp"}).length)
+      throw Error("Could not place the clone. Check the active layer.");
+    setActiveTool(EDITOR_TOOLS.SELECT);
+    setCloneScene(null);
+    showToast("Clone Stamp layer added. Select individual strokes to adjust them.");
+  }
+
   function openInspiration(edit=false){
     setPanelDrawerOpen(false);
     setMobileMenuOpen(false);
@@ -6468,6 +6557,10 @@ function FashionEditor({ guest = false, designer = false }) {
             >
               <div className="space-y-2">
                 {activeLayer && <div className="space-y-1 pb-2">
+                  <button type="button" disabled={!!blendBlocked || projectLoading} aria-haspopup="dialog"
+                    className="min-h-11 w-full rounded-lg border border-line text-xs font-semibold text-action disabled:opacity-50"
+                    data-guide="blend" onClick={openBlendPreview}>Preview blend modes &middot; {blendName(activeLayer.blendMode)}</button>
+                  {blendBlocked && <p className="text-xs text-muted">{blendBlocked}</p>}
                   {activeLayer.clipTo && <button type="button" disabled={activeLayer.locked}
                     className="min-h-11 w-full rounded-lg border border-line text-xs font-semibold text-action disabled:opacity-50"
                     onClick={()=>useFashionEditorStore.getState().setLayerClip(activeLayer.id,null)}>Release clipping mask</button>}
@@ -6640,6 +6733,7 @@ function FashionEditor({ guest = false, designer = false }) {
 
                     <select
                       value={activeLayer.blendMode}
+                      disabled={activeLayer.locked}
                       onChange={(event) => {
                         setLayerBlendMode(activeLayer.id, event.target.value);
                       }}
@@ -6647,7 +6741,7 @@ function FashionEditor({ guest = false, designer = false }) {
                     >
                       {BLEND_MODES.map((blendMode) => (
                         <option key={blendMode} value={blendMode}>
-                          {blendMode}
+                          {blendName(blendMode)}
                         </option>
                       ))}
                     </select>
@@ -10546,6 +10640,7 @@ function FashionEditor({ guest = false, designer = false }) {
     onChoose:id=>{
       if(id==="open-trims")return openAccessories();
       if(id==="open-brushes")return openFashionBrushes();
+      if(id==="open-clone")return openClone();
       handleEditorToolSelection(id);
     },
     onSettings:openToolProperties,grid:ui.showGrid,toggleGrid,
@@ -10793,6 +10888,8 @@ function FashionEditor({ guest = false, designer = false }) {
               <button type="button" data-guide="projects" onClick={handleOpenProjects} disabled={projectLoading || projectSaving}
                 className="flex min-h-9 w-full items-center rounded-md px-3 text-left text-sm hover:bg-subtle lg:hidden">My projects</button>
               <button type="button" className="w-full rounded-md px-3 text-left text-sm font-semibold text-action hover:bg-subtle" onClick={openGuide}>Interactive guides</button>
+              {editorViewMode==="2d" && <button type="button" disabled={projectLoading} data-guide="clone" onClick={openClone}
+                className="min-h-11 w-full rounded-md px-3 text-left text-sm font-semibold hover:bg-subtle">Clone Stamp</button>}
               {editorViewMode==="2d" && <button type="button" data-guide="inspiration" disabled={projectLoading} onClick={()=>openInspiration()}
                 className="min-h-11 w-full rounded-md px-3 text-left text-sm font-semibold text-action hover:bg-subtle">Inspiration Studio</button>}
               {editorViewMode==="2d" && <button type="button" data-guide="library" disabled={projectLoading} onClick={openLibrary}
@@ -11802,6 +11899,7 @@ function FashionEditor({ guest = false, designer = false }) {
         {!focusMode && editorViewMode === "2d" && ui.leftPanelOpen !== false && (
           <aside aria-label="Drawing tools" className="hidden w-36 shrink-0 flex-col items-center gap-0.5 overflow-x-hidden overflow-y-auto border-r border-line bg-surface p-1.5 md:flex">
             <button type="button" className="min-h-11 w-full shrink-0 rounded-md bg-action text-xs font-semibold text-on-action" data-guide="brushes" onClick={()=>openFashionBrushes()}>Fashion brushes</button>
+            <button type="button" disabled={projectLoading} data-guide="clone" onClick={openClone} aria-haspopup="dialog" className="min-h-11 w-full shrink-0 rounded-md border border-line text-xs font-semibold">Clone Stamp</button>
             <button type="button" disabled={projectLoading} onClick={()=>openInspiration()} className="min-h-11 w-full shrink-0 rounded-md border border-line text-xs font-semibold">Inspiration Studio</button>
             <button type="button" disabled={projectLoading} onClick={openLibrary} className="min-h-11 w-full shrink-0 rounded-md border border-line text-xs font-semibold">Design library</button>
             <button type="button" className="min-h-11 w-full shrink-0 rounded-md border border-line bg-subtle text-xs font-semibold" data-guide="accessories" aria-haspopup="dialog" onClick={openAccessories}>Accessories</button>
@@ -12248,6 +12346,14 @@ function FashionEditor({ guest = false, designer = false }) {
         onClose={()=>setLibraryOpen(false)}
         onInsert={component=>{setLibraryOpen(false);setInspiration({component});}}
         onPack={!designer&&objectCount?()=>{setLibraryOpen(false);openDesignWorkspace(false,true);}:null}/>}
+      {blendSession && !projectLoading && <LayerBlendDialog session={blendSession}
+        onClose={()=>setBlendSession(null)}
+        onApply={(mode,opacity)=>{
+          if(!commitBlend(useFashionEditorStore.getState(),blendSession.layer,mode,opacity))return false;
+          setBlendSession(null);
+          return true;
+        }}/>}
+      {cloneScene && !projectLoading && <CloneStamp scene={cloneScene} onApply={applyClone} onClose={()=>setCloneScene(null)}/>}
       {inspiration && !projectLoading && <InspirationStudio board={board} editing={inspiration.editing} component={inspiration.component}
         setBoard={items=>{setBoard(items);if(!items.includes(pin))setPin(null);}}
         selected={/^data:image\/(png|jpeg|webp|avif);base64,/i.test(selectedImageObject?.src)?selectedImageObject.src:null}
@@ -12297,7 +12403,7 @@ function FashionEditor({ guest = false, designer = false }) {
         onClose={()=>setMaskImageId(null)}
         onApply={(file,fabricMask)=>importImageFile(file,selectedImageObject.metadata?.paintStudio?
           {mode:"place",placement:{fabricMask,placementWidth:selectedImageObject.width,placementHeight:selectedImageObject.height}}:
-          {mode:"replace",objectId:maskImageId,fabricMask})}/>}
+          {mode:"replace",objectId:maskImageId,fabricMask,maskTarget:selectedImageObject,projectId:documentData.id})}/>}
       {fashionDialog && <FashionBrushDialog fabricOwner={fabricOwner} fabrics={documentData.fabricBrushes} initial={fashionDialog.initial} editing={Boolean(fashionDialog.target)}
         edges={fashionDialog.edges} owner={signedInUser?.id}
         onTrims={settings=>{setFashionDialog(null);setTrimsOpen(settings);}}
