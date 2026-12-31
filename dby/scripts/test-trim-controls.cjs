@@ -16,6 +16,7 @@ test("shared trim controls preview, apply and insert new styles", async t => {
   t.after(async()=>{await act(()=>root.unmount()); window.close();});
   const result = await build({
     stdin:{contents:`
+      export {CLOTHING_TEMPLATES} from "../templates/ClothingTemplates.js";
       export {default as Brushes} from "./FashionBrushDialog";
       export {default as FabricPicker} from "./FabricPicker";
       export {default as PanelFabric} from "./PanelFabric";
@@ -41,6 +42,14 @@ test("shared trim controls preview, apply and insert new styles", async t => {
   let current,edge;
   await act(async()=>root.render(h(Brushes,{initial:{},edges:[{label:"Front hem"}],owner:"creator",
     onApply:(settings,_fabric,_panel,selected)=>{current=settings;edge=selected;}})));
+  await click("Ruffles");
+  assert.equal(document.querySelectorAll('[aria-label="Trims brushes"] button').length,8);
+  await click("Double frill");
+  await click("Curved");
+  await click("Flip bend");
+  await click("Use brush");
+  assert.equal(current.id,"ruffle-double");
+  assert.equal(current.ruffle.bend,-32);
   await click("Ruffles & pleats");
   await click("Layered ruffle");
   await act(async()=>document.querySelector('input[type="checkbox"]').click());
@@ -86,12 +95,12 @@ test("shared trim controls preview, apply and insert new styles", async t => {
   assert.equal(current.spacing,1.35);
   current=zipper;
   let inserted,returned,studPath;
-  await act(async()=>root.render(h(Accessories,{owner:"creator:8",initial:current,onBrushes:settings=>returned=settings,regions:[{id:"front",label:"Front"}],onClose(){},
+  await act(async()=>root.render(h(Accessories,{owner:"creator:8",fabrics:[{id:"fabric-unloaded",name:"Pending",src:"data:image/png;base64,AAAA"}],initial:current,onBrushes:settings=>returned=settings,regions:[{id:"front",label:"Front"}],onClose(){},
     onStudPath:(brush,edge)=>{studPath={brush,edge};},
-    onInsert(file,region,settings,size,_position,trimKey){inserted={file,region,settings,size,trimKey};}})));
+    onInsert(file,region,settings,size,_position,trimKey,recipe){inserted={file,region,settings,size,trimKey,recipe};}})));
   assert.equal(document.querySelector('[aria-label="Accessory style"]').value,"zip-half");
   assert.equal(document.querySelector('[aria-label="Place on"]').value,"");
-  assert.equal(document.querySelectorAll('[aria-label="Accessory type"] button').length,9);
+  assert.equal(document.querySelectorAll('[aria-label="Accessory type"] button').length,10);
   await click("Draw along a path");
   assert.equal(returned.id,"zip-half");
   assert.equal(returned.slider,.5);
@@ -101,6 +110,41 @@ test("shared trim controls preview, apply and insert new styles", async t => {
     assert.ok(field,value);
     await act(async()=>{field.value=value;field.dispatchEvent(new Event("change",{bubbles:true}));});
   };
+  await click("Ruffles");
+  assert.equal(document.querySelectorAll('[aria-label="Ruffle styles"] button').length,8);
+  await select("Luxury");
+  await click("Organza frill");
+  await click("Follow edge");
+  assert.equal(document.querySelector('[data-guide="trim-place"]').disabled,true);
+  assert.ok(document.body.textContent.includes("Select an unlocked garment template"));
+  await click("Straight");
+  await select("velvet");
+  // The image loader stub has no decoded pixels. Never bake an unready print.
+  await select("fabric-unloaded");
+  assert.equal(document.querySelector('[data-guide="trim-place"]').disabled,true);
+  const fabricField=document.querySelector('[aria-label="Ruffle fabric"]');
+  await act(async()=>{fabricField.value="";fabricField.dispatchEvent(new Event("change",{bubbles:true}));});
+  assert.equal(document.querySelector('[data-guide="trim-place"]').disabled,false);
+  await click("Curved");
+  await click("Draw along a path");
+  assert.equal(returned.id,"ruffle-organza");
+  assert.equal(mod.exports.findAccessories("luxury ruffles").length,8);
+  assert.equal(mod.exports.findAccessories("ruffles").length,60);
+  assert.equal(mod.exports.accessoryLabel({fashion:{id:returned.id}}).name,"Organza frill");
+  await act(async()=>{
+    document.querySelector('[data-guide="trim-place"]').click();
+    for(let i=0;i<100&&!inserted;i++)await new Promise(resolve=>setTimeout(resolve,10));
+  });
+  assert.equal(inserted?.trimKey,"Ruffle/ruffle-organza");
+  assert.equal(returned.ruffle.path,"curve");
+  assert.equal(returned.ruffle.finish,"velvet");
+  assert.deepEqual(inserted.recipe.ruffle,returned.ruffle);
+  await click("Freehand");
+  await click("Use ruffle brush");
+  assert.equal(studPath.brush.ruffle.path,"freehand");
+  studPath=null;
+  assert.ok(inserted.file.size>100);
+  inserted=null;
   const renders=new Set();
   for (const [kind,style] of [["Button","btn-heart"],["Stitch","seam-chain"],["Zipper","zip-two"]]) {
     await click(kind);
@@ -415,6 +459,18 @@ test("shared trim controls preview, apply and insert new styles", async t => {
   const materials=mod.exports.editorMaterials({obj:{layerId:"a",metadata:{fabricMask:mask,clothingArtworkLayers:{front:panel}}}},[{id:"a"}]);
   assert.equal(materials.pages[0].fabric.name,upload.name);
   assert.equal(materials.pages[0].fabric.placement,"front, Image mask");
+  global.DOMParser=window.DOMParser;
+  window.SVGElement.prototype.getTotalLength=()=>160;
+  window.SVGElement.prototype.getPointAtLength=x=>({x,y:x/2});
+  await act(async()=>root.render(h(Accessories,{initial:{id:"ruffle-double",size:24,straight:true},
+    garment:{width:840,height:540},template:mod.exports.CLOTHING_TEMPLATES[0],onClose(){},
+    onStudPath:(brush,edge)=>{studPath={brush,edge};}})));
+  await click("Follow edge");
+  assert.ok(document.querySelector('[aria-label="Garment edge"]').options.length);
+  await click("Apply along edge");
+  assert.ok(studPath.edge.d);
+  assert.equal(studPath.brush.ruffle.path,"edge");
+  delete global.DOMParser;
   assert.match(materials.pages[0].note,/Image mask.*repeat 11%.*opacity 77%/);
   assert.deepEqual(errors,[]);
 });
@@ -441,6 +497,23 @@ test("placed illustration accessories retain their colours and position across u
   assert.ok(!state().objects.shoe);
   state().redo();
   state().loadProject(JSON.parse(JSON.stringify(state().getProjectData({compact:true}))));
+  const fabric={id:"fabric-123",name:"Stripe",src:require("canvas").createCanvas(4,4).toDataURL()};
+  state().addFabricBrush(fabric);
+  const ruffleRecipe={version:1,id:"ruffle-double",size:52,spacing:.8,ruffle:{path:"edge",from:12,to:85,offset:25,bend:-42,tiers:3,wave:15,fabricId:fabric.id,scale:125,angle:32,finish:"satin"}};
+  const frill=createImageObject({id:"frill",layerId:"art",bounds:{x:0,y:0,width:80,height:40},
+    asset:{dataUrl:"data:image/png;base64,AAAA",trimKey:"Ruffle/ruffle-double",trimRecipe:ruffleRecipe}});
+  state().addObject(frill);
+  state().addObject({id:"fold",layerId:"art",type:"brush",flatPoints:[0,0,100,20],fashion:ruffleRecipe,strokeWidth:52});
+  state().undo();
+  assert.ok(!state().objects.fold);
+  state().undo();
+  assert.ok(!state().objects.frill);
+  state().redo();
+  state().redo();
+  state().loadProject(JSON.parse(JSON.stringify(state().getProjectData({compact:true}))));
+  assert.deepEqual(state().objects.frill.metadata.trimRecipe,ruffleRecipe);
+  assert.deepEqual(state().objects.fold.fashion,ruffleRecipe);
+  assert.deepEqual(state().document.fabricBrushes,[fabric]);
   const shoe=state().objects.shoe;
   assert.deepEqual(shoe.metadata.illustrationAccessory,settings);
   assert.equal(shoe.x,23);

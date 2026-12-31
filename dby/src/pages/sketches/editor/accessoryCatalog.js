@@ -5,6 +5,7 @@ import {studs} from "./decorativeStuds.js";
 import {shoeStyle} from "./shoeStyles.js";
 
 export const styles = {
+  Ruffle: fashionBrushes.filter(item=>item.ruffleFamily),
   Lacing: fashionBrushes.filter(item=>item.id.startsWith("cord-")),
   Button: fashionBrushes.filter(item=>item.group==="Trims" && trimFamily(item.id)==="Buttons" && item.id!=="button"),
   Zipper: fashionBrushes.filter(item=>item.id.startsWith("zip-")),
@@ -34,7 +35,7 @@ export function findAccessories(query,keys){
   return entries.filter(({kind,name,item,stud,style})=>{
     const shoe=shoeStyle(item?.id);
     const text=[kind,name,aliases[shoe?.base||item?.id]||"",shoe?"footwear "+shoe.family+" "+shoe.profile:"",stud?"decorative studs "+stud.family:"",
-      kind==="Lacing"?"laces "+(style?.keywords||""):""].join(" ").toLowerCase();
+      kind==="Ruffle"?"ruffles frill flounce "+style.ruffleFamily+" "+style.material:kind==="Lacing"?"laces "+(style?.keywords||""):""].join(" ").toLowerCase();
     return words.every(word=>text.includes(word)||word.length>3&&word.endsWith("s")&&text.includes(word.slice(0,-1)));
   });
 }

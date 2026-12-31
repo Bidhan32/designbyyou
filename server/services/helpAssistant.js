@@ -45,6 +45,7 @@ const designer={
   wallet:"Wallet shows balances and payout methods. Never ask for account information.",
 };
 const editor={
+  ruffles:"Select an unlocked garment template. Open Accessories, choose Ruffles and Follow edge, then select the garment edge. Adjust Edge start, Edge end, Seam offset and fabric. Choose Apply along edge. Use Select and Edit stroke to revise it. For photos choose Freehand and Use ruffle brush.",
   clone:"Open Clone Stamp in the drawing tools or More on mobile. Pick source, tap the artwork, then paint the copy. Brush settings controls rotation, scale and masks. Apply adds a layer with selectable strokes. Save the project to keep it.",
   finishes:"Select an uploaded image and open Pattern Mask. Outline the area or detect the garment. Under Premium fabric effects choose Use existing artwork as base to preserve the colours, or start with a weave. Choose Silk sheen, Velvet, Metallic foil, Iridescent or Glitter. Adjust strength and light direction, then Apply.",
   textures:"Select an uploaded image and open Pattern Mask. Use Detect garment or trace the area. Choose fabric to upload a print, or pick a weave under Texture & grain. Choose Single print or Repeat. Adjust perspective by dragging four corners, tap Done, adjust Noise amount and Apply. Save and reopen Pattern Mask to edit these settings.",

@@ -4,6 +4,8 @@ import {FabricFinishControls,ShelfControls,useFabricShelf} from "./FabricShelf";
 import { trimFamily } from "../brushes/TrimStyles";
 import { studFinishes } from "./decorativeStuds";
 import { eyeletRows,waistBand } from "../brushes/GarmentLaces";
+import RuffleControls,{useRuffleTile} from "./RuffleControls";
+import {ruffleOptions,rufflePath,ruffleFamilies} from "../brushes/Ruffles.js";
 import { trimGroups } from "../brushes/CoutureTrims";
 import { blendModes, samplesArtwork, shapedShade } from "../brushes/ShadingBrush";
 import { memo, useLayoutEffect, useEffect, useRef, useState } from "react";
@@ -22,7 +24,7 @@ function FabricSample({src,...props}) {
   return <Preview {...props} tile={resource.source === src ? resource.image : null}/>;
 }
 
-const Preview = memo(function Preview({ settings, tile, large = false }) {
+const Preview = memo(function Preview({ settings, tile, seam, large = false }) {
   const ref = useRef(null);
   useEffect(() => {
     const ctx = ref.current.getContext("2d");
@@ -55,13 +57,40 @@ const Preview = memo(function Preview({ settings, tile, large = false }) {
     if(group==="Fabrics") {
       const scale = large ? (tile ? 1 : .8) : .5;
       paintFashion(ctx,[-1,h/2,w+1,h/2],{...settings,tile,size:large ? size : h+1,spacing:settings.spacing*scale});
+    } else if(settings.id.startsWith("ruffle-")){
+      const opts=ruffleOptions(settings.id,settings.ruffle,settings.straight);
+      if(opts.path==="edge"&&seam?.length>=4){
+        const xs=seam.filter((_,i)=>i%2===0),ys=seam.filter((_,i)=>i%2);
+        const x=Math.min(...xs),y=Math.min(...ys),dx=Math.max(...xs)-x,dy=Math.max(...ys)-y;
+        const fit=Math.min(w/(dx+4*settings.size),h/(dy+4*settings.size));
+        ctx.save();
+        ctx.translate(w/2,h/2);
+        ctx.scale(fit,fit);
+        ctx.translate(-x-dx/2,-y-dy/2);
+        ctx.strokeStyle="#938572";ctx.lineWidth=1/fit;ctx.beginPath();
+        ctx.moveTo(seam[0],seam[1]);
+        for(let i=2;i<seam.length;i+=2)ctx.lineTo(seam[i],seam[i+1]);
+        ctx.stroke();
+        paintFashion(ctx,rufflePath(seam,opts,settings.size),{...settings,tile});
+        ctx.restore();
+        return;
+      }
+      const path=rufflePath(points,opts,size);
+      const offset=opts.path==="curve"?opts.bend*(w-2*edge)/400:0;
+      ctx.save();
+      const fit=Math.min(1,h/(2*Math.abs(offset)+2*size+6));
+      ctx.translate(w/2,h/2);
+      ctx.scale(fit,fit);
+      ctx.translate(-w/2,-h/2-offset);
+      paintFashion(ctx,path,{...settings,size,tile});
+      ctx.restore();
     } else paintFashion(ctx, points, {...settings,size});
-  }, [settings,large,tile]);
+  }, [settings,large,tile,seam]);
   return <canvas aria-hidden="true" ref={ref} width={large?560:240} height={large?172:84}
     className="block max-h-[min(80px,12dvh)] w-full rounded-lg bg-gradient-to-br from-[#faf8f4] to-[#dedbd6]"/>;
 });
 
-export default function FashionBrushDialog({ initial, fabrics = [], editing, onApply, onClose, onTrims, edges=[], owner, fabricOwner=owner }) {
+export default function FashionBrushDialog({ seam,onAddFabric,initial, fabrics = [], editing, onApply, onClose, onTrims, edges=[], owner, fabricOwner=owner }) {
   const dialog = useModalFocus(true,onClose);
   const storageKey="dby:brushes:v1:"+(owner||"guest");
   const [edgeIndex,setEdgeIndex]=useState(0);
@@ -78,7 +107,7 @@ export default function FashionBrushDialog({ initial, fabrics = [], editing, onA
   }));
   const change = patch => setValue(old => ({
     ...old,
-    ...(patch.id && patch.id!==old.id && {slider:undefined,finish:null}),
+    ...(patch.id && patch.id!==old.id && {slider:undefined,finish:null,ruffle:old.ruffle&&fashionPreset(patch.id)?.ruffleFamily?ruffleOptions(patch.id,{...old.ruffle,tiers:undefined}):undefined}),
     ...patch,
   }));
   const group = fashionPreset(value.id).group;
@@ -99,7 +128,7 @@ export default function FashionBrushDialog({ initial, fabrics = [], editing, onA
   function saveBrush(){
     const preset=fashionPreset(value.id);
     const settings={id:preset.id,...(value.finish&&{finish:value.finish})};
-    for(const key of ["size","spacing","opacity","straight","color","hardware","slider","weight","fabricAngle","blendMode","flip","light","taper","lightPosition","strength","reverse","studFinish","studAccent","align"]){
+    for(const key of ["size","spacing","opacity","straight","ruffle","color","hardware","slider","weight","fabricAngle","blendMode","flip","light","taper","lightPosition","strength","reverse","studFinish","studAccent","align"]){
       if(value[key]!==undefined) settings[key]=value[key];
     }
     const label=presetName.trim().slice(0,36)||preset.name;
@@ -114,7 +143,9 @@ export default function FashionBrushDialog({ initial, fabrics = [], editing, onA
   const textile = group==="Fabrics" ? fabricFamily(value.id) : null;
   const uploads=library.map(({id,name})=>({...fashionPreset(id),name}));
   const shelf=useFabricShelf(fabricOwner,textile,uploads,isCustomFabric(initial?.id)?"mine":"");
-  const items = textile?shelf.items:fashionBrushes.filter(item=>item.group===group && (!family || trimFamily(item.id)===family));
+  const ruffleFamily=fashionPreset(value.id)?.ruffleFamily;
+  const print=useRuffleTile(fabrics,ruffleFamily&&value.ruffle?.fabricId);
+  const items = ruffleFamily?fashionBrushes.filter(item=>item.ruffleFamily===ruffleFamily):textile?shelf.items:fashionBrushes.filter(item=>item.group===group && (!family || trimFamily(item.id)===family));
   const needsChoice=textile&&(shelf.tab||shelf.query.trim())&&!items.some(item=>item.id===value.id);
   function applyMaterial(panel=false){
     if(textile)shelf.used(value.id);
@@ -217,12 +248,19 @@ export default function FashionBrushDialog({ initial, fabrics = [], editing, onA
             {!shelf.tab&&!shelf.query.trim()&&<FabricCategory value={textile} onChange={selectTextile}/>}
           </div>}
           {family && <div role="group" aria-label="Trim type" className="grid shrink-0 grid-cols-3 gap-1 px-2 pb-1 min-[370px]:grid-cols-5">
-            {["Zippers","Stitches","Buttons","Studs","Lacing","Details",...trimGroups].map(label=>
+            {["Zippers","Stitches","Buttons","Studs","Lacing","Details","Ruffles",...trimGroups].map(label=>
               <button key={label} type="button" aria-pressed={family===label} onClick={()=>selectFamily(label)}
                 className="min-h-11 rounded-md text-[11px] font-medium aria-pressed:bg-surface aria-pressed:text-action aria-pressed:shadow">
                 {label==="Folds"?"Ruffles & pleats":label}
               </button>)}
           </div>}
+          {ruffleFamily && <label className="flex shrink-0 items-center gap-2 px-2 pb-1 text-xs font-semibold">
+            Ruffle family
+            <select className="min-h-11 min-w-0 flex-1 rounded-lg border border-line bg-surface px-2" value={ruffleFamily}
+              onChange={e=>choosePreset(fashionBrushes.find(item=>item.ruffleFamily===e.target.value))}>
+              {ruffleFamilies.map(label=><option key={label}>{label}</option>)}
+            </select>
+          </label>}
           {items.length>2 && <p className="shrink-0 px-3 text-[11px] text-muted min-[520px]:hidden">Swipe for more styles <span aria-hidden="true">&rarr;</span></p>}
           <div data-guide="presets" ref={list} role="group" aria-label={group+" brushes"} className="relative flex min-h-24 max-[519px]:shrink-0 snap-x gap-2 overflow-x-auto overscroll-contain p-2 pt-1 min-[520px]:grid min-[520px]:max-h-[55dvh] min-[520px]:grid-cols-2 sm:grid-cols-3 min-[520px]:content-start min-[520px]:overflow-y-auto">
           {items.map(item => <button type="button" key={item.id} aria-pressed={value.id===item.id}
@@ -243,7 +281,7 @@ export default function FashionBrushDialog({ initial, fabrics = [], editing, onA
             </label>}
           </div>
           <div className="sticky top-0 z-10 bg-surface py-1">
-            <Sample large settings={value} src={selected?.src}/>
+            <Sample large seam={seam} settings={value} src={selected?.src} tile={print.tile}/>
           </div>
           {family && <>
             <label className="flex min-h-11 items-center gap-2 text-xs font-semibold">
@@ -257,18 +295,19 @@ export default function FashionBrushDialog({ initial, fabrics = [], editing, onA
                   {edges.map(({label},i)=><option key={i} value={i}>{label}</option>)}
                 </select>
               </label>
-              <button type="button" disabled={busy} className="min-h-11 w-full rounded-md bg-action font-bold text-on-action"
+              <button type="button" disabled={busy||print.blocked} className="min-h-11 w-full rounded-md bg-action font-bold text-on-action"
                 onClick={()=>{try {onApply(value,null,false,edges[edgeIndex]);}catch(e){setError(e.message);}}}>
                 Apply along edge
               </button>
               <p>Creates a separate stroke. Reapply after changing the garment shape.</p>
             </div>}
           </>}
-          <div className="flex gap-1 rounded-lg bg-subtle p-1">
+          {ruffleFamily?<RuffleControls edgeOnly={editing&&value.ruffle?.path==="edge"} key={value.id} fabrics={fabrics} onAddFabric={busy?null:onAddFabric} setBusy={setBusy} setError={setError} message={print.message} id={value.id} options={value.ruffle} straight={value.straight}
+            onChange={ruffle=>change({ruffle,straight:ruffle.path==="straight"})}/>:<div className="flex gap-1 rounded-lg bg-subtle p-1">
             {["Freehand","Straight"].map((mode,i)=><button key={mode} type="button" aria-pressed={value.straight===Boolean(i)}
               className="min-h-11 flex-1 rounded-md text-xs font-semibold aria-pressed:bg-surface aria-pressed:shadow"
               onClick={()=>change({straight:Boolean(i)})}>{mode}</button>)}
-          </div>
+          </div>}
           {family==="Lacing"&&<>
             <label className="flex items-center justify-between text-xs font-medium">Hardware colour
               <input type="color" value={value.hardware||"#be975d"} className="size-11 rounded"
@@ -324,8 +363,12 @@ export default function FashionBrushDialog({ initial, fabrics = [], editing, onA
             {range("lightPosition","Light position",0,1.5,.01,"%",1)}
             {range("taper","End taper",0,1,.01,"%",.55)}
           </>}
-          {range("size","Size",3,group==="Trims"?100:300,1," px")}
-          {family!=="Lacing"&&!["zip-hidden","zip-sealed"].includes(value.id) && range("spacing",family==="Zippers" && value.id.startsWith("zip-") ? "Tooth spacing" : group==="Fabrics"?"Repeat size":group==="Shading"?"Softness":"Spacing",group==="Trims" ? .55 : .25,3,.05,"%")}
+          {range("size",ruffleFamily?"Ruffle width":"Size",3,group==="Trims"?100:300,1," px")}
+          {ruffleFamily&&<label className="block text-xs">Fold density {Math.round(100/value.spacing)}%
+            <input type="range" aria-label="Fold density" className="block h-11 w-full" min="34" max="180" value={Math.round(100/value.spacing)}
+              onChange={e=>change({spacing:100/+e.target.value})}/>
+          </label>}
+          {!ruffleFamily&&family!=="Lacing"&&!["zip-hidden","zip-sealed"].includes(value.id) && range("spacing",family==="Zippers" && value.id.startsWith("zip-") ? "Tooth spacing" : group==="Fabrics"?"Repeat size":group==="Shading"?"Softness":"Spacing",group==="Trims" ? .55 : .25,3,.05,"%")}
           {textile && range("fabricAngle","Fabric rotation",-180,180,1,"°",0)}
           {textile&&!isCustomFabric(value.id)&&<FabricFinishControls finish={value.finish} onChange={finish=>change({finish})}/>}
           {mixer && range("strength","Strength",.01,1,.01,"%",.5)}
@@ -356,7 +399,7 @@ export default function FashionBrushDialog({ initial, fabrics = [], editing, onA
           onClick={()=>applyMaterial(true)} className="min-h-11 rounded-lg border border-line px-3 text-xs font-semibold">Fill panel</button>}
         {!editing && onTrims && !textile && <button type="button" data-guide="trims" onClick={()=>onTrims(value)} className="min-h-11 rounded-lg border border-line px-3 text-xs font-semibold">Accessories</button>}
         <button type="button" className="min-h-11 min-w-0 flex-1 break-words rounded-lg bg-action px-2 text-sm font-semibold text-on-action"
-          disabled={busy || !!needsChoice || (isCustomFabric(value.id) && !selected)}
+          disabled={busy || print.blocked || !!needsChoice || (isCustomFabric(value.id) && !selected)}
           data-guide="use-brush" onClick={()=>applyMaterial()}>{editing ? "Apply changes" : "Use brush"}{!selected && " · "+value.name}</button>
       </footer>
     </section>

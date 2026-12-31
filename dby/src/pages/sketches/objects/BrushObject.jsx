@@ -23,6 +23,7 @@ import {
 } from "react-konva";
 import { useCachedImage } from "./ImageObject";
 import { isCustomFabric } from "../brushes/CustomFabric";
+import {ruffleById,rufflePath,ruffleOptions} from "../brushes/Ruffles.js";
 import { fashionPath, fashionPreset, paintFashion } from "../brushes/StampBrush";
 
 import {
@@ -1105,16 +1106,21 @@ Brush Object
 =========================================================*/
 
 function CustomFabricGeometry(props) {
-    const id = props.object.fashion.id;
+    const id = props.object.fashion.ruffle?.fabricId || props.object.fashion.id;
     const src = useFashionEditorStore(state => state.document.fabricBrushes?.find(item => item.id === id)?.src);
     const resource = useCachedImage(src);
-    if (!src || resource.source !== src || !resource.image) return null;
+    if (!src || resource.source !== src || !resource.image)
+        return props.object.fashion.ruffle ? <FashionGeometry {...props}/> : null;
     return <FashionGeometry {...props} tile={resource.image} />;
 }
 
 const FashionGeometry = memo(function FashionGeometry({object, tile, color, strokeWidth, strokeOpacity, commonAttributes}) {
-    const points = useMemo(() => fashionPath(toFlatPoints(object.flatPoints || object.points || []), object.fashion.straight),
-        [object.flatPoints, object.points, object.fashion.straight]);
+    const ruffle=ruffleById(object.fashion.id);
+    const points = useMemo(() => {
+        const raw=toFlatPoints(object.flatPoints || object.points || []);
+        return ruffle ? rufflePath(raw,ruffleOptions(ruffle.id,object.fashion.ruffle,object.fashion.straight),strokeWidth)
+            : fashionPath(raw,object.fashion.straight);
+    },[object.flatPoints,object.points,object.fashion.straight,object.fashion.ruffle,ruffle,strokeWidth]);
     if (points.length < 2) return null;
     let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
     for (let i = 0; i < points.length; i += 2) {
@@ -1123,7 +1129,7 @@ const FashionGeometry = memo(function FashionGeometry({object, tile, color, stro
         top = Math.min(top, points[i+1]);
         bottom = Math.max(bottom, points[i+1]);
     }
-    const pad = Math.max(3, strokeWidth * .75);
+    const pad = Math.max(3, strokeWidth * (ruffle ? 1.2 : .75));
     const x = left-pad, y = top-pad;
     return <Shape {...commonAttributes} name="fashion-editor-brush-geometry"
         x={x} y={y} width={right-left+2*pad} height={bottom-top+2*pad}
@@ -1990,7 +1996,7 @@ function BrushObject({
                 handleDragEnd
             }
         >
-            {isCustomFabric(object.fashion?.id) ? (
+            {isCustomFabric(object.fashion?.id) || isCustomFabric(object.fashion?.ruffle?.fabricId) ? (
                 <CustomFabricGeometry {...{object, color, strokeWidth, strokeOpacity, commonAttributes}} />
             ) : fashionPreset(object.fashion?.id) ? (
                 <FashionGeometry {...{object, color, strokeWidth, strokeOpacity, commonAttributes}} />

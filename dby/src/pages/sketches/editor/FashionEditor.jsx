@@ -188,6 +188,7 @@ const GarmentBuilder = React.lazy(() => import("./GarmentBuilder"));
 const FashionEditorBookingModal = React.lazy(() => import("./FashionEditorBookingModal"));
 const EditorShowcaseDialog = React.lazy(() => import("./EditorShowcaseDialog"));
 const EditorPreviewDialog = React.lazy(() => import("./EditorPreviewDialog"));
+import {ruffleOptions,ruffleById} from "../brushes/Ruffles.js";
 import {trimRecipe,canCommitTrim} from "./trimRecipe.js";
 import {waistBand} from "../brushes/GarmentLaces.js";
 const TrimsDialog = React.lazy(() => import("./TrimsDialog"));
@@ -6208,6 +6209,11 @@ function FashionEditor({ guest = false, designer = false }) {
   useEffect(()=>{
     if (customId && !fashionBrush) setBrushSettings({fashion:null});
   },[customId,fashionBrush,setBrushSettings]);
+  const activePrint=brush.fashion?.ruffle?.fabricId;
+  useEffect(()=>{
+    if(activePrint&&!documentData.fabricBrushes?.some(item=>item.id===activePrint))
+      setBrushSettings({fashion:null});
+  },[activePrint,documentData.fabricBrushes,setBrushSettings]);
   const selectedStroke = selectedObjects.length === 1 && selectedObjects[0]?.type === OBJECT_TYPES.BRUSH &&
     fashionPreset(selectedObjects[0]?.fashion?.id) ? selectedObjects[0] : null;
   function openFashionBrushes(stroke = null, followEdge = false, settings = null) {
@@ -6216,6 +6222,7 @@ function FashionEditor({ guest = false, designer = false }) {
     setTrimsOpen(false);
     setFashionDialog({
       target: stroke?.id,
+      seam: stroke?.fashion?.ruffle?.path==="edge"?stroke.flatPoints:null,
       edges: !stroke && selectedClothingTemplate && !selectedImageLocked ? garmentEdges(selectedClothingTemplate) : [],
       garment: selectedImageObject,
       initial: settings ?? (followEdge && fashionBrush?.group!=="Trims" ? fashionPreset("ruffle") : stroke ? {
@@ -6225,8 +6232,19 @@ function FashionEditor({ guest = false, designer = false }) {
       } : {}),
     });
   }
+  function addRuffleFabric(fabric){
+    const state=useFashionEditorStore.getState();
+    const fabrics=state.document.fabricBrushes||[];
+    const existing=fabrics.find(item=>item.src===fabric.src);
+    if(existing)return existing.id;
+    checkFabricEdit(state,null,{...state.document,fabricBrushes:[fabric,...fabrics]});
+    state.addFabricBrush(fabric);
+    if(!useFashionEditorStore.getState().document.fabricBrushes?.some(item=>item.id===fabric.id))
+      throw Error("Could not save this fabric in the project.");
+    return fabric.id;
+  }
   function applyFashionBrush({id, name, color, size, spacing, opacity, straight, hardware, slider, weight, finish, fabricAngle=0,
-    studFinish,studAccent,align,
+    studFinish,studAccent,align,ruffle,
     blendMode="source-over", flip=false, light=id==="gloss"?"#ffffff":"#fff4dc", taper=.55,
     lightPosition=1, strength=.5, reverse=false}, fabric, panel=false, edge=null, garment=fashionDialog?.garment) {
     if (fabric) {
@@ -6243,6 +6261,12 @@ function FashionEditor({ guest = false, designer = false }) {
       color = colours.primary;
     }
     const fashion = {id, name, spacing, straight};
+    if(ruffleById(id)){
+      fashion.ruffle=ruffleOptions(id,ruffle,straight);
+      if(edge)fashion.ruffle.path="edge";
+      else if(!fashionDialog?.target&&fashion.ruffle.path==="edge")fashion.ruffle.path="freehand";
+      fashion.straight=fashion.ruffle.path==="straight";
+    }
     if(id.startsWith("stud-"))Object.assign(fashion,{studFinish,studAccent,align});
     if (fashionPreset(id)?.group==="Trims") fashion.reverse=reverse;
     if (samplesArtwork(id)) {
@@ -11253,7 +11277,7 @@ function FashionEditor({ guest = false, designer = false }) {
             </label>
 
             <span className="hidden shrink-0 rounded-md border border-line bg-surface px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-muted lg:inline-flex">
-              {fashionBrush ? (brush.fashion.straight ? "Straight" : "Freehand") : activeBrushPreset?.renderMode || brush.renderMode || "line"}
+              {fashionBrush ? (brush.fashion.ruffle?.path==="curve" ? "Curved" : brush.fashion.straight ? "Straight" : "Freehand") : activeBrushPreset?.renderMode || brush.renderMode || "line"}
             </span>
           </>
         )}
@@ -12404,16 +12428,16 @@ function FashionEditor({ guest = false, designer = false }) {
         onApply={(file,fabricMask)=>importImageFile(file,selectedImageObject.metadata?.paintStudio?
           {mode:"place",placement:{fabricMask,placementWidth:selectedImageObject.width,placementHeight:selectedImageObject.height}}:
           {mode:"replace",objectId:maskImageId,fabricMask,maskTarget:selectedImageObject,projectId:documentData.id})}/>}
-      {fashionDialog && <FashionBrushDialog fabricOwner={fabricOwner} fabrics={documentData.fabricBrushes} initial={fashionDialog.initial} editing={Boolean(fashionDialog.target)}
+      {fashionDialog && <FashionBrushDialog seam={fashionDialog.seam} onAddFabric={addRuffleFabric} fabricOwner={fabricOwner} fabrics={documentData.fabricBrushes} initial={fashionDialog.initial} editing={Boolean(fashionDialog.target)}
         edges={fashionDialog.edges} owner={signedInUser?.id}
         onTrims={settings=>{setFashionDialog(null);setTrimsOpen(settings);}}
         onApply={applyFashionBrush} onClose={()=>setFashionDialog(null)}/>}
-      {trimsOpen && <TrimsDialog
+      {trimsOpen && <TrimsDialog fabrics={documentData.fabricBrushes} onAddFabric={addRuffleFabric}
         template={!selectedImageLocked?selectedClothingTemplate:null}
         garment={selectedImageObject}
         onStudPath={(settings,edge)=>{
           applyFashionBrush(settings,null,false,edge,selectedImageObject);
-          if(!edge)showToast("Draw on the canvas to place studs along your stroke.");
+          if(!edge)showToast(ruffleById(settings.id)?"Draw on the canvas to place the ruffle.":"Draw on the canvas to place studs along your stroke.");
         }}
         key={trimsOpen.panelId||trimsOpen.objectId||(guest?"guest":guideRole+signedInUser?.id)}
         onEditPanel={(region,logo)=>setTrimsOpen({target:selectedImageObject,recipe:logo.trimRecipe,panelId:logo.id,region,objectId:selectedImageObject.id})}

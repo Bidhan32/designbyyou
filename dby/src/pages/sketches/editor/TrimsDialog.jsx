@@ -1,3 +1,5 @@
+import RuffleControls,{useRuffleTile} from "./RuffleControls.jsx";
+import {ruffleFamilies,ruffleById,ruffleOptions,rufflePath} from "../brushes/Ruffles.js";
 import { paintFashion } from "../brushes/StampBrush";
 import {eyeletRows,waistBand} from "../brushes/GarmentLaces.js";
 import {trimRecipe} from "./trimRecipe.js";
@@ -13,8 +15,9 @@ import {imageFile} from "./imageFabric";
 
 import {accessoryKinds,accessoryById,paintAccessory} from "./IllustrationAccessories";
 
-const kinds=["Button","Stud","Zipper","Chain","Lacing","Stitch",...accessoryKinds];
+const kinds=["Button","Stud","Zipper","Chain","Lacing","Stitch","Ruffle",...accessoryKinds];
 const symbols={
+  Ruffle:<path d="M5 5h14l3 12q-3 4-6 0-4 5-8 0-3 4-6 0L5 5Zm4 0L8 17m7-12 1 12"/> ,
   Shoes:<path d="M3 15c6 2 11-5 15-11l3 4-1 12h-2l-1-7-6 6H3Z"/>,
   Jewellery:<path d="M2 3q1 10 10 11Q21 13 22 3M12 14l4 4-4 4-4-4Z"/>,
   Decorations:<path d="M12 2l3 7 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1Z"/>,
@@ -25,13 +28,30 @@ const symbols={
   Lacing:<path d="M4 2v20M20 2v20M7 4l10 8-10 8M17 4 7 12l10 8"/>,
   Stitch:<path d="M2 9h4m4 0h4m4 0h4M6 15h4m4 0h4"/>,
 };
-const defaultCounts={Button:1,Stud:6,Zipper:12,Chain:14,Lacing:6,Stitch:8};
+const defaultCounts={Ruffle:7,Button:1,Stud:6,Zipper:12,Chain:14,Lacing:6,Stitch:8};
 
 // Use the same geometry as the path brush for fixed rows and garment artwork.
 function paintStyle(canvas,settings) {
   const {kind,style,colour,count,spacing,hardware,slider,weight,density}=settings;
   const buttons=kind==="Button";
   const length=buttons ? (count-1)*spacing : count*40;
+  if(kind==="Ruffle"){
+    const size=settings.ruffleSize??style.size, opts=ruffleOptions(style.id,settings.folds,true);
+    const points=opts.path==="freehand"
+      ?Array.from({length:33},(_,i)=>[length*i/32,Math.sin(i*Math.PI/16)*length*.1]).flat()
+      :rufflePath([0,0,length,0],opts);
+    const ys=points.filter((_,i)=>i%2), minY=Math.min(...ys);
+    const margin=Math.ceil(Math.max(size, size*style.pitch*density*.5-length/2))+4;
+    const w=length+2*margin,h=Math.max(...ys)-minY+size*2+8;
+    const scale=Math.min(3,(settings.maxEdge||1600)/Math.max(w,h));
+    canvas.width=Math.ceil(w*scale);
+    canvas.height=Math.ceil(h*scale);
+    const ctx=canvas.getContext("2d");
+    ctx.scale(scale,scale);
+    ctx.translate(margin,size+4-minY);
+    paintFashion(ctx,points,{id:style.id,size,color:colour,spacing:density,tile:settings.tile,ruffle:opts,reverse:settings.ruffleReverse});
+    return;
+  }
   if(kind==="Lacing"){
     const curve=(settings.laceBend||0)*Math.min(length*.32,80);
     const belt=waistBand(style.id);
@@ -167,21 +187,30 @@ function pathPreview(canvas,brush,points){
   const xs=points.filter((_,i)=>i%2===0),ys=points.filter((_,i)=>i%2);
   const x=Math.min(...xs),y=Math.min(...ys);
   const w=Math.max(...xs)-x,h=Math.max(...ys)-y;
-  const scale=Math.min(360/(w+2*brush.size),400/(h+2*brush.size));
+  const pad=brush.size*(brush.ruffle?4:2);
+  const scale=Math.min(360/(w+pad),400/(h+pad));
   ctx.translate(180,200);
   ctx.scale(scale,scale);
   ctx.translate(-x-w/2,-y-h/2);
+  if(brush.ruffle){
+    ctx.save();
+    ctx.strokeStyle="#938572";ctx.lineWidth=1.5/scale;
+    ctx.beginPath();ctx.moveTo(points[0],points[1]);
+    for(let i=2;i<points.length;i+=2)ctx.lineTo(points[i],points[i+1]);
+    ctx.stroke();ctx.restore();
+    points=rufflePath(points,brush.ruffle,brush.size);
+  }
   paintFashion(ctx,points,brush);
 }
 
-export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onBrushes,onStudPath,onEditPanel,template,garment,initial,figure,getOutfit,owner}){
+export default function TrimsDialog({fabrics=[],onAddFabric,regions=[],canPin=true,onClose,onInsert,onBrushes,onStudPath,onEditPanel,template,garment,initial,figure,getOutfit,owner}){
   const placed=useMemo(()=>regions.flatMap(region=>{
     const logos=garment?.metadata?.clothingArtworkLayers?.[region.id]?.logos;
     return Array.isArray(logos)?logos.slice(0,24).flatMap(logo=>{
       const recipe=trimRecipe(logo?.trimRecipe);
       if(!recipe||!logo.id)return [];
       const name=recipe.id.startsWith("stud-")?studs.find(s=>"stud-"+s.id===recipe.id).name:
-        styles.Lacing.find(s=>s.id===recipe.id).name;
+        ruffleById(recipe.id)?.name || styles.Lacing.find(s=>s.id===recipe.id)?.name;
       return [{region,logo,name}];
     }):[];
   }),[garment,regions]);
@@ -207,8 +236,25 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
   const [hardware,setHardware]=useState(initial?.hardware || "#c1c5cc");
   const [slider,setSlider]=useState(initial?.slider ?? (initial?.id==="zip-half" ? .5 : 0));
   const [weight,setWeight]=useState(initial?.weight ?? 1);
-  const [density,setDensity]=useState(initialKind ? initial.spacing : 1);
+  const [density,setDensity]=useState(initialKind ? initial.spacing??1 : 1);
+  const [folds,setFolds]=useState(()=>initialKind==="Ruffle"?ruffleOptions(initial.id,initial.ruffle,initial.straight??true):null);
+  const [ruffleSize,setRuffleSize]=useState(initialKind==="Ruffle"?initial.size??style.size:56);
+  const [ruffleReverse,setRuffleReverse]=useState(initialKind==="Ruffle"&&!!initial.reverse);
+  const ruffle=kind==="Ruffle";
+  const print=useRuffleTile(fabrics,ruffle&&folds?.fabricId);
+  const edgeRuffle=ruffle&&folds?.path==="edge"&&!saved;
+  const drawRuffle=ruffle && (folds?.path==="freehand"||edgeRuffle) && !!onStudPath && !saved;
   function selectStyle(next) {
+    if(next?.ruffleFamily){
+      if(ruffle&&folds){
+        setFolds(ruffleOptions(next.id,{...folds,tiers:undefined},true));
+        setStyle(next);
+        return;
+      }
+      setFolds(ruffleOptions(next.id,null,true));
+      setRuffleSize(next.size);
+      setRuffleReverse(false);
+    }
     setStyle(next);
     setColour(next?.color || "#b38a51");
     setSlider(next?.id==="zip-half" ? .5 : 0);
@@ -234,7 +280,7 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
   const [pathSize,setPathSize]=useState(initialStud?initial.size:22);
   const [pathSpacing,setPathSpacing]=useState(initialStud?initial.spacing:1);
   const pathMode=kind==="Stud"&&(mode==="freehand"||mode==="outline");
-  const edges=useMemo(()=>pathMode&&mode==="outline"&&template?garmentEdges(template):[],[template,mode,pathMode]);
+  const edges=useMemo(()=>(edgeRuffle||pathMode&&mode==="outline")&&template?garmentEdges(template):[],[template,mode,pathMode,edgeRuffle]);
   const edge=edges[edgeIndex];
   const outline=useMemo(()=>{
     if(!edge||!garment)return null;
@@ -269,13 +315,14 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
   const searching=!!query.trim()||!!list;
   const results=searching?findAccessories(query,choices[list]):catalog.filter(e=>{
     if(e.kind!==kind)return false;
+    if(kind==="Ruffle")return e.style.ruffleFamily===style.ruffleFamily;
     if(kind==="Shoes"){
       const {base,id}=shoeStyle(e.item.id);
       return shoeGroup?base===shoeGroup:base===id;
     }
     return (!saved||e.style||e.stud)&&(!e.stud||!family||family===e.stud.family);
   });
-  const ready=(!searching||results.includes(current))&&(!pathMode||mode==="freehand"||!!outline?.points);
+  const ready=(!edgeRuffle||!!outline?.points)&&!print.blocked&&(!searching||results.includes(current))&&(!pathMode||mode==="freehand"||!!outline?.points);
   function remember(field,key,remove=false){
     const keys=choices[field].filter(id=>id!==key);
     if(!remove)keys.unshift(key);
@@ -294,7 +341,7 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
       if(searching||kind!=="Stud")setFamily("");
     }
     if(current===entry)return;
-    if(kind!==entry.kind)setCount(defaultCounts[entry.kind]);
+    if(kind!==entry.kind){setCount(defaultCounts[entry.kind]);setEdgeIndex(0);}
     setKind(entry.kind);
     selectStyle(entry.style||null);
     choose(entry.item||null);
@@ -313,10 +360,10 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
   function drawFixed(target,maxEdge){
     if(kind==="Stud")paintStudRow(target,{stud,finish:finishName,colour:surface,accent:inset,count:pathMode?1:fixedCount,
       spacing,size:studSize,mode,sweep:arc,align,maxEdge});
-    else paintStyle(target,{kind,style,colour,count,spacing,hardware,slider,weight,density,laceBend,maxEdge});
+    else paintStyle(target,{kind,style,colour,count,spacing,hardware,slider,weight,density,laceBend,folds,ruffleSize,ruffleReverse,tile:print.tile,maxEdge});
   }
   async function exportArtwork(){
-    if(kind!=="Stud"&&!lacing)return imageFile(canvas.current,current.name);
+    if(kind!=="Stud"&&!lacing&&!ruffle)return imageFile(canvas.current,current.name);
     // Never resize an encoding canvas when the preview changes.
     const output=document.createElement("canvas");
     try{
@@ -340,17 +387,33 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
     if(item) paintAccessory(canvas.current,{id:item.id,colour,accent,mirror});
     else if(pathMode&&mode==="freehand")pathPreview(canvas.current,brush,[20,10,65,25,96,53,105,86,95,120,58,147,26,180,20,211,31,238,65,258,110,260]);
     else if(pathMode&&outline?.points)pathPreview(canvas.current,brush,outline.points);
+    else if(ruffle){
+      const preview=()=>{
+        if(!canvas.current)return;
+        if(!edgeRuffle)drawFixed(canvas.current,600);
+        else if(outline?.points)pathPreview(canvas.current,{id:style.id,size:ruffleSize,color:colour,
+          spacing:density,reverse:ruffleReverse,ruffle:folds,tile:print.tile},outline.points);
+        else canvas.current.width=360;
+      };
+      if(typeof requestAnimationFrame==="undefined")preview();
+      else {
+        const frame=requestAnimationFrame(preview);
+        return ()=>cancelAnimationFrame(frame);
+      }
+    }
     else if(kind==="Stud"||lacing)drawFixed(canvas.current,600);
     else if (style) paintStyle(canvas.current,{kind,style,colour,count,spacing,hardware,slider,weight,density,laceBend});
     else paintTrim(canvas.current,{kind,colour,count,spacing,bend,holes});
-  },[kind,style,colour,count,spacing,bend,holes,hardware,slider,weight,density,item,accent,mirror,fitting,stud,finishName,surface,inset,studSize,mode,arc,align,fixedCount,pathMode,outline,brush,laceBend]);
+  },[kind,style,colour,count,spacing,bend,holes,hardware,slider,weight,density,item,accent,mirror,fitting,stud,finishName,surface,inset,studSize,mode,arc,align,fixedCount,pathMode,outline,brush,laceBend,folds,ruffleSize,ruffleReverse,ruffle,print.tile,edgeRuffle]);
   async function insert(){
     if(!ready||busy||pending.current)return;
     pending.current=true;
     setBusy(true);setError("");
     try{
-      if(pathMode){
-        await onStudPath(brush,mode==="outline"?edge:null);
+      if(drawRuffle||pathMode){
+        if(drawRuffle)await onStudPath({...style,ruffle:folds,straight:false,reverse:ruffleReverse,color:colour,
+          size:ruffleSize,spacing:density,opacity:initialKind==="Ruffle"?initial.opacity??1:1},edgeRuffle?edge:null);
+        else await onStudPath(brush,mode==="outline"?edge:null);
         remember("recent",current.key);
         onClose();
         return;
@@ -358,6 +421,7 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
       const settings=item ? {id:item.id,colour,accent,mirror} : null;
       const recipe=kind==="Stud"?trimRecipe({version:1,id:brush.id,color:surface,studFinish:finishName,
         studAccent:inset,mode,sweep:arc,align,count:fixedCount,gap:spacing,studSize})
+        :ruffle?trimRecipe({version:1,id:style.id,ruffle:folds,size:ruffleSize,reverse:ruffleReverse,color:colour,spacing:density,count})
         :lacing?trimRecipe({version:1,id:style.id,color:colour,hardware,spacing:density,weight,laceBend,count}):null;
       await onInsert(item && region ? null : await exportArtwork(),region,settings,item?.size,null,item?null:current.key,recipe);
       remember("recent",current.key);
@@ -390,10 +454,17 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
                 disabled={busy} aria-pressed={list===key} onClick={()=>{setList(key);if(!key)setQuery("");}}>{title}</button>)}
           </div>
         </div>}
-        {!editing && !saved && !searching && <div data-guide="trim-types" role="group" aria-label="Accessory type" className="grid grid-cols-3 gap-1 min-[510px]:grid-cols-6">{kinds.map(label=><button type="button" disabled={busy} className={(accessoryKinds.includes(label)?"min-[510px]:col-span-2 ":"")+"flex min-h-14 flex-col items-center justify-center gap-1 rounded-lg border border-line text-xs font-semibold aria-pressed:bg-action aria-pressed:text-on-action"} key={label} aria-pressed={label===kind} onClick={()=>category(label)}>
+        {!editing && !saved && !searching && <div data-guide="trim-types" role="group" aria-label="Accessory type" className="grid grid-cols-3 gap-1 min-[510px]:grid-cols-6">{kinds.map(label=><button type="button" disabled={busy} className={(accessoryKinds.includes(label)?"min-[510px]:col-span-2 ":"")+"flex min-h-14 flex-col items-center justify-center gap-1 rounded-lg border border-line text-xs font-semibold aria-pressed:bg-action aria-pressed:text-on-action"} key={label} data-guide={label==="Ruffle"?"ruffles":undefined} aria-pressed={label===kind} onClick={()=>category(label)}>
             <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{symbols[label]}</svg>
-            {label==="Stud"?<span className="leading-tight">Decorative Studs</span>:label==="Lacing"?"Lacing & belts":label}
+            {label==="Stud"?<span className="leading-tight">Decorative Studs</span>:label==="Lacing"?"Lacing & belts":label==="Ruffle"?"Ruffles":label}
           </button>)}</div>}
+        {kind==="Ruffle"&&!searching&&<label className="mt-3 flex items-center gap-2 text-xs font-semibold">
+          Ruffle family
+          <select className={control+" min-w-0 flex-1 bg-surface"} disabled={busy} value={style.ruffleFamily}
+            onChange={e=>selectStyle(styles.Ruffle.find(item=>item.ruffleFamily===e.target.value))}>
+            {ruffleFamilies.map(label=><option key={label}>{label}</option>)}
+          </select>
+        </label>}
         {kind==="Stud"&&!searching&&<label className="mt-3 flex items-center gap-2 text-xs font-semibold">Stud family
           <select className={control+" min-w-0 flex-1 bg-surface"} disabled={busy} value={family}
             onChange={event=>{
@@ -421,7 +492,7 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
           className={control+" mt-2 w-full bg-action font-semibold text-on-action"} onClick={()=>setFitting(true)}>
           Try on 3D shoes
         </button>}
-        {(results.length>1||searching) && !editing && <div key={list+kind} role="group" aria-label={searching?"Accessory results":kind+" styles"} className="grid grid-cols-2 min-[510px]:grid-cols-3 gap-2 mt-2 max-h-[min(19rem,42dvh)] overflow-y-auto p-1">
+        {(results.length>1||searching) && !editing && <div key={list+kind+(style?.ruffleFamily||"")} role="group" aria-label={searching?"Accessory results":kind+" styles"} className="grid grid-cols-2 min-[510px]:grid-cols-3 gap-2 mt-2 max-h-[min(19rem,42dvh)] overflow-y-auto p-1">
           {results.slice(0,searching?visibleCount:results.length).map(entry=><button type="button" key={entry.key} disabled={busy}
             onClick={()=>pick(entry)} aria-pressed={entry===current}
             className="min-w-0 rounded-lg border border-line p-1 text-left aria-pressed:border-action aria-pressed:ring-1 aria-pressed:ring-action">
@@ -474,14 +545,14 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
             <input type="checkbox" checked={align} onChange={e=>setAlign(e.target.checked)}/>Align studs to path
           </label>}
         </fieldset>}
-        {!saved&&!pathMode && !editing && (!item || canPin) && !!regions.length && <label className="mt-3 block text-sm">Place on<select aria-label="Place on" value={region} onChange={e=>setRegion(e.target.value)} className={control+" mt-1 w-full bg-surface"}>
+        {!saved&&!pathMode&&!drawRuffle && !editing && (!item || canPin) && !!regions.length && <label className="mt-3 block text-sm">Place on<select aria-label="Place on" value={region} onChange={e=>setRegion(e.target.value)} className={control+" mt-1 w-full bg-surface"}>
           <option value="">Canvas · movable layer</option>
           {regions.map(panel=><option key={panel.id} value={panel.id}>{panel.label} · {item?"3D pin":"garment artwork"}</option>)}
         </select></label>}
-        <p className="mt-2 text-xs text-muted">{saved?"Changes preserve placement and rotation.":pathMode?(mode==="freehand"?"Choose Use stud brush, then draw directly on the canvas. Spacing follows your stroke.":outline?.points?"Follow the selected edge as a separate stroke on the garment layer.":outline?.error||"Select an unlocked garment with a supported outline first, or use Freehand for photos."):editing ? "Editing "+item.name+" in place." : region && item?"Tap the selected panel in 3D to attach. Reopen 3D hardware to adjust it.":region?"Added as flat artwork. Adjust placement in garment controls.":item?"Tap to place. Use Select to move, resize, rotate or edit the accessory.":"Tap the canvas to place. Use Select to move, resize or rotate the group."}</p>
-        <div className={"mt-3 grid gap-3 "+(lacing||kind==="Stud"?"grid-cols-1 min-[510px]:grid-cols-[36%_minmax(0,1fr)]":"grid-cols-[36%_minmax(0,1fr)]")}>
+        <p className="mt-2 text-xs text-muted">{saved?"Changes preserve placement and rotation.":edgeRuffle?"Select an edge and adjust the section below.":drawRuffle?"Choose Use ruffle brush, then draw on the canvas.":pathMode?(mode==="freehand"?"Choose Use stud brush, then draw directly on the canvas. Spacing follows your stroke.":outline?.points?"Follow the selected edge as a separate stroke on the garment layer.":outline?.error||"Select an unlocked garment with a supported outline first, or use Freehand for photos."):editing ? "Editing "+item.name+" in place." : region && item?"Tap the selected panel in 3D to attach. Reopen 3D hardware to adjust it.":region?"Added as flat artwork. Adjust placement in garment controls.":item?"Tap to place. Use Select to move, resize, rotate or edit the accessory.":"Tap the canvas to place. Use Select to move, resize or rotate the group."}</p>
+        <div className={"mt-3 grid gap-3 "+(lacing||kind==="Stud"||kind==="Ruffle"?"grid-cols-1 min-[510px]:grid-cols-[36%_minmax(0,1fr)]":"grid-cols-[36%_minmax(0,1fr)]")}>
           <div className={"sticky top-0 z-10 grid min-w-0 self-start place-items-center rounded-md bg-subtle p-2 "+
-            (lacing||kind==="Stud"?"max-[509px]:grid-cols-[minmax(0,1fr)_auto] max-[509px]:gap-2 max-[509px]:[&_canvas]:h-[min(24dvh,144px)] max-[509px]:[&_label]:w-24":"min-h-36")} style={item?{backgroundColor:"#ebe4da"}:undefined}><canvas ref={canvas} className="h-auto max-h-[40dvh] w-full object-contain" aria-label="Trim preview"
+            (kind==="Ruffle"?"min-h-16 max-[509px]:[&_canvas]:max-h-[16dvh] max-[509px]:max-h-[20dvh]":lacing||kind==="Stud"?"max-[509px]:grid-cols-[minmax(0,1fr)_auto] max-[509px]:gap-2 max-[509px]:[&_canvas]:h-[min(24dvh,144px)] max-[509px]:[&_label]:w-24":"min-h-36")} style={item?{backgroundColor:"#ebe4da"}:undefined}><canvas ref={canvas} className="h-auto max-h-[40dvh] w-full object-contain" aria-label="Trim preview"
               style={canBend?{touchAction:"none",cursor:belt?"ns-resize":"ew-resize"}:undefined}
               onPointerDown={event=>{
                 if(!canBend||busy||event.button!==0||!event.isPrimary)return;
@@ -506,7 +577,23 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
             </label>}
           </div>
           <fieldset disabled={busy} className="min-w-0 space-y-3 text-sm">
-            {styles[kind] && <label className="block">Style
+            {ruffle&&<>
+              <label className="block">Width - {ruffleSize} px
+                <input aria-label="Width" className="block h-11 w-full" type="range" min="3" max="100" value={ruffleSize} onChange={e=>setRuffleSize(+e.target.value)}/>
+              </label>
+              <label className="block">Density - {Math.round(100/density)}%
+                <input aria-label="Density" className="block h-11 w-full" type="range" min="34" max="180" value={Math.round(100/density)} onChange={e=>setDensity(100/+e.target.value)}/>
+              </label>
+              <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={ruffleReverse} onChange={e=>setRuffleReverse(e.target.checked)}/>Reverse direction</label>
+              {edgeRuffle&&edges.length>0&&<label className="block">Garment edge
+                <select aria-label="Garment edge" className={control+" mt-1 min-h-11 w-full max-w-full bg-surface"} value={edgeIndex} onChange={e=>setEdgeIndex(Number(e.target.value))}>
+                  {edges.map((item,i)=><option key={i} value={i}>{item.label}</option>)}
+                </select>
+              </label>}
+              {edgeRuffle&&!outline?.points&&<p role="status">{outline?.error||"Select an unlocked garment template with an outline first. For photos, choose Freehand."}</p>}
+              <RuffleControls allowEdge={!!onStudPath&&!saved} key={style.id} fabrics={fabrics} onAddFabric={onAddFabric} setBusy={setBusy} setError={setError} message={print.message} id={style.id} options={folds} straight onChange={setFolds} freehand={!!onStudPath&&!saved}/>
+            </>}
+            {kind!=="Ruffle" && styles[kind] && <label className="block">Style
               <select aria-label="Accessory style" className={control+" mt-1 w-full bg-surface"} value={style?.id || ""}
                 onChange={e=>selectStyle(styles[kind].find(item=>item.id===e.target.value) || null)}>
                 {kind!=="Stitch" && !saved && <option value="">Classic {kind.toLowerCase()}</option>}
@@ -569,27 +656,28 @@ export default function TrimsDialog({regions=[],canPin=true,onClose,onInsert,onB
             {kind==="Stitch" && <label className="block">Thread weight
               <input type="range" className="block h-9 w-full" min=".5" max="2" step=".05" value={weight} onChange={e=>setWeight(+e.target.value)}/>
             </label>}
-            {style && !lacing && kind!=="Button" && !["zip-hidden","zip-sealed"].includes(style.id) && <label className="block">Spacing
+            {style && !lacing && !ruffle && kind!=="Button" && !["zip-hidden","zip-sealed"].includes(style.id) && <label className="block">Spacing
               <input type="range" className="block h-9 w-full" min=".55" max="3" step=".05" value={density} onChange={e=>setDensity(+e.target.value)}/>
             </label>}
             {kind==="Button" && !style && <label className="flex justify-between">Holes<select className={control+" bg-surface"} value={holes} onChange={e=>setHoles(+e.target.value)}><option>2</option><option>4</option></select></label>}
-            {!item && !lacing && !pathMode && !(kind==="Stud"&&mode==="single") && <><label className="block">{["Zipper","Stitch"].includes(kind)?"Length":"Count"} · {fixedCount}<input className="block h-11 w-full" type="range" min={kind==="Stud"&&(circle||mode==="curve")?3:["Lacing","Chain","Zipper"].includes(kind)?2:1} max={kind==="Chain"?32:14} value={fixedCount} onChange={e=>setCount(+e.target.value)}/></label>
+            {!item && !lacing && !drawRuffle && !pathMode && !(kind==="Stud"&&mode==="single") && <><label className="block">{["Zipper","Stitch","Ruffle"].includes(kind)?"Length":"Count"} · {fixedCount}<input className="block h-11 w-full" type="range" min={kind==="Stud"&&(circle||mode==="curve")?3:["Lacing","Chain","Zipper"].includes(kind)?2:1} max={kind==="Chain"?32:14} value={fixedCount} onChange={e=>setCount(+e.target.value)}/></label>
             {kind==="Chain" ? <label className="block">Curve<input className="block h-9 w-full" type="range" min={-count*7} max={count*7} value={Math.max(-count*7,Math.min(count*7,bend))} onChange={e=>setBend(+e.target.value)}/></label> :
-              fixedCount>1 && !["Zipper","Stitch"].includes(kind) && <label className="block">Spacing {kind==="Stud"&&spacing}<input aria-label={kind==="Stud"?"Stud spacing":"Spacing"} className="block h-11 w-full" type="range" min="72" max="144" value={spacing} onChange={e=>setSpacing(+e.target.value)}/></label>}
+              fixedCount>1 && !["Zipper","Stitch","Ruffle"].includes(kind) && <label className="block">Spacing {kind==="Stud"&&spacing}<input aria-label={kind==="Stud"?"Stud spacing":"Spacing"} className="block h-11 w-full" type="range" min="72" max="144" value={spacing} onChange={e=>setSpacing(+e.target.value)}/></label>}
           </>}
           </fieldset>
         </div>
         {!saved&&kind==="Stud"&&onBrushes&&<button type="button" disabled={busy} className={control+" mt-3 w-full bg-subtle"}
           onClick={()=>onBrushes(pathMode?brush:{...brush,size:Math.round(studSize*22/42),
             spacing:Math.max(.55,Math.min(3,Math.round(spacing/studSize/brush.pitch*20)/20)),straight:mode==="straight"})}>Open Fashion brushes</button>}
-        {!saved&&!item && kind!=="Stud" && onBrushes && <button type="button" disabled={busy} onClick={()=>onBrushes(style ? {
+        {!saved&&!item && !edgeRuffle && kind!=="Stud" && onBrushes && <button type="button" disabled={busy} onClick={()=>onBrushes(style ? {
             ...style, color:colour, hardware, slider, weight, spacing:density,
+            ...(ruffle&&{size:ruffleSize,reverse:ruffleReverse,straight:folds.path==="straight",ruffle:folds,opacity:initialKind==="Ruffle"?initial.opacity??1:1}),
             ...(lacing&&initial?.id===style.id&&{size:initial.size,opacity:initial.opacity,reverse:initial.reverse,straight:initial.straight}),
           } : null)}
           className="mt-3 min-h-11 w-full rounded-lg bg-subtle text-sm font-semibold text-action">Draw along a path · Fashion brushes</button>}
       </div>
       {error && <p className="px-3 text-sm text-red-600" role="alert">{error}</p>}
-      <button type="button" className={control+" m-2 shrink-0 bg-action text-on-action"} disabled={busy||!ready} data-guide="trim-place" onClick={insert}>{busy?"Preparing…":pathMode?(mode==="freehand"?"Use stud brush":"Apply along outline"):editing||saved?"Apply changes":region && item?"Place in 3D":region?"Add to garment":"Place on canvas"}</button>
+      <button type="button" className={control+" m-2 shrink-0 bg-action text-on-action"} disabled={busy||!ready} data-guide="trim-place" onClick={insert}>{busy?"Preparing…":edgeRuffle?"Apply along edge":drawRuffle?"Use ruffle brush":pathMode?(mode==="freehand"?"Use stud brush":"Apply along outline"):editing||saved?"Apply changes":region && item?"Place in 3D":region?"Add to garment":"Place on canvas"}</button>
       </>}
     </section>
   </div>;
