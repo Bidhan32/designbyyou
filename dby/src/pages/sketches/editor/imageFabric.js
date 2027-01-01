@@ -4,6 +4,27 @@ import {projectTexture,validFrame} from "./textureProjection.js";
 import {applyGrain,wovenTile} from "./textureGrain.js";
 import {finishFabric,hasFinish} from "./fabricFinish.js";
 import {blendSource,isAdvanced} from "../layers/advancedBlend.js";
+import {blendOptions} from "./blendPreview.js";
+
+const nativeModes=new Set(blendOptions.map(({id})=>id).filter(id=>id!=="source-over"&&!isAdvanced(id)));
+
+// Blend against the artwork colour, then apply the result through its
+// existing alpha. Directly blending on the image would fill transparent
+// cutouts and increase opacity at soft garment edges.
+function nativeFabric(ctx,layer,buffers,mode,w,h){
+  const rows=Math.min(h,Math.max(1,Math.floor(262144/w)));
+  const tile=buffers.blend ||= surface(w,rows);
+  const mix=tile.getContext("2d");
+  for(let y=0;y<h;y+=rows){
+    const height=Math.min(rows,h-y);
+    const base=ctx.getImageData(0,y,w,height);
+    for(let i=3;i<base.data.length;i+=4)base.data[i]=255;
+    mix.putImageData(base,0,0);
+    mix.globalCompositeOperation=mode;
+    mix.drawImage(layer,0,y,w,height,0,0,w,height);
+    ctx.drawImage(tile,0,0,w,height,0,y,w,height);
+  }
+}
 
 // Paths are normalized to the original image so a responsive preview and export share one mask.
 function surface(w,h) {
@@ -124,31 +145,33 @@ function composite(ctx,image,{marks,settings},buffers,w,h,preview,index) {
     paint.fillRect(0,0,w,h);
   }else paint.fillRect(0,0,w,h);
   ctx.save();
-  ctx.globalAlpha=settings.opacity/100;
-  if(natural){
-    lightFabric(paint,buffers.light,mid,settings);
-  }else if(!settings.originalGrain && settings.shade){
-    // Shade the fabric before compositing inside the original alpha.
-    paint.globalCompositeOperation="multiply";
-    const mask=buffers.mask ||= surface(w,h);
-    const maskCtx=mask.getContext("2d");
-    maskCtx.clearRect(0,0,w,h);
-    maskCtx.drawImage(layer,0,0);
-    // Openwork already exposes the original between threads. Full multiply
-    // would dye pale threads the base colour and make them disappear.
-    const sheer=isSheer(settings.fabric?.id);
-    paint.globalAlpha=sheer ? .22 : 1;
-    paint.drawImage(image,0,0,w,h);
-    paint.globalAlpha=1;
-    paint.globalCompositeOperation="destination-in";
-    paint.drawImage(mask,0,0);
-  }
-  if(settings.noise)applyGrain(paint,settings);
-  if(hasFinish(settings))finishFabric(paint,buffers.light,settings);
-  if(isAdvanced(settings.textureBlend))blendSource(paint,ctx,settings.textureBlend,0,0,w,h);
-  ctx.globalCompositeOperation="source-atop";
-  ctx.drawImage(layer,0,0);
-  ctx.restore();
+  try{
+    ctx.globalAlpha=settings.opacity/100;
+    if(natural){
+      lightFabric(paint,buffers.light,mid,settings);
+    }else if(!settings.originalGrain && settings.shade){
+      // Shade the fabric before compositing inside the original alpha.
+      paint.globalCompositeOperation="multiply";
+      const mask=buffers.mask ||= surface(w,h);
+      const maskCtx=mask.getContext("2d");
+      maskCtx.clearRect(0,0,w,h);
+      maskCtx.drawImage(layer,0,0);
+      // Openwork already exposes the original between threads. Full multiply
+      // would dye pale threads the base colour and make them disappear.
+      const sheer=isSheer(settings.fabric?.id);
+      paint.globalAlpha=sheer ? .22 : 1;
+      paint.drawImage(image,0,0,w,h);
+      paint.globalAlpha=1;
+      paint.globalCompositeOperation="destination-in";
+      paint.drawImage(mask,0,0);
+    }
+    if(settings.noise)applyGrain(paint,settings);
+    if(hasFinish(settings))finishFabric(paint,buffers.light,settings);
+    if(isAdvanced(settings.textureBlend))blendSource(paint,ctx,settings.textureBlend,0,0,w,h);
+    ctx.globalCompositeOperation="source-atop";
+    if(nativeModes.has(settings.textureBlend))nativeFabric(ctx,layer,buffers,settings.textureBlend,w,h);
+    else ctx.drawImage(layer,0,0);
+  }finally{ctx.restore();}
 }
 
 function drawGuide(ctx,marks,w,h){

@@ -11,7 +11,10 @@ export function installAdvancedLayer(group){
   const original=group.drawScene;
   group.drawScene=function(canvas,top,buffer,region){
     const mode=group.getAttr("advancedBlendMode");
-    if(!isAdvanced(mode)||!canvas||!group.isVisible())
+    const custom=isAdvanced(mode);
+    const operation=group.globalCompositeOperation();
+    const opacity=group.opacity();
+    if(!canvas||!group.isVisible()||(!custom&&operation==="source-over"&&opacity===1))
       return original.call(group,canvas,top,buffer);
     const dest=canvas.getContext()._context;
     const transform=dest.getTransform();
@@ -24,30 +27,48 @@ export function installAdvancedLayer(group){
       scratch.set(dest.canvas,surface);
     }
     const ctx=surface.getContext()._context;
-    for(let y=start;y<start+height;y+=side)for(let x=left;x<left+width;x+=side){
-      const w=Math.min(sw,left+width-x),h=Math.min(sh,start+height-y);
-      ctx.clearRect(0,0,surface.width,surface.height);
-      ctx.save();
-      try{
-        const m=transform;
-        ctx.setTransform(m.a,m.b,m.c,m.d,m.e-x,m.f-y);
-        original.call(group,surface,top,buffer);
-      }finally{ctx.restore();}
-      try{
-        blendSource(ctx,dest,mode,x,y,w,h);
-      }catch(error){
-        // A cross-origin reference can block pixel reads. Keep the artwork
-        // visible with normal compositing, and discard any tainted buffer.
-        scratch.delete(dest.canvas);
-        if(error.name!=="SecurityError")throw error;
+    // Konva normally inherits both attributes on every child. Flatten first
+    // so overlapping shapes receive the layer effect and opacity only once.
+    // Avoid setters during drawing, which schedule another frame.
+    const previous=group.attrs.globalCompositeOperation;
+    group.attrs.globalCompositeOperation="source-over";
+    if(opacity!==1){
+      group.attrs.opacity=1;
+      group._clearSelfAndDescendantCache("absoluteOpacity");
+    }
+    try{
+      for(let y=start;y<start+height;y+=side)for(let x=left;x<left+width;x+=side){
+        const w=Math.min(sw,left+width-x),h=Math.min(sh,start+height-y);
+        ctx.clearRect(0,0,surface.width,surface.height);
+        ctx.save();
+        try{
+          const m=transform;
+          ctx.setTransform(m.a,m.b,m.c,m.d,m.e-x,m.f-y);
+          original.call(group,surface,top,buffer);
+        }finally{ctx.restore();}
+        try{
+          if(custom)blendSource(ctx,dest,mode,x,y,w,h);
+        }catch(error){
+          // A cross-origin reference can block pixel reads. Keep the artwork
+          // visible with normal compositing, and discard any tainted buffer.
+          scratch.delete(dest.canvas);
+          if(error.name!=="SecurityError")throw error;
+        }
+        dest.save();
+        try{
+          dest.resetTransform();
+          dest.globalAlpha=opacity;
+          dest.globalCompositeOperation=custom?"source-over":operation;
+          dest.drawImage(ctx.canvas,0,0,w,h,x,y,w,h);
+        }finally{dest.restore();}
       }
-      dest.save();
-      try{
-        dest.resetTransform();
-        dest.globalAlpha=1;
-        dest.globalCompositeOperation="source-over";
-        dest.drawImage(ctx.canvas,0,0,w,h,x,y,w,h);
-      }finally{dest.restore();}
+    }finally{
+      if(previous===undefined)delete group.attrs.globalCompositeOperation;
+      else group.attrs.globalCompositeOperation=previous;
+      if(opacity!==1){
+        group.attrs.opacity=opacity;
+        group._clearSelfAndDescendantCache("absoluteOpacity");
+      }
     }
     return group;
   };
