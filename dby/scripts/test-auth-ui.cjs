@@ -152,6 +152,39 @@ async function check(name, run) { await run(); console.log(`PASS ${name}`); chec
     for (const field of ["identityDocument","date_of_birth","phone","city","country","portfolio_url","certificate"])
       assert.equal(calls[0][1].has(field),false,field);
   });
+  await check("Pending application is scoped to the attempted login",async()=>{
+    await mount(pages.Login);
+    await input("login-email","test@example.com"); await input("login-password","Password-123");
+    globalThis.__authUI.respond=async()=>{
+      const error=denied(403,"ACCOUNT_PENDING_APPROVAL","Pending");
+      error.response.data.application_challenge="temporary";
+      throw error;
+    };
+    globalThis.__authUI.get=async(path,{headers})=>{
+      assert.equal(path,"/auth/application");
+      assert.equal(headers.Authorization,"Application temporary");
+      return {data:{data:{status:"rejected",portfolio_url:null}}};
+    };
+    await submit();
+    assert.ok(button("Update application"));
+    assert.match(container.textContent,/clearer copy/);
+    assert.equal(globalThis.__authUI.loggedIn,null);
+    await input("login-email","other@example.com");
+    assert.equal(button("Update application"),undefined);
+  });
+  await check("Invalid optional fields open and role-specific data resets",async()=>{
+    await mount(pages.Register);
+    await input("register-name","Test User"); await input("register-email","test@example.com");
+    await input("register-password","Password-123"); await input("register-confirm","Password-123");
+    await click(container.querySelector('input[value="designer"]'));
+    await input("register-portfolio","invalid");
+    await submit();
+    assert.equal(calls.length,0);
+    assert.ok(document.getElementById("register-portfolio").closest("details").open);
+    await click(container.querySelector('input[value="creator"]'));
+    await click(container.querySelector('input[value="designer"]'));
+    assert.equal(document.getElementById("register-portfolio").value,"");
+  });
   await check("Creator referral is submitted with creator signup", async () => {
     const referral = "A".repeat(32);
     const id = "12345678-abcd-4000-8123-123456789012";

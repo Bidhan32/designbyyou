@@ -21,6 +21,7 @@ import React, { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { AuthField, AuthNotice, AuthSubmit } from "./AuthFields";
 import { validEmail, saveSession } from "./authFlow";
+import AccountVerification from "../../components/AccountVerification";
 import API from "../../api/axios";
 import AuthLayout from "../../Layouts/AuthLayout";
 import { useAuth } from "../../context/AuthContext.helpers.js";
@@ -33,6 +34,7 @@ const Login = () => {
   const location = useLocation();
   const { login } = useAuth();
   const [loading, setLoading] = useState(false);
+  const [challenge,setChallenge] = useState("");
   const [needsCode, setNeedsCode] = useState(false);
   const [authenticatorCode, setAuthenticatorCode] = useState("");
 
@@ -46,6 +48,7 @@ const Login = () => {
   Input Change
   =====================================================*/
   const handleChange = (event) => {
+    setChallenge("");
     const { name, value } = event.target;
     setFormData((current) => ({
       ...current,
@@ -79,6 +82,7 @@ const Login = () => {
       setError("Please enter your password.");
       return;
     }
+    setChallenge("");
     setLoading(true);
     setError("");
     try {
@@ -210,6 +214,7 @@ const Login = () => {
       - ACCOUNT_SUSPENDED
       -------------------------------------------------*/
       if (status === 403) {
+        if(code==="ACCOUNT_PENDING_APPROVAL" && responseData.application_challenge)setChallenge(responseData.application_challenge);
         setError(
           backendMessage || "This account cannot access the application.",
         );
@@ -262,6 +267,7 @@ const Login = () => {
         <GuestDesignReturn busy={loading} />
         <p className="auth-divider">New to DesignByYou? <Link to={trialAuthPath("/register")} className="auth-link">Create an account</Link></p>
       </form>
+      {challenge && <AccountVerification key={challenge} challenge={challenge} />}
     </AuthLayout>
   );
 };

@@ -97,6 +97,8 @@ const Register = () => {
     setFormData((current) => ({
       ...current,
       role,
+      certificate:null, portfolio_url:"", bio:"", address_line:"",
+      company_name:"", preferred_category:"",
     }));
     setError("");
   };
@@ -213,13 +215,25 @@ const Register = () => {
       setError("Passwords do not match.");
       return;
     }
-    if (formData.date_of_birth && formData.date_of_birth > new Date().toISOString().slice(0, 10)) { setError("Enter a valid date of birth."); return; }
-    if (formData.phone.trim() && !/^\+[1-9][0-9]{7,14}$/.test(formData.phone.trim())) { setError("Enter your phone number with its country code, for example +9779812345678."); return; }
+    function invalidOptional(id,message) {
+      const input=document.getElementById("register-"+id);
+      const section=input?.closest("details");
+      if(section)section.open=true;
+      setError(message);
+      setTimeout(()=>input?.focus(),0);
+    }
+    if (formData.date_of_birth && formData.date_of_birth > new Date().toISOString().slice(0, 10)) { invalidOptional("birth","Enter a valid date of birth."); return; }
+    if (formData.phone.trim() && !/^\+[1-9][0-9]{7,14}$/.test(formData.phone.trim())) { invalidOptional("phone","Enter your phone number with its country code, for example +9779812345678."); return; }
     if (role === "designer" && formData.portfolio_url.trim()) {
       try { const url = new URL(formData.portfolio_url.trim()); if (!["http:", "https:"].includes(url.protocol)) throw new Error(); }
-      catch { setError("Enter a valid portfolio link beginning with http:// or https://."); return; }
+      catch { invalidOptional("portfolio","Enter a valid portfolio link beginning with http:// or https://."); return; }
     }
-    if ([formData.identityDocument, formData.certificate].some(file => file && ((file.type === "application/pdf" && file.size > 5 * 1024 * 1024) || !["image/jpeg", "image/png", "application/pdf"].includes(file.type)))) { setError("Choose JPG, PNG or PDF documents. PDFs must be 5 MB or smaller."); return; }
+    for (const [field,file] of [["id",formData.identityDocument],["certificate",role==="designer" && formData.certificate]]) {
+      if (file && (!file.size || (file.type === "application/pdf" && file.size > 5 * 1024 * 1024) || !["image/jpeg","image/png","application/pdf"].includes(file.type))) {
+        invalidOptional(field,"Choose a non-empty JPG, PNG or PDF for your "+(field==="id"?"ID":"certificate")+". PDFs must be 5 MB or smaller.");
+        return;
+      }
+    }
     setLoading(true);
     try {
       /*-------------------------------------------------
@@ -378,7 +392,7 @@ const Register = () => {
       <AuthField id="register-country" label="Country" name="country" value={formData.country} onChange={handleChange} maxLength={100} autoComplete="country-name" disabled={loading} />
       <AuthField id="register-id" label="Identity document" type="file" name="identityDocument" accept="image/jpeg,image/png,application/pdf" onChange={event => updateField("identityDocument", event.target.files?.[0] || null)} disabled={loading} hint="JPG, PNG or PDF. PDFs up to 5 MB. Reviewed privately by the admin." />
       {formData.role === "designer" && <>
-        <AuthField id="register-portfolio" label="Portfolio link" name="portfolio_url" type="url" value={formData.portfolio_url} onChange={handleChange} autoComplete="url" placeholder="https://" disabled={loading} />
+        <AuthField id="register-portfolio" label="Portfolio link" name="portfolio_url" type="url" maxLength={2048} value={formData.portfolio_url} onChange={handleChange} autoComplete="url" placeholder="https://" disabled={loading} />
         <AuthField id="register-certificate" label="Certificate of completion (optional)" type="file" name="certificate" accept="image/jpeg,image/png,application/pdf" onChange={event => updateField("certificate", event.target.files?.[0] || null)} disabled={loading} hint="JPG, PNG or PDF. PDFs up to 5 MB." />
       </>}
       </div></details>

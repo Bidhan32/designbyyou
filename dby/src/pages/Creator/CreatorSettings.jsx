@@ -1,3 +1,4 @@
+import AccountVerification from "../../components/AccountVerification";
 import { optimizeImage } from "../../components/optimizeImage.js";
 import MyMeasurements from "./MyMeasurements";
 "use strict";
@@ -1569,6 +1570,8 @@ export default function CreatorSettings() {
             </div>
           </div>
         </section>
+
+        {user && <AccountVerification key={user.id} user={user} />}
 
         {/*=================================================
         Status Cards

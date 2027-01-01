@@ -275,6 +275,14 @@ public authentication router.
 =========================================================*/
 
 const sessions = require("../services/authSessions");
+const verification = require("../controllers/accountVerification");
+const documentLimit = rateLimit({windowMs:15*60*1000,max:20,standardHeaders:true,legacyHeaders:false,
+  handler:rateLimitHandler("Please wait before uploading again.","DOCUMENT_LIMIT")});
+for (const [path,authorize] of [["/verification",protect],["/application",verification.application]]) {
+  router.get(path,authorize,verification.account);
+  router.post(path,documentLimit,authorize,uploadRegistration.fields([{name:"identityDocument",maxCount:1}]),verification.account);
+}
+
 router.get("/session", protect, sessions.status);
 router.post("/session/activity", protect, sessions.activity);
 router.post("/logout", protect, sessions.logout);

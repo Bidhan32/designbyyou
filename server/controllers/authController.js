@@ -766,7 +766,10 @@ exports.login = async (req, res) => {
     }
     if (role === "designer" && normalizeRole(preUser.approval_status) !== "approved") {
       const rejected = normalizeRole(preUser.approval_status) === "rejected";
-      return res.status(403).json({ status: "error", code: rejected ? "ACCOUNT_REJECTED" : "ACCOUNT_PENDING_APPROVAL", message: rejected ? "Your designer application was not approved. Please contact support." : "Your designer account is awaiting admin approval." });
+      return res.status(403).json({ status: "error", ...(normalizeRole(preUser.approval_status) === "pending" ? {
+        application_challenge: jwt.sign({ version:Number(preUser.token_version ?? 0) },getJwtSecret(),
+          {algorithm:"HS256",subject:preUser.id,audience:"designer-application",expiresIn:"10m"})
+      } : {}), code: rejected ? "ACCOUNT_REJECTED" : "ACCOUNT_PENDING_APPROVAL", message: rejected ? "Your designer application was not approved. Please contact support." : "Your designer account is awaiting admin approval." });
     }
     let factor;
     const adminMfa = require("../services/adminMfa");

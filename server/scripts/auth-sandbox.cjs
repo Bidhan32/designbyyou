@@ -20,6 +20,7 @@ async function api(route, body, token, method = body === undefined ? "GET" : "PO
   if (typeof token === "string") headers.Authorization = "Bearer " + token;
   else if (token) Object.assign(headers,token);
   let payload = JSON.stringify(body);
+  if(body instanceof FormData){payload=body;delete headers["Content-Type"];}
   if (route === "/auth/register") {
     payload = new FormData();
     for (const [key,value] of Object.entries(body)) payload.append(key,String(value));
@@ -57,7 +58,8 @@ async function main() {
   process.env.STRIPE_SECRET_KEY = "sk_test_noProviderCalls";
   isolated = await sandboxDatabase();
   const stripe = new Proxy({}, { get() { throw new Error("Provider calls forbidden in authentication suite"); } });
-  const { app } = isolatedServer({ db: isolated.pool, stripe, overrides: { "utils/sendMail.js": async mail => { mails.push(mail); } } }).load("index.js");
+  const sandbox = isolatedServer({ db: isolated.pool, stripe, overrides: { "utils/sendMail.js": async mail => { mails.push(mail); } } });
+  const {app} = sandbox.load("index.js");
   server = await new Promise((resolve, reject) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); s.once("error", reject); });
   origin = `http://127.0.0.1:${server.address().port}`;
   let registered, loginToken, loginChallenge;
@@ -215,6 +217,42 @@ async function main() {
     await isolated.pool.query("UPDATE auth_sessions SET expires_at=NOW()-interval '1 second' WHERE id=$1", [sid]);
     expect(await api("/auth/session/activity", {}, u.token),401);
     expect(await api("/auth/me", undefined, u.token),401);
+  });
+  await step("ID upload, pending protection, private status and resubmission",async()=>{
+    const owner=await fixture(), other=await fixture();
+    const upload=new FormData();
+    upload.append("identityDocument",new Blob(["%PDF-test"],{type:"application/pdf"}),"review.pdf");
+    const route="/auth/verification";
+    assert.equal(expect(await api(route,upload,owner.token),200).data.status,"pending");
+    expect(await api(route,upload,owner.token),409);
+    assert.equal(expect(await api(route,undefined,other.token),200).data.status,"not_submitted");
+    const reviews=sandbox.load("controllers/registrationIdentityController.js");
+    const admin=await fixture("superadmin");
+    async function review(status){
+      const response={json(result){assert.equal(result.data.status,status);}};
+      await reviews.review({user:admin,params:{id:owner.id},body:{status}},response);
+      assert.equal(mails.at(-1).email,owner.email);
+      assert.match(mails.at(-1).text,status==="verified"?/verified/:/declined/);
+    }
+    await review("rejected");
+    assert.equal(expect(await api(route,upload,owner.token),200).data.status,"pending");
+    await review("verified");
+    expect(await api(route,upload,owner.token),409);
+  });
+  await step("Pending designer grant only edits the application until approval",async()=>{
+    const u=await fixture("designer","pending");
+    await isolated.pool.query("INSERT INTO designer_profiles(user_id,portfolio_url) VALUES($1,'')",[u.id]);
+    const login=expect(await api("/auth/login",{email:u.email,password}),403);
+    assert.ok(login.application_challenge);
+    const headers={Authorization:"Application "+login.application_challenge};
+    expect(await api("/auth/me",undefined,login.application_challenge),401);
+    expect(await api("/auth/application",undefined,u.token),403);
+    expect(await api("/auth/application",{portfolio_url:"javascript:bad"},headers),400);
+    const portfolio_url="https://example.com/designs";
+    assert.equal(expect(await api("/auth/application",{portfolio_url},headers),200).data.portfolio_url,portfolio_url);
+    assert.equal((await row(u.id)).approval_status,"pending");
+    await isolated.pool.query("UPDATE users SET approval_status='approved' WHERE id=$1",[u.id]);
+    expect(await api("/auth/application",undefined,headers),403);
   });
   report.result = "passed";
 }

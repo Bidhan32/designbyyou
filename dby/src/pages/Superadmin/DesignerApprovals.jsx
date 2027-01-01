@@ -93,6 +93,10 @@ export default function DesignerApprovals() {
   }
 
   async function review(person, status) {
+    if (status === "approved" && (!portfolioLink(person.portfolio_url) || person.identity_status !== "verified" || !person.is_email_verified)) {
+      const missing = [!person.is_email_verified && "verified email",person.identity_status !== "verified" && "verified ID",!portfolioLink(person.portfolio_url) && "portfolio"].filter(Boolean);
+      if (!window.confirm("Approve "+person.full_name+" without "+missing.join(", ")+"? This does not verify their email or ID.")) return;
+    }
     if (status === "rejected" && !window.confirm(`Reject the application from ${person.full_name}?`)) return;
     setBusy(person.id);
     setFeedback("");
@@ -122,6 +126,7 @@ export default function DesignerApprovals() {
           <p className="break-words">{person.email} · {person.is_email_verified ? "Email verified" : "Email unverified"}</p>
           <p className="text-muted">Applied <time dateTime={person.created_at} className="tabular-nums">{new Date(person.created_at).toLocaleDateString()}</time>
             {person.country && ` · ${[person.city, person.country].filter(Boolean).join(", ")}`}</p>
+          <p>ID review {({verified:"Verified",pending:"Pending",rejected:"Rejected"})[person.identity_status] || "Not submitted"}</p>
           {person.bio && <p className="break-words">{person.bio}</p>}
           {person.has_certificate && <button className={button} disabled={busy !== null} onClick={() => downloadCertificate(person)}>Download certificate</button>}
           {portfolio ? <a href={portfolio} target="_blank" rel="noopener noreferrer" className="underline">View portfolio</a> : <p className="text-muted">Portfolio unavailable</p>}

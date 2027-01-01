@@ -1,3 +1,4 @@
+import AccountVerification from "../../components/AccountVerification";
 import { optimizeImage } from "../../components/optimizeImage.js";
 import React, {
   useCallback,
@@ -1162,6 +1163,8 @@ const ProfileSetting = () => {
             </div>
           </div>
         </div>
+
+        {user && <AccountVerification key={user.id} user={user} />}
 
         {/* =================================================
             Main Settings Panel

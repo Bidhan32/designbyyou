@@ -975,7 +975,8 @@ exports.manageUserStatus = async (req, res) => {
               email,
               role,
               approval_status,
-              approval_status AS status
+              approval_status AS status,
+              is_email_verified
         `,
       [status, userId, restoring, reviewing],
     );
@@ -987,6 +988,8 @@ exports.manageUserStatus = async (req, res) => {
     await activity.record(client, req.user, reviewing ? "designer_review" : "account_status", userId,
       targetResult.rows[0].approval_status, result.rows[0].approval_status);
     await client.query("COMMIT");
+    if (reviewing && result.rows[0].is_email_verified)
+      void require("../services/reviewNotice")(result.rows[0].email,status==="approved"?"approved":"declined");
     return res.status(200).json({
       status: "success",
 
@@ -1024,7 +1027,8 @@ exports.getPendingDesigners = async (req, res) => {
 
               dp.portfolio_url,
               dp.bio, dp.city, dp.country,
-              EXISTS (SELECT 1 FROM registration_identity_reviews r WHERE r.user_id=u.id AND r.certificate IS NOT NULL) AS has_certificate,
+              COALESCE(r.status,'not_submitted') AS identity_status,
+              (r.certificate IS NOT NULL) AS has_certificate,
               dp.commission_rate
 
           FROM users u
@@ -1032,6 +1036,7 @@ exports.getPendingDesigners = async (req, res) => {
           LEFT JOIN designer_profiles dp
               ON dp.user_id =
                  u.id
+          LEFT JOIN registration_identity_reviews r ON r.user_id=u.id
 
           WHERE
               u.role =
