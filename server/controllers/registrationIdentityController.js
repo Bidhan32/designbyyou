@@ -30,7 +30,7 @@ exports.review = async (req, res) => {
   if (!UUID.test(req.params.id) || !["verified", "rejected"].includes(req.body?.status)) return res.sendStatus(400);
   try {
     const result = await db.query(`UPDATE registration_identity_reviews SET status=$2,reviewed_by=$3,reviewed_at=now()
-      WHERE user_id=$1 AND status='pending' RETURNING status`, [req.params.id, req.body.status, req.user.id]);
+      WHERE user_id=$1 AND status='pending' AND id_document IS NOT NULL RETURNING status`, [req.params.id, req.body.status, req.user.id]);
     if (!result.rowCount) return res.status(409).json({ message: "This review is no longer pending." });
     if (req.body.status === "verified") {
       try { await require("../services/creatorReferrals").processOne(req.params.id); }

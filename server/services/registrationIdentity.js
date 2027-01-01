@@ -12,11 +12,11 @@ function key() {
 function validateDetails(body, role) {
   const date = String(body.date_of_birth || "").trim();
   const parsed = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(date + "T00:00:00Z") : null;
-  if (!parsed || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date || date > new Date().toISOString().slice(0, 10)) return "Enter a valid date of birth.";
+  if (date && (!parsed || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date || date > new Date().toISOString().slice(0, 10))) return "Enter a valid date of birth.";
   const city = String(body.city || "").trim(), country = String(body.country || "").trim();
-  if (!city || !country || city.length > 100 || country.length > 100) return "Enter your city and country.";
-  if (!/^\+[1-9][0-9]{7,14}$/.test(String(body.phone || "").trim())) return "Enter your phone number with its country code, for example +9779812345678.";
-  if (role === "designer") {
+  if (city.length > 100 || country.length > 100) return "City and country must each be 100 characters or fewer.";
+  if (String(body.phone || "").trim() && !/^\+[1-9][0-9]{7,14}$/.test(String(body.phone || "").trim())) return "Enter your phone number with its country code, for example +9779812345678.";
+  if (role === "designer" && String(body.portfolio_url || "").trim()) {
     try { const url = new URL(String(body.portfolio_url || "").trim()); if (!["http:", "https:"].includes(url.protocol)) throw new Error(); }
     catch { return "Enter a valid portfolio link beginning with http:// or https://."; }
   }

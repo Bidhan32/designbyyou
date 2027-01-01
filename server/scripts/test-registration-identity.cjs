@@ -16,7 +16,8 @@ test('registration validates both account types and designer portfolio', () => {
   assert.equal(identity.validateDetails(base,'designer'), null);
   assert.match(identity.validateDetails({...base,date_of_birth:'2023-02-30'},'creator'), /date of birth/);
   assert.match(identity.validateDetails({...base,phone:'123'},'creator'), /country code/);
-  assert.match(identity.validateDetails({...base,portfolio_url:''},'designer'), /portfolio/);
+  assert.equal(identity.validateDetails({...base,portfolio_url:''},'designer'), null);
+  for (const role of ['creator','designer']) assert.equal(identity.validateDetails({},role),null);
   assert.match(identity.validateDetails({...base,portfolio_url:'javascript:alert(1)'},'designer'), /portfolio/);
 });
 
@@ -67,4 +68,22 @@ test('admin review only changes pending records and delivers decrypted files as 
   response=res(); await controller.review({params:{id},body:{status:'verified'},user:{id:admin}},response);
   assert.equal(response.body.data.status,'verified'); assert.match(calls[1].sql,/status='pending'/); assert.equal(calls[1].values[2],admin);
   response=res(); await controller.review({params:{id},body:{status:'approved'},user:{id:admin}},response); assert.equal(response.statusCode,400);
+});
+test('registration accepts just the core fields for creators and designers in the registration transaction', async () => {
+  for (const [role, migrated] of [['creator',true],['designer',true],['designer',false]]) {
+    const calls = [], id = crypto.randomUUID();
+    const client = { async query(sql, values) { calls.push({sql,values}); if (sql.includes('INSERT INTO users')) return {rows:[{id, role}]}; if (migrated && sql.includes("pg_attribute")) return {rows:[{}]}; return {rows:[]}; }, release() {} };
+    const db = { async query() { return {rows:[]}; }, async connect() { return client; } };
+    const loaded = isolatedServer({db, stripe:{}, overrides:{'utils/sendMail.js':async () => {}}});
+    const response = res();
+    await loaded.load('controllers/authController.js').register({body:{full_name:base.full_name,email:base.email,password:base.password,confirm_password:base.confirm_password,role}}, response);
+    assert.equal(response.statusCode,201);
+    const saved = calls.find(c => c.sql.includes('INSERT INTO public.registration_identity_reviews'));
+    assert.ok(saved); assert.deepEqual(saved.values.slice(1,7),Array(6).fill(null));
+    assert.match(saved.sql,/not_submitted/);
+    assert.equal(saved.values[7], migrated ? base.full_name : undefined);
+    assert.equal(saved.sql.includes("registration_name"),migrated);
+    assert.ok(calls.some(c => c.sql === 'COMMIT'));
+    assert.ok(calls.some(c => c.sql.includes(role === 'creator' ? 'INSERT INTO creator_profiles' : 'INSERT INTO designer_profiles')));
+  }
 });

@@ -1024,6 +1024,7 @@ exports.getPendingDesigners = async (req, res) => {
 
               dp.portfolio_url,
               dp.bio, dp.city, dp.country,
+              EXISTS (SELECT 1 FROM registration_identity_reviews r WHERE r.user_id=u.id AND r.certificate IS NOT NULL) AS has_certificate,
               dp.commission_rate
 
           FROM users u

@@ -141,6 +141,17 @@ async function check(name, run) { await run(); console.log(`PASS ${name}`); chec
     await submit(); assert.equal(calls[0][1].get("role"), "designer");
     await click(button("Verify email")); assert.equal(location.pathname, "/verify-otp"); assert.equal(location.state.email, "test@example.com");
   });
+  for (const role of ["creator","designer"]) await check("Minimal signup for "+role, async () => {
+    await mount(pages.Register);
+    await click(container.querySelector('input[value="'+role+'"]'));
+    await input("register-name","Test User"); await input("register-email","test@example.com");
+    await input("register-password","Password-123"); await input("register-confirm","Password-123");
+    assert.equal(document.getElementById("register-id").closest("details").open,false);
+    await submit();
+    assert.equal(calls[0][1].get("role"),role);
+    for (const field of ["identityDocument","date_of_birth","phone","city","country","portfolio_url","certificate"])
+      assert.equal(calls[0][1].has(field),false,field);
+  });
   await check("Creator referral is submitted with creator signup", async () => {
     const referral = "A".repeat(32);
     const id = "12345678-abcd-4000-8123-123456789012";

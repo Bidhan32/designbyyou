@@ -217,7 +217,7 @@ exports.register = async (req, res) => {
     if (detailsError) return res.status(400).json({ status: "error", message: detailsError });
     let encryptedId, encryptedCertificate;
     try {
-      encryptedId = identity.encrypt(await identity.validateDocument(req.files?.identityDocument?.[0]));
+      encryptedId = identity.encrypt(await identity.validateDocument(req.files?.identityDocument?.[0], false));
       encryptedCertificate = role === "designer" ? identity.encrypt(await identity.validateDocument(req.files?.certificate?.[0], false)) : null;
     } catch (err) {
       return res.status(err.code === "IDENTITY_NOT_CONFIGURED" ? 503 : 400).json({ status: "error", message: err.code === "IDENTITY_NOT_CONFIGURED" ? "Identity review is temporarily unavailable." : err.message });
@@ -341,8 +341,8 @@ exports.register = async (req, res) => {
     }
     const saveName = await require("../services/registrationNameReady")(client);
     await client.query(`INSERT INTO public.registration_identity_reviews
-      (user_id, date_of_birth, city, country, phone, id_document, certificate${saveName ? ", registration_name" : ""})
-      VALUES ($1,$2,$3,$4,$5,$6,$7${saveName ? ",$8" : ""})`, [userId, body.date_of_birth, String(body.city).trim(), String(body.country).trim(), String(body.phone).trim(), encryptedId, encryptedCertificate, ...(saveName ? [fullName] : [])]);
+      (user_id, date_of_birth, city, country, phone, id_document, certificate, status${saveName ? ", registration_name" : ""})
+      VALUES ($1,$2,$3,$4,$5,$6,$7,CASE WHEN $6::bytea IS NULL THEN 'not_submitted' ELSE 'pending' END${saveName ? ",$8" : ""})`, [userId, optionalText(body.date_of_birth) || null, optionalText(body.city) || null, optionalText(body.country) || null, optionalText(body.phone) || null, encryptedId, encryptedCertificate, ...(saveName ? [fullName] : [])]);
     if (role === "creator" && body.referral_code) {
       await require("../services/creatorReferrals").attachReferral(client, userId, body.referral_code);
     }

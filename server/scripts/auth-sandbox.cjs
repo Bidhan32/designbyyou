@@ -24,7 +24,7 @@ async function api(route, body, token, method = body === undefined ? "GET" : "PO
     payload = new FormData();
     for (const [key,value] of Object.entries(body)) payload.append(key,String(value));
     const bytes = await require("sharp")({create:{width:8,height:8,channels:3,background:"#fff"}}).png().toBuffer();
-    payload.append("identityDocument",new Blob([bytes],{type:"image/png"}),"fixture.png");
+    if (body.date_of_birth) payload.append("identityDocument",new Blob([bytes],{type:"image/png"}),"fixture.png");
     delete headers["Content-Type"];
   }
   const r = await fetch(origin + "/api/v1" + route, { method, headers, body:payload, signal: AbortSignal.timeout(30000) });
@@ -62,6 +62,19 @@ async function main() {
   origin = `http://127.0.0.1:${server.address().port}`;
   let registered, loginToken, loginChallenge;
   const email = `${crypto.randomUUID()}@example.invalid`;
+  await step("Minimal signups keep email, ID and designer approval separate", async () => {
+    for (const role of ["creator","designer"]) {
+      const result = expect(await api("/auth/register", {role,full_name:"Minimal User",email:crypto.randomUUID()+"@example.invalid",password,confirm_password:password}),201);
+      const {rows:[account]} = await isolated.pool.query(
+        "SELECT u.is_email_verified,u.approval_status,r.status,r.id_document FROM users u JOIN registration_identity_reviews r ON r.user_id=u.id WHERE u.id=$1",[result.userId]);
+      assert.equal(account.is_email_verified,false);
+      assert.equal(account.status,"not_submitted");
+      assert.equal(account.id_document,null);
+      if(role==="designer") assert.equal(account.approval_status,"pending");
+      await assert.rejects(isolated.pool.query("UPDATE registration_identity_reviews SET status='verified' WHERE user_id=$1",[result.userId]),{code:"23514"});
+    }
+    mails.length=0;
+  });
   await step("Registration hashes passwords and OTPs, ignores privileged fields, and blocks duplicate email", async () => {
     const body = { role: "creator", full_name: "Auth Test", date_of_birth:"1990-01-01",city:"Kathmandu",country:"Nepal",phone:"+9779812345678", email, password, confirm_password: password, is_email_verified: true, token_version: 99, approval_status: "approved" };
     registered = expect(await api("/auth/register", body), 201).userId;

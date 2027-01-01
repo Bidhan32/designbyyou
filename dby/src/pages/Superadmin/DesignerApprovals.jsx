@@ -12,6 +12,15 @@ function portfolioLink(value) {
   }
 }
 
+async function downloadDocument(person,kind) {
+  const {data} = await API.get(`/superadmin/identity-reviews/${person.id}/documents/${kind}`, {responseType:"blob"});
+  const url = URL.createObjectURL(data), link = document.createElement("a");
+  const extension = { "image/jpeg": ".jpg", "image/png": ".png", "application/pdf": ".pdf" }[data.type] || "";
+  link.href = url; link.download = (kind === "identity" ? "identity-document" : "certificate") + extension;
+  document.body.appendChild(link); link.click(); link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function IdentityReviews() {
   const [rows, setRows] = useState(null);
   const [message, setMessage] = useState("");
@@ -28,12 +37,7 @@ function IdentityReviews() {
   async function documentFor(person, kind) {
     setBusy(true); setMessage("");
     try {
-      const {data} = await API.get(`/superadmin/identity-reviews/${person.id}/documents/${kind}`, {responseType:"blob"});
-      const url = URL.createObjectURL(data), link = document.createElement("a");
-      const extension = { "image/jpeg": ".jpg", "image/png": ".png", "application/pdf": ".pdf" }[data.type] || "";
-      link.href = url; link.download = (kind === "identity" ? "identity-document" : "certificate") + extension;
-      document.body.appendChild(link); link.click(); link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      await downloadDocument(person,kind);
     } catch (err) { setMessage(err.response?.status === 401 || err.response?.status === 403 ? "Verify your admin session, then open the document again." : "Could not open the document."); }
     finally { setBusy(false); }
   }
@@ -48,8 +52,8 @@ function IdentityReviews() {
     {message && <p role="status" className="text-sm">{message}</p>}
     {loadError ? null : rows === null ? <p>Loading identity reviews.</p> : rows.length === 0 ? <p className="rounded-md border border-line p-4">No pending identity reviews.</p> : rows.map(person => <article key={person.id} className="space-y-2 rounded-md border border-line bg-surface p-4 text-sm">
       <h3 className="font-semibold">{person.full_name} · {person.role}</h3>
-      <p>{person.email}</p><p>{person.city}, {person.country} · {person.phone}</p>
-      <p>Date of birth: {String(person.date_of_birth).slice(0,10)}</p>
+      <p>{person.email}</p><p>{[person.city,person.country,person.phone].filter(Boolean).join(", ")}</p>
+      {person.date_of_birth && <p>Date of birth: {String(person.date_of_birth).slice(0,10)}</p>}
       <div className="flex flex-wrap gap-2"><button className={button} disabled={busy} onClick={() => documentFor(person,"identity")}>Download ID</button>{person.has_certificate && <button className={button} disabled={busy} onClick={() => documentFor(person,"certificate")}>Download certificate</button>}</div>
       <div className="flex gap-2"><button className="h-9 rounded-md bg-action px-3 text-on-action disabled:opacity-50" disabled={busy} onClick={() => review(person,"verified")}>Mark verified</button><button className={button} disabled={busy} onClick={() => review(person,"rejected")}>Reject ID</button></div>
     </article>)}
@@ -73,6 +77,14 @@ export default function DesignerApprovals() {
     });
     return () => controller.abort();
   }, [revision]);
+
+  async function downloadCertificate(person) {
+    setBusy(person.id);
+    setFeedback("");
+    try { await downloadDocument(person,"certificate"); }
+    catch { setFeedback("Could not open the certificate. Check your admin session and try again."); }
+    finally { setBusy(null); }
+  }
 
   function refresh() {
     setApplications(null);
@@ -111,6 +123,7 @@ export default function DesignerApprovals() {
           <p className="text-muted">Applied <time dateTime={person.created_at} className="tabular-nums">{new Date(person.created_at).toLocaleDateString()}</time>
             {person.country && ` · ${[person.city, person.country].filter(Boolean).join(", ")}`}</p>
           {person.bio && <p className="break-words">{person.bio}</p>}
+          {person.has_certificate && <button className={button} disabled={busy !== null} onClick={() => downloadCertificate(person)}>Download certificate</button>}
           {portfolio ? <a href={portfolio} target="_blank" rel="noopener noreferrer" className="underline">View portfolio</a> : <p className="text-muted">Portfolio unavailable</p>}
           <div className="flex gap-2">
             <button className="h-9 rounded-md bg-action px-3 text-on-action disabled:opacity-50" disabled={busy !== null} onClick={() => review(person, "approved")}>Approve</button>
