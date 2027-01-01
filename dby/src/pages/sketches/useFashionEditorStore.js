@@ -3637,6 +3637,15 @@ export const useFashionEditorStore =
                             return [];
                         }
 
+                        // Apply the remainder and the movable cutout in a single undo step.
+                        const cut = options.cutSource;
+                        if (cut) {
+                            const old = state.objects[cut.id];
+                            const layer = old && getLayerById(state,old.layerId);
+                            if (!old || old !== cut.original || old.type !== "image" || old.locked ||
+                                old.visible === false || !layer || layer.locked || layer.visible === false ||
+                                !cut.src?.startsWith("data:image/png;base64,")) return [];
+                        }
                         const addedIds =
                             prepared.map(
                                 object =>
@@ -3652,6 +3661,11 @@ export const useFashionEditorStore =
                                     ...currentState.objects
                                 };
 
+                                if (cut) {
+                                    const src=cut.src;
+                                    nextObjects[cut.id]={...cut.original,src,dataUrl:src,source:src,imageSource:src,
+                                        metadata:{...cut.original.metadata,uncutSource:cut.original.src}};
+                                }
                                 const idsByLayer =
                                     new Map();
 

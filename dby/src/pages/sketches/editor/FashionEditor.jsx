@@ -196,6 +196,7 @@ import {waistBand} from "../brushes/GarmentLaces.js";
 const TrimsDialog = React.lazy(() => import("./TrimsDialog"));
 const MockupStudio = React.lazy(() => import("./MockupStudio"));
 const IllustrationLibrary = React.lazy(() => import("./IllustrationLibrary"));
+const SelectionStudio = React.lazy(() => import("./SelectionStudio"));
 const InspirationStudio = React.lazy(() => import("./InspirationStudio"));
 const CloneStamp = React.lazy(() => import("./CloneStamp"));
 const LayerBlendDialog = React.lazy(() => import("./LayerBlendDialog"));
@@ -600,6 +601,7 @@ function FashionEditor({ guest = false, designer = false }) {
   const [illustrating, setIllustrating] = useState(true);
   const [figurePicker, setFigurePicker] = useState(false);
   const [inspiration,setInspiration]=useState(null);
+  const [selectionSession,setSelectionSession]=useState(null);
   const [cloneScene,setCloneScene]=useState(null);
   const [blendSession,setBlendSession]=useState(null);
   const [libraryOpen,setLibraryOpen]=useState(false);
@@ -607,7 +609,7 @@ function FashionEditor({ guest = false, designer = false }) {
   const [pin,setPin]=useState(null);
   const [pinRight,setPinRight]=useState(false);
   useEffect(()=>{
-    setBoard([]);setPin(null);setInspiration(null);
+    setBoard([]);setPin(null);setInspiration(null);setSelectionSession(null);
     setCloneScene(null);
     setBlendSession(null);
     setLibraryOpen(false);
@@ -3812,7 +3814,7 @@ function FashionEditor({ guest = false, designer = false }) {
                 illustrationAccessory: operation?.illustrationAccessory || null,
                 trimKey:operation?.trimKey||null,
                 trimRecipe:operation?.trimRecipe||null,
-                inspiration: null,
+                inspiration: null,selectionArt:null,uncutSource:null,
                 paintStudio: operation?.mockup || null,
                 fabricMask: operation?.fabricMask || null,
 
@@ -6466,6 +6468,68 @@ function FashionEditor({ guest = false, designer = false }) {
     setActiveTool(EDITOR_TOOLS.SELECT);
     setCloneScene(null);
     showToast("Clone Stamp layer added. Select individual strokes to adjust them.");
+  }
+
+  function openSelection(tab){
+    try{
+      if(projectLoading||editorViewMode!=="2d")throw Error("Open the 2D canvas to select artwork.");
+      if(!activeLayer||activeLayer.locked||activeLayer.visible===false||selectedImageLocked)
+        throw Error("Choose a visible, unlocked layer first.");
+      const target=/^data:image\/(png|jpeg|webp|avif);base64,/i.test(selectedImageObject?.src)?
+        selectedImageObject:null;
+      const info=target?.metadata||{};
+      const recipe=info.selectionArt?.tab===tab?info.selectionArt:null;
+      const scene=target?null:captureArtwork(null,1280).image;
+      scene?.getContext("2d").getImageData(0,0,1,1);
+      const canCut=!!target&&!target.crop&&!target.style?.crop&&!selectedClothingTemplate&&
+        !info.fabricMask&&!info.paintStudio&&!info.trimRecipe&&!info.inspiration&&!info.selectionArt&&
+        !info.illustrationAccessory&&!info.uncutSource;
+      setPanelDrawerOpen(false);setMobileMenuOpen(false);setShowOptions(false);
+      setSelectionSession({project:documentData.id,layerId:activeLayer.id,target,recipe,scene,tab,canCut});
+    }catch(e){showToast(e.message,"error");}
+  }
+  function placeSelection({canvas,recipe,original,rest,inspiration}){
+    const state=useFashionEditorStore.getState(),{project,layerId,target,recipe:previous,canCut}=selectionSession;
+    const layer=state.layers.find(l=>l.id===layerId);
+    if(state.document.id!==project||state.activeLayerId!==layerId||!layer||layer.locked||layer.visible===false||
+      (target&&(state.objects[target.id]!==target||selectedImageLocked||target!==selectedImageObject)))
+      throw Error("The selection changed. Reopen the tool.");
+    const {width,height}=canvas,src=canvas.toDataURL(),glitter=recipe.tab==="Glitter";
+    const name=glitter?"Glitter":"Cutout";
+    const metadata={selectionArt:recipe,originalWidth:width,originalHeight:height};
+    if(inspiration)metadata.inspiration=inspiration;
+    if(previous&&previous.tab===recipe.tab){
+      const patch={src,dataUrl:src,imageSource:src,source:src,naturalWidth:width,naturalHeight:height,
+        aspectRatio:width/height,width:target.width*width/target.naturalWidth,height:target.height*height/target.naturalHeight,
+        crop:null,style:{...target.style,crop:null},metadata:{...target.metadata,...metadata}};
+      checkFabricEdit(state,{...target,...patch});
+      if(!updateSelectedImage(patch,"Update "+name))throw Error("Unlock the layer first.");
+    }else{
+      const doc=state.document,scale=.6*Math.min(doc.width/width,doc.height/height);
+      const align=glitter&&original&&!previous;
+      const bounds=align?(target?{x:target.x,y:target.y,width:target.width,height:target.height}:
+        {x:0,y:0,width:doc.width,height:doc.height}):
+        {x:(doc.width-width*scale)/2,y:(doc.height-height*scale)/2,width:width*scale,height:height*scale};
+      const image=createImageObject({id:crypto.randomUUID(),layerId,bounds,
+        asset:{dataUrl:src,naturalWidth:width,naturalHeight:height,mimeType:"image/png",name:name+".png"}});
+      if(align&&target){
+        for(const key of ["rotation","scaleX","scaleY","offsetX","offsetY","skewX","skewY","crop","fitMode"])
+          if(target[key]!=null)image[key]=target[key];
+      }
+      image.metadata={...image.metadata,...metadata};
+      let cutSource=null;
+      if(rest){
+        if(!canCut||!original)throw Error("Select a plain image to cut.");
+        cutSource={id:target.id,original:target,src:rest.toDataURL()};
+        checkFabricEdit({...state,objects:{...state.objects,[target.id]:{...target,src:cutSource.src,
+          dataUrl:cutSource.src,imageSource:cutSource.src,source:cutSource.src,
+          metadata:{...target.metadata,uncutSource:target.src}}}},image);
+      }else checkFabricEdit(state,image);
+      if(!state.addObjects([image],{newLayerName:name,label:"Place "+name,cutSource}).length)
+        throw Error("Unable to place this layer.");
+    }
+    setSelectionSession(null);setActiveTool(EDITOR_TOOLS.SELECT);
+    showToast(name+" ready. Use Select to move, resize or rotate it.");
   }
 
   function openInspiration(edit=false){
@@ -9951,6 +10015,7 @@ function FashionEditor({ guest = false, designer = false }) {
     capture:captureArtwork,notify:showToast,
   });
   function editSelected(){
+                if(selectedImageObject?.metadata?.selectionArt)return openSelection(selectedImageObject.metadata.selectionArt.tab);
                 if(selectedStroke)return openFashionBrushes(selectedStroke);
                 if(trimRecipe(selectedImageObject?.metadata?.trimRecipe))
                   return setTrimsOpen({target:selectedImageObject,recipe:selectedImageObject.metadata.trimRecipe,objectId:selectedImageObject.id});
@@ -9976,6 +10041,12 @@ function FashionEditor({ guest = false, designer = false }) {
       regions={selectedClothingEditable?selectedClothingColourRegions:[]} colours={selectedClothingColours}
       patternScale={selectedPatternScaleX} patternRotation={selectedPatternRotation} fonts={TEXT_FONT_OPTIONS}
       actions={{
+        restoreCut:()=>{
+          const src=single?.metadata?.uncutSource;
+          if(/^data:image\/(png|jpeg|webp|avif);base64,/i.test(src))
+            updateSelectedImage({src,source:src,imageSource:src,dataUrl:src,metadata:{...single.metadata,uncutSource:null}},"Restore cut image");
+        },
+        crop:()=>openSelection("Select & Crop"),glitter:()=>openSelection("Glitter"),
         edit:editSelected,properties:openToolProperties,accessories:openAccessories,layers:openLayersPanel,
         mask:()=>handleEditorToolSelection(EDITOR_TOOLS.PATTERN_MASK),
         update:patch=>updateObject(single.id,patch,"Edit selected item"),
@@ -10026,6 +10097,7 @@ function FashionEditor({ guest = false, designer = false }) {
         if(preset){openFashionBrushes(null,false,preset);remember(id);}
         return;
       }
+      if(id==="open-cutout"||id==="open-glitter"){remember(id);return openSelection(id==="open-glitter"?"Glitter":"Select & Crop");}
       if(id==="open-clone")return openClone();
       if(id==="open-layers"){remember(id);return openLayersPanel();}
       if(id==="open-library"){remember(id);return openLibrary();}
@@ -10296,6 +10368,9 @@ function FashionEditor({ guest = false, designer = false }) {
               <button type="button" className="w-full rounded-md px-3 text-left text-sm font-semibold text-action hover:bg-subtle" onClick={openGuide}>Interactive guides</button>
               {editorViewMode==="2d" && <button type="button" disabled={projectLoading} data-guide="clone" onClick={openClone}
                 className="min-h-11 w-full rounded-md px-3 text-left text-sm font-semibold hover:bg-subtle">Clone Stamp</button>}
+              {editorViewMode==="2d" && ["Select & Crop","Glitter"].map(tab=><button key={tab} type="button"
+                data-guide={tab==="Glitter"?"glitter":"cutout"} disabled={projectLoading} onClick={()=>openSelection(tab)}
+                className="min-h-11 w-full rounded-md px-3 text-left text-sm font-semibold hover:bg-subtle">{tab}</button>)}
               {editorViewMode==="2d" && <button type="button" data-guide="inspiration" disabled={projectLoading} onClick={()=>openInspiration()}
                 className="min-h-11 w-full rounded-md px-3 text-left text-sm font-semibold text-action hover:bg-subtle">Inspiration Studio</button>}
               {editorViewMode==="2d" && <button type="button" data-guide="library" disabled={projectLoading} onClick={openLibrary}
@@ -10491,7 +10566,7 @@ function FashionEditor({ guest = false, designer = false }) {
           {fashionBrush ? fashionBrush.name+" · Adjust" : "Fashion brushes"}</button>}
         {selectedStroke && <button type="button" onClick={()=>openFashionBrushes(selectedStroke)}
           className="shrink-0 rounded-lg px-2 text-xs font-semibold text-action">Edit stroke</button>}
-        {selectedImageObject?.metadata?.inspiration?.base && !selectedImageLocked &&
+        {selectedImageObject?.metadata?.inspiration?.base && !selectedImageObject.metadata.selectionArt && !selectedImageLocked &&
           <button type="button" className="min-h-11 shrink-0 rounded-md border border-line px-3 text-xs font-semibold"
             onClick={()=>openInspiration(true)}>Edit inspiration piece</button>}
         {trimRecipe(selectedImageObject?.metadata?.trimRecipe) && !selectedImageLocked &&
@@ -11784,6 +11859,7 @@ function FashionEditor({ guest = false, designer = false }) {
           setBlendSession(null);
           return true;
         }}/>}
+      {selectionSession && !projectLoading && <SelectionStudio session={selectionSession} onPlace={placeSelection} onClose={()=>setSelectionSession(null)}/>}
       {cloneScene && !projectLoading && <CloneStamp scene={cloneScene} onApply={applyClone} onClose={()=>setCloneScene(null)}/>}
       {inspiration && !projectLoading && <InspirationStudio board={board} editing={inspiration.editing} component={inspiration.component}
         setBoard={items=>{setBoard(items);if(!items.includes(pin))setPin(null);}}

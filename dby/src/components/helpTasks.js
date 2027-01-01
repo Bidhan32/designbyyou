@@ -1,5 +1,11 @@
 // Reviewed answers work without network access. Each ID must have a matching role-scoped tour.
 export const tasks=[
+  ["cutout",/select (?:and|&) crop|lasso|magic wand|cut ?out|crop|\u0915\u094d\u0930\u092a/i,"Open File > Select & Crop. Trace a shape or tap a colour with Wand. Use Add or Subtract to refine it. Preview, then Copy & Place. Select the new layer to resize or rotate.",
+    "\u092b\u094b\u091f\u094b \u091b\u093e\u0928\u0947\u0930 File > Select & Crop \u0916\u094b\u0932\u094d\u0928\u0941\u0939\u094b\u0938\u094d\u0964 Lasso \u0932\u0947 \u0918\u0947\u0930\u0947\u0930 Copy & Place \u0925\u093f\u091a\u094d\u0928\u0941\u0939\u094b\u0938\u094d\u0964",
+    "File > Select & Crop ma Lasso le ghernus ani Copy & Place thichnus."],
+  ["glitter",/glitter|crystal border|sparkle|\u0917\u094d\u0932\u093f\u091f\u0930/i,"Open File > Glitter. Choose a crystal and finish. Draw a curve or use Select & Crop to define a boundary, then Glitter > Outline > Apply Outline. Choose Place glitter.",
+    "File > Glitter \u0916\u094b\u0932\u094d\u0928\u0941\u0939\u094b\u0938\u094d\u0964 Crystal \u091b\u093e\u0928\u0947\u0930 \u0915\u094b\u0930\u094d\u0928\u0941\u0939\u094b\u0938\u094d \u0930 Place glitter \u0925\u093f\u091a\u094d\u0928\u0941\u0939\u094b\u0938\u094d\u0964",
+    "File > Glitter ma crystal chhannus, line kornus ani Place glitter thichnus."],
   ["inside",/stay\s*inside|free paint|brush boundary|photo boundary|overlapping (?:garments|clothes|fabric)|(?:brush|paint|colour|color|rang|रङ|ब्रस).*(?:outside|outline|spill|overlap|bahira|बाहिर|भित्र)|outline.*(?:brush|paint|bahira|बाहिर)/i,
     "Choose a 2D brush and turn on Stay Inside. On mobile tap Options for Photo and Gap. Start on visible fabric with Auto. If paint spills, undo and choose Tight. For identical fabrics draw a Pen line from edge to edge on a separate visible layer, then paint each visible section separately. Hide the guide layer after painting. Whole outfit includes touching clothing. Free Paint removes limits. Hidden fabric cannot be inferred.",
     "२डी ब्रस छानेर Stay Inside खोल्नुहोस्। मोबाइलमा Options बाट Photo छान्नुहोस्। देखिएको कपडामा सुरु गर्नुहोस्। रङ बाहिर गए Undo गरेर Tight छान्नुहोस्। उस्तै रङ भए अर्को लेयरमा Pen ले किनारादेखि किनारासम्म रेखा कोर्नुहोस्। देखिएका भाग छुट्टाछुट्टै रङ्गाउनुहोस्।",
@@ -139,4 +145,4 @@ export const tasks=[
     "Image to 3D"],
 ];
 export const toolTasks=tasks.filter(row=>row[5]);
-export const editorLinks=["ruffles","clone","textures","finishes","blending","save","garment","draw","layers","mask","custom","paint","trim","hardware","reshape","rotate","export","builder","inspiration","library","remove","back","panel","fabrics"];
+export const editorLinks=["cutout","glitter","ruffles","clone","textures","finishes","blending","save","garment","draw","layers","mask","custom","paint","trim","hardware","reshape","rotate","export","builder","inspiration","library","remove","back","panel","fabrics"];

@@ -65,6 +65,9 @@ export default function ContextActions({item,locked,layer,actions:a,garment,regi
   if(type==="image"){
     const w=item.naturalWidth||item.originalWidth,h=item.naturalHeight||item.originalHeight;
     return <>
+      {item.metadata?.uncutSource&&button("Restore original",a.restoreCut)}
+      {button("Select & Crop",a.crop)}
+      {button("Glitter",a.glitter)}
       {button("Pattern Mask",a.mask)}
       {button("Paint inside",a.inside)}
       {w>0&&h>0&&<select className={action} aria-label="Centre crop" value={item.crop?.width?String(Math.round(item.crop.width/w*100)):"100"}

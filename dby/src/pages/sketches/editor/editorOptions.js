@@ -460,6 +460,7 @@ const SHORTCUT_TOOLS = [
   ...[
     ["open-builder","Garment builder",Scissors],["open-library","Design library",BookOpen],
     ["open-fabrics","Fabric library",SwatchBook],["open-clone","Clone Stamp",Copy],
+    ["open-cutout","Select & Crop",Scissors],["open-glitter","Glitter & Crystals",Sparkles],
     ["open-inspiration","Inspiration Studio",Sparkles],["open-shading","Shading",Paintbrush],
     ["open-blend","Blend modes",Blend],["open-layers","Manage layers",Layers],
     ["open-projects","My projects",FolderOpen],["save-project","Save project",Save],
@@ -479,8 +480,8 @@ const EXTRA_GROUPS = [
   ["Clothing",Shirt,["clothing","open-builder","open-library"]],
   ["Fabrics",SwatchBook,["open-fabrics","pattern","pattern-mask"]],
   ["Accessories",CircleDot,["open-trims",...accessoryTools.map(t=>t.id)]],
-  ["Images",ImageIcon,["image","open-clone","open-inspiration"]],
-  ["Effects",Sparkles,["open-shading","open-blend"]],
+  ["Images",ImageIcon,["image","open-cutout","open-clone","open-inspiration"]],
+  ["Effects",Sparkles,["open-glitter","open-shading","open-blend"]],
   ["Layers",Layers,["open-layers"]],
   ["Projects",FolderOpen,["open-projects","save-project","export-png","open-pack"]]
 ].map(([name,icon,ids])=>({name,icon,tools:ids.map(id=>SHORTCUT_TOOLS.find(tool=>tool.id===id))}));

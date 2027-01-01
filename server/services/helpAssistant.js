@@ -56,6 +56,8 @@ const editor={
   shade:"Open Brushes → Shading. Pick a style, use Multiply for shadows or Screen for highlights. Adjust softness and opacity, then Use brush. Try a separate layer so you can revise the lighting.",
   compare:"In All tools choose Set before view, edit the design, then choose Compare changes. Save the project first to keep the before view in this browser. Guest comparisons last only while the design stays open.",
   "builder":"Open the garment library and choose Garment Builder. Select a component and change its cut or fit. Choose sleeves before cuffs. Check front and back, then choose Place on canvas.",
+  "cutout":"Open File > Select & Crop. Trace a shape or tap a colour with Wand. Use Add or Subtract to refine it. Preview, then Copy & Place. Select the new layer to resize or rotate.",
+  "glitter":"Open File > Glitter. Choose a crystal and finish. Draw a curve or use Select & Crop to define a boundary, then Glitter > Outline > Apply Outline. Choose Place glitter.",
   "inspiration":"Open File → Inspiration Studio. Choose a photo and trace the part to keep, or choose Whole image. Adjust the finish. Select Add editable piece, Save fabric brush or Liquify a copy.",
   "library":"Open File → Design library. Components saves a selected Inspiration Studio piece. For Variations, save the project to My Projects first and add artwork. Name the version and save. These copies live only in this browser. Restore changes the canvas and can be undone.",
   "remove":"Select the item and open Layers. Unlock the item and its layer if needed. Check the selection count before Delete selected. Undo reverses the edit. Back is for navigation.",

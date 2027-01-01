@@ -42,7 +42,7 @@ function Quick({shortcuts,tools,onChoose,activeTool,disabled,resume,small=false,
 
 export function MobileQuick(props){return <Quick {...props} small/>}
 
-const basics=new Set(["select","pencil","brush","open-brushes","eraser","fill","text","image","clothing","open-fabrics","pattern-mask","open-trims","open-layers","open-projects","save-project","export-png"]);
+const basics=new Set(["open-cutout","open-glitter","select","pencil","brush","open-brushes","eraser","fill","text","image","clothing","open-fabrics","pattern-mask","open-trims","open-layers","open-projects","save-project","export-png"]);
 export function essentialGroups(groups){
   return groups.map(group=>({...group,tools:group.tools.filter(t=>basics.has(t.id))})).filter(group=>group.tools.length);
 }
