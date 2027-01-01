@@ -304,3 +304,29 @@ test("touch painting on identical panels respects a guide and survives undo, red
   assert.equal(alpha(90,50),0);
   stage.destroy();
 });
+
+test("Auto paints freely on blank areas and clips inside a closed outline without changing strict mode",()=>{
+  const state=drawing();
+  state.fill.stayInside="auto";
+  assert.equal(insideClip(state,{x:3,y:4}),null);
+  const clip=insideClip(state,{x:20,y:50});
+  assert.equal(paint(clip)(90,50),0);
+  assert.equal(paint(clip)(20,50),255);
+  state.layers[0].objectIds=[];
+  assert.equal(insideClip(state,{x:20,y:50}),null);
+  state.fill.stayInside=true;
+  assert.equal(typeof insideClip(state,{x:20,y:50}),"string");
+});
+test("automatic detection leaves freehand sketching and unbounded canvas strokes intact",()=>{
+  const state=drawing(),saved=[];
+  state.fill.stayInside="auto";
+  const context={state,container:{getBoundingClientRect:()=>({left:0,top:0})},toDocumentPoint:p=>p,
+    actions:{addObjects:items=>{saved.push(...items);return items.map(o=>o.id);}}};
+  for(const [id,x,expected] of [["brush",4,false],["brush",20,true],["pencil",20,false]]){
+    const tool=createBrushTool({id});
+    const event=x=>({clientX:x,clientY:50,pointerId:5,pointerType:"mouse",buttons:1,button:0,preventDefault(){}});
+    tool.onPointerDown(context,event(x));tool.onPointerMove(context,event(95));tool.onPointerUp(context,event(95));
+    assert.equal(Boolean(saved.at(-1)?.metadata?.insideClip),expected);
+  }
+  assert.equal(saved.length,3);
+});

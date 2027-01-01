@@ -2079,7 +2079,8 @@ export function createBrushTool(
         }
 
         let clip=null;
-        if(state.fill?.stayInside){
+        const automatic=state.fill?.stayInside==="auto";
+        if(state.fill?.stayInside&&(!automatic||(!symmetry.enabled&&toolId===EDITOR_TOOLS.BRUSH))){
             if(symmetry.enabled){
                 context.onToolHint?.("Turn off symmetry or choose Free Paint to draw mirrored strokes.");
                 return true;

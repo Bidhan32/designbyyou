@@ -98,6 +98,8 @@ export function panelRegion(state, point, painting=false, stage=null) {
   const photo=photoAtPoint(stage,photos,point);
   if(photo)photo.mode=state.fill?.insidePhotoMode||"auto";
   const photoKey=photo&&JSON.stringify([photo.mode,photo.matrix,photo.layout,photo.crop,photo.width,photo.height,photo.w,photo.h]);
+  const automatic=painting&&state.fill?.stayInside==="auto";
+  if(automatic&&!outlines.length&&!photo)return null;
   if(painting&&!outlines.length&&!photo)return "Start inside a visible outline or on a garment photo.";
   const cached=painting && lastRegion;
   if(cached && gap===cached.gap && cached.photoKey===photoKey && cached.image===photo?.image && scale===cached.scale && width===cached.width && height===cached.height &&
@@ -124,6 +126,7 @@ export function panelRegion(state, point, painting=false, stage=null) {
       if(!region)return "No clear fabric here. Start farther inside the garment or try a different section.";
     }
   } finally { mask.setSize(0,0); }
+  if (!region && automatic) return null;
   if (!region && painting) return "Start inside a closed outline or garment photo. Increase Gap for small breaks.";
   if (!region) return "Tap inside the panel. If it stays empty, close any gaps in the outline.";
   const result={region,index,scale,width,height,outlines,gap,photoKey,image:photo?.image};
@@ -138,7 +141,7 @@ let lastRegion=null;
 
 export function insideClip(state,point,stage){
   const result=panelRegion(state,point,true,stage);
-  if(typeof result==="string"||result?.then)return result;
+  if(!result||typeof result==="string"||result?.then)return result;
   if(result.clip)return result.clip;
   const {region,width,scale}=result;
   const {left,top,w,h,seen}=region;

@@ -19,6 +19,7 @@ import React, {
   useState,
 } from "react";
 
+import {BoundaryPreview} from "./BrushBoundary";
 import { Circle, Group, Layer, Line, Rect, Stage, Shape } from "react-konva";
 import { paintScene } from "./illustrationScene.js";
 
@@ -2669,6 +2670,7 @@ function EditorCanvas(
             clipWidth={clipToDocument ? documentWidth : undefined}
             clipHeight={clipToDocument ? documentHeight : undefined}
           >
+            {activeTool===EDITOR_TOOLS.BRUSH && <BoundaryPreview stageRef={internalStageRef} getPoint={getPointerInformation}/>}
             {symmetryGuideLines.map((guide) => (
               <Line
                 key={guide.id}

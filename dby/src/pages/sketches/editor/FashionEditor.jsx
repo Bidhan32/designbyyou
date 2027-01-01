@@ -119,6 +119,8 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import API from "/src/api/axios";
 
 import EditorCanvas from "./EditorCanvas";
+import ContextActions from "./ContextActions";
+import {BrushBoundary,useBoundaryPreference} from "./BrushBoundary";
 import LayerItems,{SelectionActions} from "./LayerItems";
 import {accessoryLabel} from "./accessoryCatalog";
 import {ArrowLeft} from "lucide-react";
@@ -6210,6 +6212,7 @@ function FashionEditor({ guest = false, designer = false }) {
   useEffect(()=>{
     if (customId && !fashionBrush) setBrushSettings({fashion:null});
   },[customId,fashionBrush,setBrushSettings]);
+  const changeBoundary=useBoundaryPreference(setFillSettings);
   const [findingClothes,setFindingClothes]=useState(false);
   useEffect(()=>{
     setFindingClothes(false);
@@ -10685,6 +10688,36 @@ function FashionEditor({ guest = false, designer = false }) {
     loading:projectLoading || Boolean(routeProjectId && String(routeProjectId)!==cloudProjectId),
     capture:captureArtwork,notify:showToast,
   });
+  function editSelected(){
+                if(selectedStroke)return openFashionBrushes(selectedStroke);
+                if(trimRecipe(selectedImageObject?.metadata?.trimRecipe))
+                  return setTrimsOpen({target:selectedImageObject,recipe:selectedImageObject.metadata.trimRecipe,objectId:selectedImageObject.id});
+                const accessory=selectedImageObject?.metadata?.illustrationAccessory;
+                if(accessory)return setTrimsOpen({accessory,objectId:selectedImageObject.id});
+                if(selectedImageObject?.metadata?.inspiration?.base)return openInspiration(true);
+                openToolProperties();
+  }
+  const single=selectedObjects.length===1?selectedObjects[0]:null;
+  const contextActions=activeTool===EDITOR_TOOLS.SELECT&&!projectLoading&&selectedObjects.length<=1&&
+    <ContextActions key={single?.id||activeLayerId} item={single} layer={activeLayer}
+      locked={single?.locked||layers.find(l=>l.id===single?.layerId)?.locked}
+      garment={selectedClothingTemplate} accessory={selectedAccessory}
+      regions={selectedClothingEditable?selectedClothingColourRegions:[]} colours={selectedClothingColours}
+      patternScale={selectedPatternScaleX} patternRotation={selectedPatternRotation} fonts={TEXT_FONT_OPTIONS}
+      actions={{
+        edit:editSelected,properties:openToolProperties,accessories:openAccessories,layers:openLayersPanel,
+        mask:()=>handleEditorToolSelection(EDITOR_TOOLS.PATTERN_MASK),
+        update:patch=>updateObject(single.id,patch,"Edit selected item"),
+        image:updateSelectedImage,colour:handleSelectedClothingColourChange,pattern:updateSelectedPattern,
+        lock:()=>toggleLayerLock(activeLayerId),hide:()=>toggleLayerVisibility(activeLayerId),
+        copyLayer:()=>duplicateLayer(activeLayerId),removeLayer:handleDeleteActiveLayer,
+        inside:()=>{changeBoundary({stayInside:true,insidePhotoMode:"auto"});handleEditorToolSelection(EDITOR_TOOLS.BRUSH);
+          showToast("Start a stroke inside the selected area.","info");},
+        fill:()=>handleEditorToolSelection(EDITOR_TOOLS.FILL),
+        fabric:()=>handleChoosePattern("mask-selection",null,[single.id]),
+        points:()=>{setShapeSettings({penMode:"add"});handleEditorToolSelection(EDITOR_TOOLS.PEN);},
+        blend:()=>{if(single.layerId!==activeLayerId||blendBlocked){setActiveLayer(single.layerId);openLayersPanel();}else openBlendPreview();}
+      }}/>;
   const moreProps={
     groups:EXTRA_GROUPS,activeTool,tools:SHORTCUT_TOOLS,shortcuts,
     onChoose:id=>{
@@ -11094,43 +11127,15 @@ function FashionEditor({ guest = false, designer = false }) {
         <div className="hidden h-5 w-px shrink-0 bg-subtle sm:block" />
 
         {activeTool===EDITOR_TOOLS.BRUSH && (
-          <div role="group" aria-label="Brush boundary" className={`inline-flex items-center shrink-0 rounded-lg border border-line bg-subtle p-0.5 ${compactTools?"max-w-full flex-wrap":"flex-nowrap"}`}>
-            {["Free Paint","Stay Inside"].map((label,i)=>(
-              <button key={label} type="button" data-guide={!compactTools&&i?"stay-inside":undefined} aria-pressed={!!fill.stayInside===Boolean(i)}
-                className="min-h-11 rounded-md px-3 text-xs font-semibold text-muted aria-pressed:bg-action aria-pressed:text-on-action"
-                onClick={()=>{
-                  setFillSettings({stayInside:Boolean(i)});
-                  showToast(i?"Start inside a visible outline or on a garment photo. Gap bridges small breaks.":"Free Paint is on.","info");
-                }}>{label}</button>
-            ))}
-            {fill.stayInside&&<label className="flex min-h-11 items-center gap-1 px-2 text-xs font-semibold">
-              Photo
-              <select aria-label="Photo boundary" className="min-h-11 rounded-md bg-surface px-1 text-ink"
-                value={fill.insidePhotoMode||"auto"}
-                onChange={e=>{
-                  const mode=e.target.value;
-                  setFillSettings({insidePhotoMode:mode});
-                  showToast(mode==="tight"?"Start on visible fabric to isolate a smaller area.":mode==="whole"?
-                    "Paint across connected clothing, including different colours.":"Start on the fabric you want to paint.","info");
-                }}>
-                <option value="auto">Auto</option>
-                <option value="tight">Tight</option>
-                <option value="whole">Whole outfit</option>
-              </select>
-            </label>}
-            {compactTools&&fill.stayInside&&<p className="order-last w-full px-2 py-1 text-xs text-muted">
-              Start on visible fabric. Try Tight for overlaps or draw a line along the seam with the Pen.
-            </p>}
-            {findingClothes&&<span className="self-center px-2 text-xs text-muted" role="status">Finding clothing...</span>}
-            {fill.stayInside&&<label className="flex min-h-11 items-center gap-1 px-2 text-xs font-semibold">
-              Gap
-              <select aria-label="Bridge outline gaps" className="min-h-11 rounded-md bg-surface px-1 text-ink"
-                value={fill.insideGap??4} onChange={event=>setFillSettings({insideGap:Number(event.target.value)})}>
-                {[0,2,4,8,12].map(n=><option key={n} value={n}>{n?n+" px":"Off"}</option>)}
-              </select>
-            </label>}
-          </div>
+          <>
+          <label className="flex shrink-0 items-center gap-1 text-xs font-semibold">Colour
+            <input type="color" className="size-11 bg-transparent" value={colours.primary}
+              onChange={e=>setPrimaryColor(e.target.value)}/>
+          </label>
+          <BrushBoundary fill={fill} compact={compactTools} notify={showToast} change={changeBoundary} busy={findingClothes}/>
+          </>
         )}
+        {(!compactTools||!single)&&contextActions}
         {packViews.length>0 && <label className="flex min-w-0 shrink-0 items-center gap-2 text-xs">
           Pack view
           <select className="h-11 max-w-[54vw] rounded-md border border-line bg-surface px-2 text-ink sm:max-w-48"
@@ -11320,7 +11325,7 @@ function FashionEditor({ guest = false, designer = false }) {
               </span>
             </label>
 
-            <label className="hidden shrink-0 items-center gap-2 text-xs text-muted md:flex">
+            <label className="flex min-h-11 shrink-0 items-center gap-2 text-xs text-muted">
               Opacity
               <input
                 type="range"
@@ -12064,12 +12069,7 @@ function FashionEditor({ guest = false, designer = false }) {
               {penOnly ? "Stylus only" : "Options"}
             </button>}
             {compactTools && editorViewMode==="2d" && activeTool===EDITOR_TOOLS.BRUSH &&
-              <button type="button" data-guide="stay-inside" aria-pressed={!!fill.stayInside}
-                className="min-h-11 shrink-0 touch-manipulation rounded-md border border-line px-2 text-xs font-semibold aria-pressed:bg-action aria-pressed:text-on-action"
-                onClick={()=>{
-                  setFillSettings({stayInside:!fill.stayInside});
-                  showToast(fill.stayInside?"Free Paint is on.":"Start inside the fabric. Open Options for photo boundaries and gaps.","info");
-                }}>Stay Inside</button>}
+              <BrushBoundary quick compact fill={fill} notify={showToast} change={changeBoundary} busy={findingClothes}/>}
             {focusMode ? <div className="flex gap-1">
               <HeaderButton onClick={undoWithTip} disabled={!canUndo} title="Undo" className="w-11 px-0"><Undo2 size={16}/></HeaderButton>
               <HeaderButton onClick={redo} disabled={!canRedo} title="Redo" className="w-11 px-0"><Redo2 size={16}/></HeaderButton>
@@ -12209,22 +12209,26 @@ function FashionEditor({ guest = false, designer = false }) {
               </div>
             )}
           </div>
+          {compactTools&&!focusMode&&!showOptions&&editorViewMode==="2d"&&activeTool===EDITOR_TOOLS.BRUSH&&
+            <div role="group" aria-label="Quick brush settings" className="mx-auto flex w-full shrink-0 max-w-md items-center gap-2 rounded-xl border border-line bg-surface px-1 shadow-lg">
+              <input aria-label="Brush colour" type="color" className="size-11 shrink-0 bg-transparent" value={colours.primary} onChange={e=>setPrimaryColor(e.target.value)}/>
+              <label className="min-w-0 flex-1 text-[11px]">Size {Math.round(brush.size)}px
+                <input type="range" className="block h-7 w-full accent-action" min={brush.minimumSize??0.25} max={brush.maximumSize??300} step="0.25" value={brush.size} onChange={e=>setBrushSettings({size:Number(e.target.value)})}/>
+              </label>
+              <label className="min-w-0 flex-1 text-[11px]">Opacity {Math.round(brush.opacity*100)}%
+                <input type="range" className="block h-7 w-full accent-action" min="0.01" max="1" step="0.01" value={brush.opacity} onChange={e=>setBrushSettings({opacity:Number(e.target.value)})}/>
+              </label>
+              <HeaderButton title="Undo last brush edit" disabled={!canUndo} onClick={undoWithTip} className="min-h-11 w-11"><Undo2 size={18}/></HeaderButton>
+              <HeaderButton title="Redo brush edit" disabled={!canRedo} onClick={redo} className="min-h-11 w-11"><Redo2 size={18}/></HeaderButton>
+            </div>}
           {editorViewMode==="2d"&&activeTool===EDITOR_TOOLS.SELECT&&selectedObjects.length>0&&!projectLoading?
             <SelectionActions count={selectedObjects.length}
               blocked={selectedObjects.some(obj=>obj.locked||layers.find(l=>l.id===obj.layerId)?.locked)}
               onDelete={()=>removeItems()} onDuplicate={()=>duplicateObjects(selectedObjectIds)}
               onClear={()=>useFashionEditorStore.getState().clearSelection()}
               onLock={()=>{useFashionEditorStore.getState().setObjectFlag(selectedObjectIds,"locked",true);showToast("Locked. Unlock in Layers.","info");}}
-              onEdit={()=>{
-                if(selectedStroke)return openFashionBrushes(selectedStroke);
-                if(trimRecipe(selectedImageObject?.metadata?.trimRecipe))
-                  return setTrimsOpen({target:selectedImageObject,recipe:selectedImageObject.metadata.trimRecipe,objectId:selectedImageObject.id});
-                const accessory=selectedImageObject?.metadata?.illustrationAccessory;
-                if(accessory)return setTrimsOpen({accessory,objectId:selectedImageObject.id});
-                if(selectedImageObject?.metadata?.inspiration?.base)return openInspiration(true);
-                openToolProperties();
-              }}/>:
-          floating && editorViewMode==="2d" && <div role="group" aria-label="Floating history"
+              onEdit={editSelected} extra={compactTools||focusMode?contextActions:null}/>:
+          floating && !(compactTools&&!focusMode&&!showOptions&&activeTool===EDITOR_TOOLS.BRUSH) && editorViewMode==="2d" && <div role="group" aria-label="Floating history"
             className="absolute bottom-2 right-2 z-20 flex gap-1 rounded-xl bg-surface p-1 shadow-lg">
             <HeaderButton title="Undo last edit" disabled={!canUndo} onClick={undoWithTip} className="min-h-11 w-11"><Undo2 size={18}/></HeaderButton>
             <HeaderButton title="Redo last edit" disabled={!canRedo} onClick={redo} className="min-h-11 w-11"><Redo2 size={18}/></HeaderButton>

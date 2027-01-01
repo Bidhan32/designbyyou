@@ -87,7 +87,7 @@ function editorTopics(role,mode,tools,selected,empty){
       step('[aria-label="Garment fabric preview"],[aria-label="Draw fabric selection"]',"Draw inside the area or tap corners. On an uploaded image, finish the outline. Skip drawing for a whole garment."),
       fabric,layers,finishMask),
     guide("inside",drawing,"Stay Inside","Keep brush strokes inside a garment or outline",brushes,useBrush,
-      mark("stay-inside","Turn on Stay Inside. On mobile, use Options for Photo and Gap.",false,"Select a brush in the 2D canvas and exit focus mode."),
+      mark("stay-inside","Auto follows outlines and photos. Choose Stay Inside to block strokes outside them, or Free Paint for unrestricted drawing. On mobile, use Options for Photo and Gap.",false,"Select a brush in the 2D canvas and exit focus mode."),
       mark("canvas","Start on visible fabric. Try Tight for overlaps. For identical colours, use the Pen to divide the fabrics edge to edge. Paint separate visible sections one at a time.")),
     guide("paint",drawing,"Use fashion brushes","Lace, mesh, shading and repeated trims",brushes,categories,
       mark("presets","Pick a preview. For stitches and zippers, adjust the style and placement controls."),useBrush,paint),

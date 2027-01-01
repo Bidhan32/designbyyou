@@ -11,14 +11,17 @@ function Action({label,icon:Icon,children,...props}){
   </button>;
 }
 
-export function SelectionActions({count,blocked,onEdit,onDuplicate,onLock,onDelete,onClear}){
+export function SelectionActions({count,blocked,onEdit,onDuplicate,onLock,onDelete,onClear,extra}){
   return <div role="group" aria-label="Selection actions"
-    className="absolute bottom-2 left-1/2 z-20 flex max-w-[98%] -translate-x-1/2 items-center gap-1 overflow-x-auto rounded-xl border border-line bg-surface p-1 text-ink shadow-lg">
+    className="absolute bottom-2 left-1/2 z-20 flex w-max max-w-[98%] max-h-[75%] -translate-x-1/2 flex-col gap-1 overflow-y-auto rounded-xl border border-line bg-surface p-1 text-ink shadow-lg">
+    {extra&&<div className="flex max-w-full shrink-0 flex-wrap items-center justify-center gap-1 text-xs empty:hidden">{extra}</div>}
+    <div className="flex max-w-full shrink-0 items-center justify-center gap-1 overflow-x-auto">
     <Action icon={Trash2} label="Delete selected" disabled={blocked} onClick={onDelete}>Delete{count>1?" "+count:""}</Action>
     <Action icon={Copy} label="Duplicate selected" disabled={blocked} onClick={onDuplicate}>Copy</Action>
     <Action icon={Pencil} label="Edit selected" disabled={blocked} onClick={onEdit}>Edit</Action>
     <Action icon={Lock} label="Lock selected" disabled={blocked} onClick={onLock}>Lock</Action>
     <Action icon={X} label="Deselect all" onClick={onClear}>Deselect</Action>
+    </div>
   </div>;
 }
 

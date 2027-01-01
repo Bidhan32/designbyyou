@@ -85,11 +85,11 @@ function seam(info,i,j,tight){
 
 // Flat lays without a model mask use connected colour and reject large floods.
 function fabricPatch(info,u,v,mode){
-  const tight=mode==="tight";
   const {w,h,rgb}=info;
   if(!rgb)return null;
   const x=Math.floor(u*w),y=Math.floor(v*h),seed=y*w+x;
   if(x<0||x>=w||y<0||y>=h||rgb[seed*4+3]<128)return null;
+  const tight=mode==="tight"||(mode==="auto"&&Math.max(rgb[seed*4],rgb[seed*4+1],rgb[seed*4+2])<55);
   if(info.patch?.mode===mode&&info.patch.pixels[seed*4+3])return info.patch.canvas;
   const canvas=canvasOf(w,h),ctx=canvas.getContext("2d"),data=ctx.createImageData(w,h);
   const pixels=data.data,queue=new Uint32Array(w*h);
