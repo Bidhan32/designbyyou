@@ -188,6 +188,7 @@ const GarmentBuilder = React.lazy(() => import("./GarmentBuilder"));
 const FashionEditorBookingModal = React.lazy(() => import("./FashionEditorBookingModal"));
 const EditorShowcaseDialog = React.lazy(() => import("./EditorShowcaseDialog"));
 const EditorPreviewDialog = React.lazy(() => import("./EditorPreviewDialog"));
+import {preparePhoto} from "../tools/smartPhotoMask.js";
 import {ruffleOptions,ruffleById} from "../brushes/Ruffles.js";
 import {trimRecipe,canCommitTrim} from "./trimRecipe.js";
 import {waistBand} from "../brushes/GarmentLaces.js";
@@ -6209,6 +6210,31 @@ function FashionEditor({ guest = false, designer = false }) {
   useEffect(()=>{
     if (customId && !fashionBrush) setBrushSettings({fashion:null});
   },[customId,fashionBrush,setBrushSettings]);
+  const [findingClothes,setFindingClothes]=useState(false);
+  useEffect(()=>{
+    setFindingClothes(false);
+    if(!fill.stayInside||activeTool!==EDITOR_TOOLS.BRUSH)return;
+    let live=true;
+    // Warm only the top visible photo. Additional photos load on demand.
+    const timer=setTimeout(()=>{
+      const images=stageRef.current?.find(".fashion-editor-image-geometry")||[];
+      const state=useFashionEditorStore.getState();
+      for(let i=images.length-1;i>=0;i--){
+        const node=images[i],root=node.findAncestor(".fashion-editor-image-object");
+        const item=state.objects[root?.id()],meta=item?.metadata;
+        if(!item||!node.isVisible()||!node.image()||meta?.croquis||meta?.trimKey||meta?.illustrationAccessory||meta?.panelFill)continue;
+        try{
+          const {pending}=preparePhoto(node.image());
+          if(pending){
+            setFindingClothes(true);
+            pending.then(()=>{if(live)setFindingClothes(false);});
+          }
+        }catch{ /* The brush reports unreadable photos when tapped. */ }
+        break;
+      }
+    },80);
+    return ()=>{live=false;clearTimeout(timer);};
+  },[fill.stayInside,activeTool,documentData.id]);
   const activePrint=brush.fashion?.ruffle?.fabricId;
   useEffect(()=>{
     if(activePrint&&!documentData.fabricBrushes?.some(item=>item.id===activePrint))
@@ -11067,6 +11093,44 @@ function FashionEditor({ guest = false, designer = false }) {
 
         <div className="hidden h-5 w-px shrink-0 bg-subtle sm:block" />
 
+        {activeTool===EDITOR_TOOLS.BRUSH && (
+          <div role="group" aria-label="Brush boundary" className={`inline-flex items-center shrink-0 rounded-lg border border-line bg-subtle p-0.5 ${compactTools?"max-w-full flex-wrap":"flex-nowrap"}`}>
+            {["Free Paint","Stay Inside"].map((label,i)=>(
+              <button key={label} type="button" data-guide={!compactTools&&i?"stay-inside":undefined} aria-pressed={!!fill.stayInside===Boolean(i)}
+                className="min-h-11 rounded-md px-3 text-xs font-semibold text-muted aria-pressed:bg-action aria-pressed:text-on-action"
+                onClick={()=>{
+                  setFillSettings({stayInside:Boolean(i)});
+                  showToast(i?"Start inside a visible outline or on a garment photo. Gap bridges small breaks.":"Free Paint is on.","info");
+                }}>{label}</button>
+            ))}
+            {fill.stayInside&&<label className="flex min-h-11 items-center gap-1 px-2 text-xs font-semibold">
+              Photo
+              <select aria-label="Photo boundary" className="min-h-11 rounded-md bg-surface px-1 text-ink"
+                value={fill.insidePhotoMode||"auto"}
+                onChange={e=>{
+                  const mode=e.target.value;
+                  setFillSettings({insidePhotoMode:mode});
+                  showToast(mode==="tight"?"Start on visible fabric to isolate a smaller area.":mode==="whole"?
+                    "Paint across connected clothing, including different colours.":"Start on the fabric you want to paint.","info");
+                }}>
+                <option value="auto">Auto</option>
+                <option value="tight">Tight</option>
+                <option value="whole">Whole outfit</option>
+              </select>
+            </label>}
+            {compactTools&&fill.stayInside&&<p className="order-last w-full px-2 py-1 text-xs text-muted">
+              Start on visible fabric. Try Tight for overlaps or draw a line along the seam with the Pen.
+            </p>}
+            {findingClothes&&<span className="self-center px-2 text-xs text-muted" role="status">Finding clothing...</span>}
+            {fill.stayInside&&<label className="flex min-h-11 items-center gap-1 px-2 text-xs font-semibold">
+              Gap
+              <select aria-label="Bridge outline gaps" className="min-h-11 rounded-md bg-surface px-1 text-ink"
+                value={fill.insideGap??4} onChange={event=>setFillSettings({insideGap:Number(event.target.value)})}>
+                {[0,2,4,8,12].map(n=><option key={n} value={n}>{n?n+" px":"Off"}</option>)}
+              </select>
+            </label>}
+          </div>
+        )}
         {packViews.length>0 && <label className="flex min-w-0 shrink-0 items-center gap-2 text-xs">
           Pack view
           <select className="h-11 max-w-[54vw] rounded-md border border-line bg-surface px-2 text-ink sm:max-w-48"
@@ -11999,6 +12063,13 @@ function FashionEditor({ guest = false, designer = false }) {
               <SlidersHorizontal size={16} className="hidden min-[380px]:block" aria-hidden="true"/>
               {penOnly ? "Stylus only" : "Options"}
             </button>}
+            {compactTools && editorViewMode==="2d" && activeTool===EDITOR_TOOLS.BRUSH &&
+              <button type="button" data-guide="stay-inside" aria-pressed={!!fill.stayInside}
+                className="min-h-11 shrink-0 touch-manipulation rounded-md border border-line px-2 text-xs font-semibold aria-pressed:bg-action aria-pressed:text-on-action"
+                onClick={()=>{
+                  setFillSettings({stayInside:!fill.stayInside});
+                  showToast(fill.stayInside?"Free Paint is on.":"Start inside the fabric. Open Options for photo boundaries and gaps.","info");
+                }}>Stay Inside</button>}
             {focusMode ? <div className="flex gap-1">
               <HeaderButton onClick={undoWithTip} disabled={!canUndo} title="Undo" className="w-11 px-0"><Undo2 size={16}/></HeaderButton>
               <HeaderButton onClick={redo} disabled={!canRedo} title="Redo" className="w-11 px-0"><Redo2 size={16}/></HeaderButton>

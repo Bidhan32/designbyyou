@@ -22,6 +22,7 @@ import {
     Path
 } from "react-konva";
 import { useCachedImage } from "./ImageObject";
+import { panelClipFunction } from "../tools/panelBoundary";
 import { isCustomFabric } from "../brushes/CustomFabric";
 import {ruffleById,rufflePath,ruffleOptions} from "../brushes/Ruffles.js";
 import { fashionPath, fashionPreset, paintFashion } from "../brushes/StampBrush";
@@ -1167,6 +1168,8 @@ function BrushObject({
     listening = true,
     transient = false
 }) {
+    const clip=object?.metadata?.insideClip;
+    const clipFunc=useMemo(()=>panelClipFunction(clip),[clip]);
     const dragSessionRef =
         useRef(null);
 
@@ -1890,6 +1893,7 @@ function BrushObject({
 
     return (
         <Group
+            clipFunc={clipFunc}
             id={
                 object.id
             }

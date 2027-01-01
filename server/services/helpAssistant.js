@@ -45,6 +45,7 @@ const designer={
   wallet:"Wallet shows balances and payout methods. Never ask for account information.",
 };
 const editor={
+  inside:"Choose a 2D brush and turn on Stay Inside. On mobile tap Options for Photo and Gap. Start on visible fabric with Auto. If paint spills, undo and choose Tight. For identical fabrics draw a Pen line from edge to edge on a separate visible layer, then paint each visible section separately. Hide the guide layer after painting. Whole outfit includes touching clothing. Free Paint removes limits. Hidden fabric cannot be inferred.",
   ruffles:"Select an unlocked garment template. Open Accessories, choose Ruffles and Follow edge, then select the garment edge. Adjust Edge start, Edge end, Seam offset and fabric. Choose Apply along edge. Use Select and Edit stroke to revise it. For photos choose Freehand and Use ruffle brush.",
   clone:"Open Clone Stamp in the drawing tools or More on mobile. Pick source, tap the artwork, then paint the copy. Brush settings controls rotation, scale and masks. Apply adds a layer with selectable strokes. Save the project to keep it.",
   finishes:"Select an uploaded image and open Pattern Mask. Outline the area or detect the garment. Under Premium fabric effects choose Use existing artwork as base to preserve the colours, or start with a weave. Choose Silk sheen, Velvet, Metallic foil, Iridescent or Glitter. Adjust strength and light direction, then Apply.",

@@ -10,8 +10,8 @@ test("offline editor answers route to the correct texture, clone and blend guide
   const result=await build({entryPoints:[path.join(dir,"src/components/helpAnswers.js")],bundle:true,format:"cjs",platform:"node",write:false});
   const mod={};
   new Function("module",result.outputFiles[0].text)(mod);
-  const topics=["ruffles","clone","textures","blending","finishes","mask","fabrics","shade"].map(id=>({id}));
-  const samples=[["ruffles","How do I add ruffles with velvet finish?"],["ruffles","frill kasari rakhne?"],["ruffles","\u0930\u092b\u0932"],["clone","How to clone a fabric texture?"],["textures","Adjust perspective on denim"],
+  const topics=["inside","ruffles","clone","textures","blending","finishes","mask","fabrics","shade"].map(id=>({id}));
+  const samples=[["inside","Brush goes outside fabric"],["inside","rang bahira jancha"],["inside","रङ बाहिर गयो"],["ruffles","How do I add ruffles with velvet finish?"],["ruffles","frill kasari rakhne?"],["ruffles","\u0930\u092b\u0932"],["clone","How to clone a fabric texture?"],["textures","Adjust perspective on denim"],
     ["finishes","Silk sheen"],["blending","Advanced blend modes"],["fabrics","Fabric finish"]];
   for(const [guide,question] of samples){
     for(const lang of ["en","mixed","ne"]){

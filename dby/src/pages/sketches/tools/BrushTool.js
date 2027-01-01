@@ -21,6 +21,7 @@ import {
     createPerfectFreehandGeometry
 } from "../brushes/PerfectFreehandBrush";
 
+import { insideClip } from "./panelBoundary";
 import { defineTool } from "./ToolManager";
 
 import {
@@ -1476,6 +1477,7 @@ function buildBrushObject(
 
             metadata: {
                 ...brushObject.metadata,
+                ...(session.clip && {insideClip:session.clip}),
 
                 transient:
                     options.transient ===
@@ -2076,6 +2078,29 @@ export function createBrushTool(
             );
         }
 
+        let clip=null;
+        if(state.fill?.stayInside){
+            if(symmetry.enabled){
+                context.onToolHint?.("Turn off symmetry or choose Free Paint to draw mirrored strokes.");
+                return true;
+            }
+            clip=insideClip(state,firstPoint,context.stage||context.stageRef?.current);
+            if(clip?.then){
+                context.onToolHint?.("Finding clothing on this device. Wait for detection before painting.");
+                const currentDocument=state.document.id;
+                clip.then(()=>{
+                    const current=getLatestState(context);
+                    if(current?.fill?.stayInside&&current.document?.id===currentDocument&&current.activeTool===toolId)
+                        context.onToolHint?.("Photo analysis finished. Start a new stroke on the fabric.");
+                });
+                return true;
+            }
+            if(typeof clip==="string"){
+                context.onToolHint?.(clip);
+                return true;
+            }
+        }
+
         const strokeSettings =
             resolveStrokeSettings(
                 state
@@ -2150,6 +2175,7 @@ export function createBrushTool(
         }
 
         session = {
+            clip,
             objectId,
             strokeSettings,
 
