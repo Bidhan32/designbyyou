@@ -31,7 +31,6 @@ import {
   INITIAL_SHOWCASE_SHARE_FORM,
   TOOL_DEFINITIONS,
   EDITOR_AI_TOOLS,
-  SHORTCUT_TOOLS,
   MOBILE_PRIMARY_TOOLS,
   EXTRA_GROUPS,
   SYMMETRY_MODE_OPTIONS,
@@ -72,7 +71,6 @@ import {
 } from "./editorHelpers";
 import {
   HeaderButton,
-  ToolButton,
   OutlineControls,
   PenControls,
   PanelSection,
@@ -82,7 +80,7 @@ import {
 } from "./EditorControls";
 
 import "./CanvasToolbar.css";
-import MoreCanvasTools from "./MoreCanvasTools";
+import MoreCanvasTools,{MobileQuick,ToolRail,essentialGroups} from "./MoreCanvasTools";
 import {blendName,commitBlend} from "./blendPreview.js";
 import DesignComparison from "./DesignComparison";
 import useDesignComparison from "./useDesignComparison";
@@ -119,6 +117,7 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import API from "/src/api/axios";
 
 import EditorCanvas from "./EditorCanvas";
+import EditorCoach,{outlineReady} from "./EditorCoach";
 import ContextActions from "./ContextActions";
 import {BrushBoundary,useBoundaryPreference} from "./BrushBoundary";
 import LayerItems,{SelectionActions} from "./LayerItems";
@@ -137,7 +136,7 @@ import { assertProjectSize } from "./fabricStorage";
 import { replaceMasks } from "./garmentMaskLayers";
 import { editorMaterials } from "../../Creator/editorPackMaterials";
 import { isCustomFabric } from "../brushes/CustomFabric";
-import { fashionPreset } from "../brushes/StampBrush";
+import { fashionBrushes,fashionPreset } from "../brushes/StampBrush";
 import { edgeStroke, garmentEdges } from "./garmentEdges.js";
 import { illustrationScale } from "./illustrationScene.js";
 import { cleanGarmentRegionStack } from "./GarmentArtworkCleanup";
@@ -210,6 +209,7 @@ const toolFallback = <div role="status" className="fixed inset-x-0 bottom-20 z-[
 function prepare3D() {
   if (!navigator.connection?.saveData) void import("./Garment3DViewer").catch(() => {});
 }
+const PatternSelectionControls = React.lazy(() => import("./PatternSelectionControls"));
 const EditorGuide = React.lazy(() => import("./EditorGuide"));
 const Garment3DViewer = React.lazy(() => import("./Garment3DViewer"));
 
@@ -622,6 +622,10 @@ function FashionEditor({ guest = false, designer = false }) {
   const [guideOpen,setGuideOpen]=useState(Boolean(initialGuide));
   const [suggestion,suggest]=useState(null);
   const attempts=useRef(null);
+  const [coachSignal,setCoachSignal]=useState(null);
+  const [expandedPanel,setExpandedPanel]=useState(false);
+  useEffect(()=>{if(!panelDrawerOpen)setExpandedPanel(false);},[panelDrawerOpen]);
+  useEffect(()=>setCoachSignal(null),[documentData.id,activeTool]);
   const openGuide=()=>{
     suggest(null);
     attempts.current=null;
@@ -631,8 +635,24 @@ function FashionEditor({ guest = false, designer = false }) {
   };
 
   const [focusMode, setFocusMode] = useState(false);
-  const shortcuts=useEditorShortcuts(signedInUser,guest,SHORTCUT_TOOLS);
+  const toolGroups=useMemo(()=>EXTRA_GROUPS.map(group=>({...group,
+    tools:group.tools.filter(tool=>tool.id!=="open-pack"||(!designer&&!guest))
+  })),[designer,guest]);
+  const shortcutTools=useMemo(()=>toolGroups.flatMap(g=>g.tools),[toolGroups]);
+  const shortcuts=useEditorShortcuts(signedInUser,guest,shortcutTools);
   const {remember,value:{penOnly,floating}}=shortcuts;
+  const beginner=shortcuts.value.beginner;
+  const simple=beginner&&!guideOpen;
+  const visibleGroups=useMemo(()=>simple?essentialGroups(toolGroups):toolGroups,[simple,toolGroups]);
+  const updateShortcuts=shortcuts.update;
+  useEffect(()=>{
+    if(activeTool!==EDITOR_TOOLS.BRUSH||!brush.presetId)return;
+    const fashion=Boolean(brush.fashion?.id),id=brush.fashion?.id||brush.presetId;
+    if(fashion&&!fashionBrushes.some(p=>p.id===id))return;
+    const timer=setTimeout(()=>updateShortcuts({lastBrush:{id,fashion,color:colours.primary,size:brush.size,opacity:brush.opacity},
+      recentBrushes:[id,...shortcuts.value.recentBrushes.filter(v=>v!==id)].slice(0,5)}),200);
+    return ()=>clearTimeout(timer);
+  },[activeTool,brush.presetId,brush.fashion?.id,colours.primary,brush.size,brush.opacity,updateShortcuts]);
   const [fingerHint,setFingerHint]=useState(false);
   useEffect(()=>{
     if(!fingerHint)return;
@@ -757,6 +777,10 @@ function FashionEditor({ guest = false, designer = false }) {
     }
     const id=activeTool===EDITOR_TOOLS.BRUSH?"paint":"draw";
     attempts.current=nextAttempt(attempts.current,activeTool,Date.now());
+    if(attempts.current.count===2 && id==="paint" && fill.stayInside && fill.insidePhotoMode!=="tight" &&
+      Object.values(useFashionEditorStore.getState().objects).some(o=>o.type==="image"&&o.visible!==false)){
+      setCoachSignal("tight");
+    }
     if(attempts.current.count===3 && guidePrefs.allowed(id)){
       suggest({id,text:id==="paint"?"Try adjusting brush size and spacing.":"Need help with drawing, erasing or zooming?"});
     }
@@ -1823,6 +1847,7 @@ function FashionEditor({ guest = false, designer = false }) {
         }
 
         if (!silent) {
+          if(!response.data?.reused)setCoachSignal("saved");
           showToast(
             cloudProjectId
               ? "Project saved to cloud."
@@ -6212,7 +6237,7 @@ function FashionEditor({ guest = false, designer = false }) {
   useEffect(()=>{
     if (customId && !fashionBrush) setBrushSettings({fashion:null});
   },[customId,fashionBrush,setBrushSettings]);
-  const changeBoundary=useBoundaryPreference(setFillSettings);
+  const changeBoundary=useBoundaryPreference(setFillSettings,beginner);
   const [findingClothes,setFindingClothes]=useState(false);
   useEffect(()=>{
     setFindingClothes(false);
@@ -6380,6 +6405,7 @@ function FashionEditor({ guest = false, designer = false }) {
   }
 
   function openClone(){
+    remember("open-clone");
     setPanelDrawerOpen(false);
     setMobileMenuOpen(false);
     setShowOptions(false);
@@ -6574,6 +6600,8 @@ function FashionEditor({ guest = false, designer = false }) {
           Properties
         </button>
 
+        {!isDesktopPanel && <button type="button" className="min-h-11 px-1 text-xs text-action sm:hidden"
+          aria-expanded={expandedPanel} onClick={()=>setExpandedPanel(v=>!v)}>{expandedPanel?"Shrink":"Expand"}</button>}
         {!isDesktopPanel && (
           <button
             type="button"
@@ -6582,7 +6610,7 @@ function FashionEditor({ guest = false, designer = false }) {
             }}
             aria-label="Close panel"
             title="Close panel"
-            className="mr-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-line bg-surface text-lg text-muted hover:bg-subtle"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-line bg-surface text-lg text-muted hover:bg-subtle"
           >
             ×
           </button>
@@ -6900,7 +6928,7 @@ function FashionEditor({ guest = false, designer = false }) {
             )}
 
             {activeTool === EDITOR_TOOLS.BRUSH && (
-              <PanelSection title="Professional Brush">
+              <PanelSection title={simple?"Brush":"Professional Brush"}>
                 <div className="space-y-5">
                   <button type="button" className="min-h-11 w-full rounded-lg border border-line bg-subtle text-sm font-semibold"
                     onClick={()=>openFashionBrushes()}>Fashion brushes{fashionBrush ? " · "+fashionBrush.name : ""}</button>
@@ -6925,6 +6953,7 @@ function FashionEditor({ guest = false, designer = false }) {
                     </select>
                   </label>
 
+                  {!simple&&<>
                   {!fashionBrush && activeBrushPreset && (
                     <div className="rounded-md border border-line bg-subtle p-3">
                       <div className="flex items-start justify-between gap-3">
@@ -6990,6 +7019,7 @@ function FashionEditor({ guest = false, designer = false }) {
                     </div>
                   </div>
 
+                  </>}
                   <SliderField
                     label="Size"
                     value={numberOr(brush.size, activeBrushPreset?.size || 4)}
@@ -7017,6 +7047,7 @@ function FashionEditor({ guest = false, designer = false }) {
                     }}
                   />
 
+                  {!simple&&<>
                   <SliderField
                     label="Flow"
                     value={Math.round(numberOr(brush.flow, 1) * 100)}
@@ -7142,6 +7173,7 @@ function FashionEditor({ guest = false, designer = false }) {
                       className="h-5 w-5 accent-action"
                     />
                   </label>
+                  </>}
                 </div>
               </PanelSection>
             )}
@@ -9472,791 +9504,21 @@ function FashionEditor({ guest = false, designer = false }) {
                       </div>
                     )}
 
-                    {selectedPatternMaskShape && (
-                      <div className="space-y-5 rounded-md border border-line bg-surface p-3">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <p className="truncate text-xs font-semibold text-ink">
-                              {selectedPatternMaskShape.name ||
-                                "Selected shape"}
-                            </p>
-
-                            <p className="mt-1 text-[11px] uppercase tracking-wide text-muted">
-                              Shape pattern mask
-                            </p>
-                          </div>
-
-                          <span
-                            className={[
-                              "shrink-0 rounded-md border px-2 py-1 text-[11px] font-bold uppercase tracking-wide",
-                              selectedPatternMaskLocked
-                                ? "border-line bg-subtle text-action"
-                                : selectedPatternMaskActive
-                                  ? "border-line bg-subtle text-action"
-                                  : "border-line bg-surface text-muted",
-                            ].join(" ")}
-                          >
-                            {selectedPatternMaskLocked
-                              ? "Locked"
-                              : selectedPatternMaskActive
-                                ? "Active"
-                                : "No Pattern"}
-                          </span>
-                        </div>
-
-                        {!selectedPatternMaskActive ? (
-                          <button
-                            type="button"
-                            disabled={
-                              selectedPatternMaskLocked || patternImporting
-                            }
-                            onClick={() => {
-                              handleChoosePattern("mask-selection", null, [
-                                selectedPatternMaskShape.id,
-                              ]);
-                            }}
-                            className="min-h-9 w-full rounded-md bg-action px-3 py-2 text-xs font-bold text-on-action hover:bg-action disabled:cursor-not-allowed disabled:opacity-40 hover:text-on-action"
-                          >
-                            Apply Fabric Texture
-                          </button>
-                        ) : (
-                          <>
-                            <label className="block">
-                              <span className="mb-2 block text-xs font-medium text-muted">
-                                Repeat mode
-                              </span>
-
-                              <select
-                                value={selectedPatternMaskRepeat}
-                                disabled={selectedPatternMaskLocked}
-                                onChange={(event) => {
-                                  const repeat = event.target.value;
-
-                                  updateSelectedPatternMask(
-                                    {
-                                      repeat,
-                                      repeatMode: repeat,
-                                      patternRepeat: repeat,
-
-                                      style: {
-                                        repeat,
-                                        repeatMode: repeat,
-                                        patternRepeat: repeat,
-                                      },
-                                    },
-                                    "Change shape pattern repeat",
-                                  );
-                                }}
-                                className="h-11 w-full rounded-md border border-line bg-surface px-3 text-xs text-ink outline-none focus:border-line disabled:cursor-not-allowed disabled:opacity-50"
-                              >
-                                {PATTERN_REPEAT_OPTIONS.map((option) => (
-                                  <option
-                                    key={option.value}
-                                    value={option.value}
-                                  >
-                                    {option.label}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-
-                            <SliderField
-                              label="Opacity"
-                              value={selectedPatternMaskOpacity}
-                              minimum={0}
-                              maximum={100}
-                              suffix="%"
-                              disabled={selectedPatternMaskLocked}
-                              onStart={() => {
-                                beginHistoryTransaction(
-                                  "Change shape pattern opacity",
-                                );
-                              }}
-                              onEnd={() => {
-                                commitHistoryTransaction();
-                              }}
-                              onChange={(value) => {
-                                const opacity = value / 100;
-
-                                updateSelectedPatternMask(
-                                  {
-                                    patternOpacity: opacity,
-                                    fillOpacity: opacity,
-
-                                    style: {
-                                      patternOpacity: opacity,
-                                      fillOpacity: opacity,
-                                    },
-                                  },
-                                  "Change shape pattern opacity",
-                                );
-                              }}
-                            />
-
-                            <SliderField
-                              label="Scale X"
-                              value={Math.round(
-                                selectedPatternMaskScaleX * 100,
-                              )}
-                              minimum={2}
-                              maximum={500}
-                              suffix="%"
-                              disabled={selectedPatternMaskLocked}
-                              onChange={(value) => {
-                                const scaleX = value / 100;
-
-                                updateSelectedPatternMask(
-                                  {
-                                    patternScaleX: scaleX,
-
-                                    style: {
-                                      patternScaleX: scaleX,
-                                    },
-                                  },
-                                  "Change shape pattern scale",
-                                );
-                              }}
-                            />
-
-                            <SliderField
-                              label="Scale Y"
-                              value={Math.round(
-                                selectedPatternMaskScaleY * 100,
-                              )}
-                              minimum={2}
-                              maximum={500}
-                              suffix="%"
-                              disabled={selectedPatternMaskLocked}
-                              onChange={(value) => {
-                                const scaleY = value / 100;
-
-                                updateSelectedPatternMask(
-                                  {
-                                    patternScaleY: scaleY,
-
-                                    style: {
-                                      patternScaleY: scaleY,
-                                    },
-                                  },
-                                  "Change shape pattern scale",
-                                );
-                              }}
-                            />
-
-                            <SliderField
-                              label="Rotation"
-                              value={selectedPatternMaskRotation}
-                              minimum={0}
-                              maximum={360}
-                              suffix="°"
-                              disabled={selectedPatternMaskLocked}
-                              onChange={(value) => {
-                                updateSelectedPatternMask(
-                                  {
-                                    patternRotation: value,
-
-                                    style: {
-                                      patternRotation: value,
-                                    },
-                                  },
-                                  "Rotate shape pattern",
-                                );
-                              }}
-                            />
-
-                            <div className="grid grid-cols-2 gap-3">
-                              <label className="block">
-                                <span className="mb-2 block text-xs font-medium text-muted">
-                                  Offset X
-                                </span>
-
-                                <input
-                                  type="number"
-                                  step="1"
-                                  value={selectedPatternMaskOffsetX}
-                                  disabled={selectedPatternMaskLocked}
-                                  onChange={(event) => {
-                                    const value =
-                                      Number(event.target.value) || 0;
-
-                                    updateSelectedPatternMask(
-                                      {
-                                        patternOffsetX: value,
-
-                                        style: {
-                                          patternOffsetX: value,
-                                        },
-                                      },
-                                      "Move shape pattern",
-                                    );
-                                  }}
-                                  className="h-11 w-full rounded-md border border-line bg-surface px-3 text-xs text-ink outline-none focus:border-line disabled:cursor-not-allowed disabled:opacity-50"
-                                />
-                              </label>
-
-                              <label className="block">
-                                <span className="mb-2 block text-xs font-medium text-muted">
-                                  Offset Y
-                                </span>
-
-                                <input
-                                  type="number"
-                                  step="1"
-                                  value={selectedPatternMaskOffsetY}
-                                  disabled={selectedPatternMaskLocked}
-                                  onChange={(event) => {
-                                    const value =
-                                      Number(event.target.value) || 0;
-
-                                    updateSelectedPatternMask(
-                                      {
-                                        patternOffsetY: value,
-
-                                        style: {
-                                          patternOffsetY: value,
-                                        },
-                                      },
-                                      "Move shape pattern",
-                                    );
-                                  }}
-                                  className="h-11 w-full rounded-md border border-line bg-surface px-3 text-xs text-ink outline-none focus:border-line disabled:cursor-not-allowed disabled:opacity-50"
-                                />
-                              </label>
-                            </div>
-
-                            <label className="flex min-h-11 items-center justify-between gap-4 text-xs text-muted">
-                              Smooth fabric
-                              <input
-                                type="checkbox"
-                                checked={selectedPatternMaskSmoothing}
-                                disabled={selectedPatternMaskLocked}
-                                onChange={(event) => {
-                                  const enabled = event.target.checked;
-
-                                  updateSelectedPatternMask(
-                                    {
-                                      imageSmoothingEnabled: enabled,
-
-                                      style: {
-                                        imageSmoothingEnabled: enabled,
-                                      },
-                                    },
-                                    "Change shape pattern smoothing",
-                                  );
-                                }}
-                                className="h-5 w-5 accent-action disabled:cursor-not-allowed"
-                              />
-                            </label>
-
-                            <label className="flex min-h-11 items-center justify-between gap-4 text-xs text-muted">
-                              Transparent background
-                              <input
-                                type="checkbox"
-                                checked={
-                                  selectedPatternMaskBackground ===
-                                  "transparent"
-                                }
-                                disabled={selectedPatternMaskLocked}
-                                onChange={(event) => {
-                                  const background = event.target.checked
-                                    ? "transparent"
-                                    : "#ffffff";
-
-                                  updateSelectedPatternMask(
-                                    {
-                                      patternBackground: background,
-
-                                      style: {
-                                        patternBackground: background,
-                                      },
-                                    },
-                                    "Change shape pattern background",
-                                  );
-                                }}
-                                className="h-5 w-5 accent-action disabled:cursor-not-allowed"
-                              />
-                            </label>
-
-                            <div className="grid grid-cols-2 gap-2">
-                              <button
-                                type="button"
-                                disabled={
-                                  selectedPatternMaskLocked || patternImporting
-                                }
-                                onClick={() => {
-                                  handleChoosePattern("mask-selection", null, [
-                                    selectedPatternMaskShape.id,
-                                  ]);
-                                }}
-                                className="min-h-9 rounded-md border border-line bg-surface px-3 py-2 text-xs font-semibold text-ink hover:border-line hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-40"
-                              >
-                                Replace Fabric
-                              </button>
-
-                              <button
-                                type="button"
-                                disabled={selectedPatternMaskLocked}
-                                onClick={() => {
-                                  const removedIds =
-                                    removePatternMasksFromObjects([
-                                      selectedPatternMaskShape.id,
-                                    ]);
-
-                                  if (removedIds.length > 0) {
-                                    showToast("Pattern removed from shape.");
-                                  }
-                                }}
-                                className="min-h-9 rounded-md border border-line bg-subtle px-3 py-2 text-xs font-semibold text-action hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-40"
-                              >
-                                Remove Pattern
-                              </button>
-                            </div>
-                          </>
-                        )}
-                      </div>
-                    )}
-
-                    {selectedPatternObject && (
-                      <div className="space-y-5 rounded-md border border-line bg-surface p-3">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <p className="truncate text-xs font-semibold text-ink">
-                              {selectedPatternObject.fileName ||
-                                selectedPatternObject.name ||
-                                "Imported pattern"}
-                            </p>
-
-                            <p className="mt-1 text-[11px] uppercase tracking-wide text-muted">
-                              Pattern texture
-                            </p>
-                          </div>
-
-                          {selectedPatternLocked && (
-                            <span className="shrink-0 rounded-md border border-line bg-subtle px-2 py-1 text-[11px] font-bold uppercase tracking-wide text-action">
-                              Locked
-                            </span>
-                          )}
-                        </div>
-
-                        <label className="block">
-                          <span className="mb-2 block text-xs font-medium text-muted">
-                            Repeat mode
-                          </span>
-
-                          <select
-                            value={selectedPatternRepeat}
-                            disabled={selectedPatternLocked}
-                            onChange={(event) => {
-                              handleSelectedPatternRepeatChange(
-                                event.target.value,
-                              );
-                            }}
-                            className="h-11 w-full rounded-md border border-line bg-surface px-3 text-xs text-ink outline-none focus:border-line disabled:cursor-not-allowed disabled:opacity-50"
-                          >
-                            {PATTERN_REPEAT_OPTIONS.map((option) => (
-                              <option key={option.value} value={option.value}>
-                                {option.label}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-
-                        <SliderField
-                          label="Opacity"
-                          value={selectedPatternOpacity}
-                          minimum={0}
-                          maximum={100}
-                          suffix="%"
-                          disabled={selectedPatternLocked}
-                          onStart={() => {
-                            beginHistoryTransaction("Change pattern opacity");
-                          }}
-                          onEnd={() => {
-                            commitHistoryTransaction();
-                          }}
-                          onChange={(value) => {
-                            const opacity = value / 100;
-
-                            updateSelectedPattern(
-                              {
-                                opacity,
-
-                                patternOpacity: opacity,
-
-                                style: {
-                                  opacity,
-
-                                  patternOpacity: opacity,
-                                },
-                              },
-                              "Change pattern opacity",
-                            );
-                          }}
-                        />
-
-                        <SliderField
-                          label="Scale X"
-                          value={Math.round(selectedPatternScaleX * 100)}
-                          minimum={2}
-                          maximum={500}
-                          suffix="%"
-                          disabled={selectedPatternLocked}
-                          onStart={() => {
-                            beginHistoryTransaction("Change pattern scale");
-                          }}
-                          onEnd={() => {
-                            commitHistoryTransaction();
-                          }}
-                          onChange={(value) => {
-                            const scaleX = value / 100;
-
-                            updateSelectedPattern(
-                              {
-                                patternScaleX: scaleX,
-
-                                tileWidth:
-                                  numberOr(
-                                    selectedPatternObject.naturalWidth,
-                                    128,
-                                  ) * scaleX,
-
-                                style: {
-                                  patternScaleX: scaleX,
-
-                                  tileWidth:
-                                    numberOr(
-                                      selectedPatternObject.naturalWidth,
-                                      128,
-                                    ) * scaleX,
-                                },
-                              },
-                              "Change pattern scale",
-                            );
-                          }}
-                        />
-
-                        <SliderField
-                          label="Scale Y"
-                          value={Math.round(selectedPatternScaleY * 100)}
-                          minimum={2}
-                          maximum={500}
-                          suffix="%"
-                          disabled={selectedPatternLocked}
-                          onStart={() => {
-                            beginHistoryTransaction("Change pattern scale");
-                          }}
-                          onEnd={() => {
-                            commitHistoryTransaction();
-                          }}
-                          onChange={(value) => {
-                            const scaleY = value / 100;
-
-                            updateSelectedPattern(
-                              {
-                                patternScaleY: scaleY,
-
-                                tileHeight:
-                                  numberOr(
-                                    selectedPatternObject.naturalHeight,
-                                    128,
-                                  ) * scaleY,
-
-                                style: {
-                                  patternScaleY: scaleY,
-
-                                  tileHeight:
-                                    numberOr(
-                                      selectedPatternObject.naturalHeight,
-                                      128,
-                                    ) * scaleY,
-                                },
-                              },
-                              "Change pattern scale",
-                            );
-                          }}
-                        />
-
-                        <SliderField
-                          label="Pattern rotation"
-                          value={selectedPatternRotation}
-                          minimum={0}
-                          maximum={360}
-                          suffix="°"
-                          disabled={selectedPatternLocked}
-                          onStart={() => {
-                            beginHistoryTransaction("Rotate pattern");
-                          }}
-                          onEnd={() => {
-                            commitHistoryTransaction();
-                          }}
-                          onChange={(value) => {
-                            updateSelectedPattern(
-                              {
-                                patternRotation: value,
-
-                                style: {
-                                  patternRotation: value,
-                                },
-                              },
-                              "Rotate pattern",
-                            );
-                          }}
-                        />
-
-                        <SliderField
-                          label="Corner radius"
-                          value={Math.round(selectedPatternCornerRadius)}
-                          minimum={0}
-                          maximum={Math.max(
-                            0,
-                            Math.round(
-                              Math.min(
-                                selectedPatternWidth,
-                                selectedPatternHeight,
-                              ) / 2,
-                            ),
-                          )}
-                          suffix="px"
-                          disabled={selectedPatternLocked}
-                          onStart={() => {
-                            beginHistoryTransaction(
-                              "Change pattern corner radius",
-                            );
-                          }}
-                          onEnd={() => {
-                            commitHistoryTransaction();
-                          }}
-                          onChange={(value) => {
-                            updateSelectedPattern(
-                              {
-                                cornerRadius: value,
-
-                                style: {
-                                  cornerRadius: value,
-                                },
-                              },
-                              "Change pattern corner radius",
-                            );
-                          }}
-                        />
-
-                        <div className="grid grid-cols-2 gap-3">
-                          <label className="block">
-                            <span className="mb-2 block text-xs font-medium text-muted">
-                              Width
-                            </span>
-
-                            <input
-                              type="number"
-                              min="1"
-                              max="100000"
-                              step="1"
-                              value={Math.round(selectedPatternWidth)}
-                              disabled={selectedPatternLocked}
-                              onChange={(event) => {
-                                handleSelectedPatternDimensionChange(
-                                  "width",
-                                  Number(event.target.value),
-                                );
-                              }}
-                              className="h-11 w-full rounded-md border border-line bg-surface px-3 text-xs text-ink outline-none focus:border-line disabled:cursor-not-allowed disabled:opacity-50"
-                            />
-                          </label>
-
-                          <label className="block">
-                            <span className="mb-2 block text-xs font-medium text-muted">
-                              Height
-                            </span>
-
-                            <input
-                              type="number"
-                              min="1"
-                              max="100000"
-                              step="1"
-                              value={Math.round(selectedPatternHeight)}
-                              disabled={selectedPatternLocked}
-                              onChange={(event) => {
-                                handleSelectedPatternDimensionChange(
-                                  "height",
-                                  Number(event.target.value),
-                                );
-                              }}
-                              className="h-11 w-full rounded-md border border-line bg-surface px-3 text-xs text-ink outline-none focus:border-line disabled:cursor-not-allowed disabled:opacity-50"
-                            />
-                          </label>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-3">
-                          <label className="block">
-                            <span className="mb-2 block text-xs font-medium text-muted">
-                              Offset X
-                            </span>
-
-                            <input
-                              type="number"
-                              step="1"
-                              value={selectedPatternOffsetX}
-                              disabled={selectedPatternLocked}
-                              onChange={(event) => {
-                                const value = Number(event.target.value) || 0;
-
-                                updateSelectedPattern(
-                                  {
-                                    patternOffsetX: value,
-
-                                    style: {
-                                      patternOffsetX: value,
-                                    },
-                                  },
-                                  "Move pattern texture",
-                                );
-                              }}
-                              className="h-11 w-full rounded-md border border-line bg-surface px-3 text-xs text-ink outline-none focus:border-line disabled:cursor-not-allowed disabled:opacity-50"
-                            />
-                          </label>
-
-                          <label className="block">
-                            <span className="mb-2 block text-xs font-medium text-muted">
-                              Offset Y
-                            </span>
-
-                            <input
-                              type="number"
-                              step="1"
-                              value={selectedPatternOffsetY}
-                              disabled={selectedPatternLocked}
-                              onChange={(event) => {
-                                const value = Number(event.target.value) || 0;
-
-                                updateSelectedPattern(
-                                  {
-                                    patternOffsetY: value,
-
-                                    style: {
-                                      patternOffsetY: value,
-                                    },
-                                  },
-                                  "Move pattern texture",
-                                );
-                              }}
-                              className="h-11 w-full rounded-md border border-line bg-surface px-3 text-xs text-ink outline-none focus:border-line disabled:cursor-not-allowed disabled:opacity-50"
-                            />
-                          </label>
-                        </div>
-
-                        <label className="flex min-h-11 items-center justify-between gap-4 text-xs text-muted">
-                          Smooth pattern
-                          <input
-                            type="checkbox"
-                            checked={selectedPatternSmoothing}
-                            disabled={selectedPatternLocked}
-                            onChange={(event) => {
-                              const enabled = event.target.checked;
-
-                              updateSelectedPattern(
-                                {
-                                  imageSmoothingEnabled: enabled,
-
-                                  style: {
-                                    imageSmoothingEnabled: enabled,
-                                  },
-                                },
-                                "Change pattern smoothing",
-                              );
-                            }}
-                            className="h-5 w-5 accent-action disabled:cursor-not-allowed"
-                          />
-                        </label>
-
-                        <label className="flex min-h-11 items-center justify-between gap-4 text-xs text-muted">
-                          Transparent background
-                          <input
-                            type="checkbox"
-                            checked={
-                              selectedPatternBackground === "transparent"
-                            }
-                            disabled={selectedPatternLocked}
-                            onChange={(event) => {
-                              const background = event.target.checked
-                                ? "transparent"
-                                : "#ffffff";
-
-                              updateSelectedPattern(
-                                {
-                                  background,
-
-                                  style: {
-                                    background,
-                                  },
-                                },
-                                "Change pattern background",
-                              );
-                            }}
-                            className="h-5 w-5 accent-action disabled:cursor-not-allowed"
-                          />
-                        </label>
-
-                        {selectedPatternBackground !== "transparent" && (
-                          <label className="block">
-                            <span className="mb-2 block text-xs font-medium text-muted">
-                              Background colour
-                            </span>
-
-                            <input
-                              type="color"
-                              value={
-                                /^#[0-9a-f]{6}$/i.test(
-                                  selectedPatternBackground,
-                                )
-                                  ? selectedPatternBackground
-                                  : "#ffffff"
-                              }
-                              disabled={selectedPatternLocked}
-                              onChange={(event) => {
-                                const background = event.target.value;
-
-                                updateSelectedPattern(
-                                  {
-                                    background,
-
-                                    style: {
-                                      background,
-                                    },
-                                  },
-                                  "Change pattern background",
-                                );
-                              }}
-                              className="h-11 w-full cursor-pointer rounded-md border border-line bg-surface p-1 disabled:cursor-not-allowed disabled:opacity-50"
-                            />
-                          </label>
-                        )}
-
-                        <div className="grid grid-cols-2 gap-2">
-                          <button
-                            type="button"
-                            disabled={selectedPatternLocked || patternImporting}
-                            onClick={() => {
-                              handleChoosePattern(
-                                "replace",
-                                selectedPatternObject.id,
-                              );
-                            }}
-                            className="min-h-9 rounded-md border border-line bg-surface px-3 py-2 text-xs font-semibold text-ink hover:border-line hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-40"
-                          >
-                            Replace Texture
-                          </button>
-
-                          <button
-                            type="button"
-                            disabled={selectedPatternLocked}
-                            onClick={handleFitSelectedPatternToDocument}
-                            className="min-h-9 rounded-md border border-line bg-subtle px-3 py-2 text-xs font-semibold text-action hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-40"
-                          >
-                            Fit to Document
-                          </button>
-                        </div>
-                      </div>
-                    )}
+                    {(selectedPatternObject||selectedPatternMaskShape)&&<React.Suspense fallback={toolFallback}><PatternSelectionControls {...{
+                      beginHistoryTransaction, commitHistoryTransaction, patternImporting,
+                      selectedPatternObject, selectedPatternLocked, selectedPatternWidth,
+                      selectedPatternHeight, selectedPatternRepeat, selectedPatternScaleX,
+                      selectedPatternScaleY, selectedPatternRotation, selectedPatternOpacity,
+                      selectedPatternOffsetX, selectedPatternOffsetY, selectedPatternCornerRadius,
+                      selectedPatternSmoothing, selectedPatternBackground, selectedPatternMaskShape,
+                      selectedPatternMaskLocked, selectedPatternMaskActive, selectedPatternMaskRepeat,
+                      selectedPatternMaskScaleX, selectedPatternMaskScaleY, selectedPatternMaskRotation,
+                      selectedPatternMaskOpacity, selectedPatternMaskOffsetX, selectedPatternMaskOffsetY,
+                      selectedPatternMaskSmoothing, selectedPatternMaskBackground, showToast,
+                      handleChoosePattern, updateSelectedPattern, handleSelectedPatternDimensionChange,
+                      handleSelectedPatternRepeatChange, handleFitSelectedPatternToDocument, removePatternMasksFromObjects,
+                      updateSelectedPatternMask
+                    }}/></React.Suspense> }
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
@@ -10698,6 +9960,15 @@ function FashionEditor({ guest = false, designer = false }) {
                 openToolProperties();
   }
   const single=selectedObjects.length===1?selectedObjects[0]:null;
+  const coachItem=single||(!selectedObjects.length&&objects[activeLayer?.objectIds?.at(-1)]);
+  const coachEditable=shortcuts.value.coach&&!guidePrefs.muted&&coachItem&&!coachItem.locked&&coachItem.visible!==false&&
+    layers.some(l=>l.id===coachItem.layerId&&!l.locked&&l.visible!==false);
+  const coachKind=!shortcuts.value.coach||guidePrefs.muted?null:coachSignal==="tight"&&fill.stayInside&&fill.insidePhotoMode!=="tight"?"tight":
+    coachSignal==="saved"&&!persistence.dirty&&!guest&&!designer&&objectCount?"saved":
+    coachEditable&&!selectedAccessory&&selectedClothingTemplate?"garment":
+    coachEditable&&!selectedAccessory&&selectedImageObject?"photo":
+    coachEditable&&outlineReady(coachItem)&&![EDITOR_TOOLS.FILL,EDITOR_TOOLS.BRUSH].includes(activeTool)?"outline":
+    !guest&&objectCount>=3&&persistence.dirty&&activeTool===EDITOR_TOOLS.SELECT&&!selectedObjects.length?"finish":null;
   const contextActions=activeTool===EDITOR_TOOLS.SELECT&&!projectLoading&&selectedObjects.length<=1&&
     <ContextActions key={single?.id||activeLayerId} item={single} layer={activeLayer}
       locked={single?.locked||layers.find(l=>l.id===single?.layerId)?.locked}
@@ -10718,12 +9989,63 @@ function FashionEditor({ guest = false, designer = false }) {
         points:()=>{setShapeSettings({penMode:"add"});handleEditorToolSelection(EDITOR_TOOLS.PEN);},
         blend:()=>{if(single.layerId!==activeLayerId||blendBlocked){setActiveLayer(single.layerId);openLayersPanel();}else openBlendPreview();}
       }}/>;
+  const last=shortcuts.value.lastBrush;
+  const previousBrush=last&&(last.fashion?fashionBrushes:BRUSH_PRESETS).find(item=>item.id===last.id);
+  const resume=previousBrush?{
+    name:previousBrush.name||previousBrush.label||last.id,
+    run:()=>{
+      if(last.fashion)applyFashionBrush({...previousBrush,color:last.color,size:last.size,opacity:last.opacity});
+      else{
+        setPrimaryColor(last.color);
+        setBrushSettings({...createBrushSettingsFromPreset(last.id,{color:last.color}),size:last.size,opacity:last.opacity,fashion:null});
+        handleEditorToolSelection(EDITOR_TOOLS.BRUSH);
+      }
+    }
+  }:null;
   const moreProps={
-    groups:EXTRA_GROUPS,activeTool,tools:SHORTCUT_TOOLS,shortcuts,
-    onChoose:id=>{
-      if(id==="open-trims")return openAccessories();
-      if(id==="open-brushes")return openFashionBrushes();
+    simple,onLearn:()=>{setInitialGuide(objectCount?"draw":"garment");openGuide();},
+    groups:visibleGroups,activeTool,tools:shortcutTools,shortcuts,owner:fabricOwner,resume,disabled:projectLoading,guideOpen,
+    brushPresets:BRUSH_PRESETS,
+    onChoose:(id,key)=>{
+      if(projectLoading||!shortcutTools.some(t=>t.id===id&&t.enabled))return;
+      if(id.startsWith("trim-")){remember(id);setTrimsOpen({quickKind:id.slice(5)});return;}
+      if(id==="open-trims"){
+        if(!key)return openAccessories();
+        remember(id);setTrimsOpen({quickKey:key});return;
+      }
+      if(id==="open-brushes"){
+        if(!key)return openFashionBrushes();
+        const preset=fashionPreset(key);
+        if(preset)return openFashionBrushes(null,false,preset);
+        if(BRUSH_PRESETS.some(b=>b.id===key)){handleBrushPresetChange(key);handleEditorToolSelection(EDITOR_TOOLS.BRUSH);}
+        return;
+      }
+      if(id==="open-fabrics"||id==="open-shading"){
+        const group=id==="open-fabrics"?"Fabrics":"Shading";
+        const preset=fashionBrushes.find(item=>item.group===group&&(!key||item.id===key));
+        if(preset){openFashionBrushes(null,false,preset);remember(id);}
+        return;
+      }
       if(id==="open-clone")return openClone();
+      if(id==="open-layers"){remember(id);return openLayersPanel();}
+      if(id==="open-library"){remember(id);return openLibrary();}
+      if(id==="open-inspiration"){remember(id);return openInspiration();}
+      if(id==="open-builder"){
+        if(!activeLayer||activeLayer.locked||activeLayer.visible===false)return showToast("Choose a visible, unlocked layer first.","info");
+        remember(id);return openBuilder();
+      }
+      if(id==="open-blend"){
+        if(blendBlocked)return showToast(blendBlocked,"info");
+        remember(id);return openBlendPreview();
+      }
+      if(id==="open-projects")return handleOpenProjects();
+      if(id==="save-project")return projectSaving?undefined:handleSaveProject();
+      if(id==="export-png")return handleExportPng();
+      if(id==="open-pack")return openDesignWorkspace(false,true);
+      if(id===EDITOR_TOOLS.IMAGE){
+        if(imageImporting||!activeLayer||activeLayer.locked||activeLayer.visible===false)return showToast("Choose a visible, unlocked layer first.","info");
+        remember(id);return handleChooseImage("place");
+      }
       handleEditorToolSelection(id);
     },
     onSettings:openToolProperties,grid:ui.showGrid,toggleGrid,
@@ -10830,6 +10152,7 @@ function FashionEditor({ guest = false, designer = false }) {
         <div className="min-w-0 flex-1">
           <DocumentNameField documentData={documentData} setDocumentName={setDocumentName} />
           <div className="flex items-center gap-1 px-1 text-[11px] text-muted">
+            <span aria-hidden="true" className={"size-2 shrink-0 rounded-full "+(saveConflict||persistence.error?"bg-red-500":guest||!online?"bg-muted":projectSaving||persistence.dirty?"bg-amber-500":"bg-emerald-500")}/>
             <span role="status" className="truncate" title={cloudSaveLabel}>{cloudSaveLabel}</span>
             {saveConflict && online ? <button type="button" className="!min-h-0 shrink-0 underline" onClick={handleDownloadProject}>Get copy</button>
               : persistence.error && online && !projectSaving && !projectLoading && <button type="button" className="!min-h-0 shrink-0 underline" onClick={() => handleSaveProject()}>Retry</button>}
@@ -11132,7 +10455,7 @@ function FashionEditor({ guest = false, designer = false }) {
             <input type="color" className="size-11 bg-transparent" value={colours.primary}
               onChange={e=>setPrimaryColor(e.target.value)}/>
           </label>
-          <BrushBoundary fill={fill} compact={compactTools} notify={showToast} change={changeBoundary} busy={findingClothes}/>
+          <BrushBoundary beginner={simple} fill={fill} compact={compactTools} notify={showToast} change={changeBoundary} busy={findingClothes}/>
           </>
         )}
         {(!compactTools||!single)&&contextActions}
@@ -11991,21 +11314,7 @@ function FashionEditor({ guest = false, designer = false }) {
 
         {!focusMode && editorViewMode === "2d" && ui.leftPanelOpen !== false && (
           <aside aria-label="Drawing tools" className="hidden w-36 shrink-0 flex-col items-center gap-0.5 overflow-x-hidden overflow-y-auto border-r border-line bg-surface p-1.5 md:flex">
-            <button type="button" className="min-h-11 w-full shrink-0 rounded-md bg-action text-xs font-semibold text-on-action" data-guide="brushes" onClick={()=>openFashionBrushes()}>Fashion brushes</button>
-            <button type="button" disabled={projectLoading} data-guide="clone" onClick={openClone} aria-haspopup="dialog" className="min-h-11 w-full shrink-0 rounded-md border border-line text-xs font-semibold">Clone Stamp</button>
-            <button type="button" disabled={projectLoading} onClick={()=>openInspiration()} className="min-h-11 w-full shrink-0 rounded-md border border-line text-xs font-semibold">Inspiration Studio</button>
-            <button type="button" disabled={projectLoading} onClick={openLibrary} className="min-h-11 w-full shrink-0 rounded-md border border-line text-xs font-semibold">Design library</button>
-            <button type="button" className="min-h-11 w-full shrink-0 rounded-md border border-line bg-subtle text-xs font-semibold" data-guide="accessories" aria-haspopup="dialog" onClick={openAccessories}>Accessories</button>
-            {hasToolRail && <MoreCanvasTools desktop {...moreProps}/>}
-            {TOOL_DEFINITIONS.map((tool) => (
-              <ToolButton
-                key={tool.id}
-                tool={tool}
-                active={activeTool === tool.id}
-                onClick={handleEditorToolSelection}
-              />
-            ))}
-
+            {hasToolRail && <ToolRail {...moreProps}/>}
             <div className="my-1 h-px w-10 bg-subtle" />
 
             <div className="relative h-12 w-12 shrink-0">
@@ -12131,8 +11440,27 @@ function FashionEditor({ guest = false, designer = false }) {
           </div>
 
           <div className="relative min-h-0 flex-1"
-            data-guide="canvas" onPointerDownCapture={event => canvasPointers.current.add(event.pointerId)}
+            data-guide="canvas" onPointerDownCapture={event => {
+              if(event.target.closest("[data-editor-coach]"))return;
+              canvasPointers.current.add(event.pointerId);
+              if(coachSignal)setCoachSignal(null);
+            }}
             onLostPointerCapture={event => canvasPointers.current.delete(event.pointerId)}>
+            <EditorCoach key={guidePrefs.key+":"+documentData.id} pointers={canvasPointers}
+              kind={coachKind} target={coachItem?.id} revision={objects}
+              blocked={editorViewMode!=="2d"||guideOpen||guidePrefs.muted||focusMode||projectLoading||projectSaving||
+                mobileMenuOpen||panelDrawerOpen||showOptions||garmentLibraryOpen||fashionDialog||trimsOpen||
+                fingerHint||(!compactTools&&!!suggestion)||!!pin||!shortcuts.value.coach}
+              actions={{
+                inside:()=>{changeBoundary({stayInside:true,insidePhotoMode:"auto"});handleEditorToolSelection(EDITOR_TOOLS.BRUSH);},
+                tight:()=>{changeBoundary({stayInside:true,insidePhotoMode:"tight"});setCoachSignal(null);showToast("Tight mode enabled. Start inside the garment.","info");},
+                fill:coachItem?.layerId===activeLayerId&&(()=>handleEditorToolSelection(EDITOR_TOOLS.FILL)),
+                mask:(!selectedClothingTemplate||selectedClothingArtworkEditable)&&(()=>handleEditorToolSelection(EDITOR_TOOLS.PATTERN_MASK)),
+                accessories:openAccessories,
+                save:!guest&&online&&(()=>handleSaveProject()),
+                pack:!guest&&!designer&&(()=>openDesignWorkspace(false,true)),
+                book:!guest&&!designer&&online&&handleOpenDesignerBooking
+              }}/>
             {penOnly && fingerHint && <div role="status" className="absolute inset-x-2 top-3 z-30 flex justify-center pointer-events-none">
               <button type="button" className="pointer-events-auto min-h-11 rounded-lg bg-action px-4 py-2 text-sm font-semibold text-on-action shadow-lg"
                 onClick={()=>{shortcuts.update({penOnly:false});setFingerHint(false);showToast("Finger drawing enabled.","info");}}>
@@ -12148,7 +11476,10 @@ function FashionEditor({ guest = false, designer = false }) {
               penOnly={penOnly}
               onPointerPositionChange={setPointerInformation}
               onToolShortcut={handleToolShortcut}
-              onToolHint={message => showToast(message,"info")}
+              onToolHint={message => {
+                showToast(message,"info");
+                if(message.startsWith("No clear fabric"))setCoachSignal("tight");
+              }}
               onSaveRequested={handleSaveProject}
               onDeleteRequested={()=>removeItems()}
               onError={(error) => {
@@ -12209,7 +11540,7 @@ function FashionEditor({ guest = false, designer = false }) {
               </div>
             )}
           </div>
-          {compactTools&&!focusMode&&!showOptions&&editorViewMode==="2d"&&activeTool===EDITOR_TOOLS.BRUSH&&
+          {compactTools&&!focusMode&&editorViewMode==="2d"&&activeTool===EDITOR_TOOLS.BRUSH&&
             <div role="group" aria-label="Quick brush settings" className="mx-auto flex w-full shrink-0 max-w-md items-center gap-2 rounded-xl border border-line bg-surface px-1 shadow-lg">
               <input aria-label="Brush colour" type="color" className="size-11 shrink-0 bg-transparent" value={colours.primary} onChange={e=>setPrimaryColor(e.target.value)}/>
               <label className="min-w-0 flex-1 text-[11px]">Size {Math.round(brush.size)}px
@@ -12228,7 +11559,7 @@ function FashionEditor({ guest = false, designer = false }) {
               onClear={()=>useFashionEditorStore.getState().clearSelection()}
               onLock={()=>{useFashionEditorStore.getState().setObjectFlag(selectedObjectIds,"locked",true);showToast("Locked. Unlock in Layers.","info");}}
               onEdit={editSelected} extra={compactTools||focusMode?contextActions:null}/>:
-          floating && !(compactTools&&!focusMode&&!showOptions&&activeTool===EDITOR_TOOLS.BRUSH) && editorViewMode==="2d" && <div role="group" aria-label="Floating history"
+          floating && !(compactTools&&!focusMode&&activeTool===EDITOR_TOOLS.BRUSH) && editorViewMode==="2d" && <div role="group" aria-label="Floating history"
             className="absolute bottom-2 right-2 z-20 flex gap-1 rounded-xl bg-surface p-1 shadow-lg">
             <HeaderButton title="Undo last edit" disabled={!canUndo} onClick={undoWithTip} className="min-h-11 w-11"><Undo2 size={18}/></HeaderButton>
             <HeaderButton title="Redo last edit" disabled={!canRedo} onClick={redo} className="min-h-11 w-11"><Redo2 size={18}/></HeaderButton>
@@ -12247,6 +11578,7 @@ function FashionEditor({ guest = false, designer = false }) {
       {/* Shared compact toolbar for phones and distraction-free drawing. */}
       {editorViewMode === "2d" && (focusMode || !hasToolRail || ui.leftPanelOpen===false) &&
         <nav aria-label="Canvas tools" className="@container shrink-0 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)]">
+          {!simple&&!focusMode&&<MobileQuick {...moreProps}/>}
           <div className="mx-auto grid max-w-4xl grid-cols-4 gap-0.5 p-1 text-xs font-semibold leading-tight @min-[520px]:grid-cols-8 [&_button]:min-w-0">
             {MOBILE_PRIMARY_TOOLS.map(tool => (
               <button key={tool.id} type="button" data-tool={tool.id} aria-pressed={activeTool === tool.id}
@@ -12419,7 +11751,7 @@ function FashionEditor({ guest = false, designer = false }) {
             role="dialog"
             aria-modal="true"
             aria-label="Editor layers and properties"
-            className="absolute inset-y-0 right-0 flex w-[min(90vw,380px)] flex-col border-l border-line bg-surface"
+            className={"absolute bottom-0 right-0 flex w-full flex-col rounded-t-2xl border border-line bg-surface pb-[env(safe-area-inset-bottom)] sm:h-full sm:w-[min(90vw,380px)] sm:rounded-none "+(expandedPanel?"h-[94dvh]":"h-[62dvh]")}
           >
             {rightPanelContent}
           </aside>

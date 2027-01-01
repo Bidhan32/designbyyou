@@ -1,4 +1,4 @@
-import { MousePointer2, PenTool as PenIcon, Pencil, Eraser, Hand, Paintbrush, Minus, Shapes, Shirt, PaintBucket, Type, Image as ImageIcon, Grid2X2, Scan, CircleDot } from "lucide-react";
+import { BookOpen, FolderOpen, Save, Download, FileText, Blend, Layers, Copy, Sparkles, SwatchBook, Scissors, MousePointer2, PenTool as PenIcon, Pencil, Eraser, Hand, Paintbrush, Minus, Shapes, Shirt, PaintBucket, Type, Image as ImageIcon, Grid2X2, Scan, CircleDot } from "lucide-react";
 import { CLOTHING_ARTWORK_TYPES } from "../templates/ClothingTemplates";
 import { PATTERN_REPEAT_MODES } from "../tools/PatternTool";
 import { EDITOR_TOOLS } from "../useFashionEditorStore";
@@ -450,8 +450,21 @@ const TOOL_DEFINITIONS = Object.freeze([
 
 const EDITOR_AI_TOOLS = [["virtual-try-on", "Virtual Try-On"], ["sketch-to-image", "Sketch to Image"], ["image-to-3d", "Image to 3D"]];
 
+const accessoryTools=Object.entries({
+  Button:"Buttons",Zipper:"Zippers",Stitch:"Stitches",Stud:"Studs",Ruffle:"Ruffles",
+  Lacing:"Lacing & belts",Chain:"Chains",Shoes:"Footwear",Jewellery:"Jewellery",Decorations:"Decorations"
+}).map(([kind,label])=>({id:"trim-"+kind,label,icon:CircleDot,enabled:true}));
 const SHORTCUT_TOOLS = [
+  ...accessoryTools,
   ...TOOL_DEFINITIONS,
+  ...[
+    ["open-builder","Garment builder",Scissors],["open-library","Design library",BookOpen],
+    ["open-fabrics","Fabric library",SwatchBook],["open-clone","Clone Stamp",Copy],
+    ["open-inspiration","Inspiration Studio",Sparkles],["open-shading","Shading",Paintbrush],
+    ["open-blend","Blend modes",Blend],["open-layers","Manage layers",Layers],
+    ["open-projects","My projects",FolderOpen],["save-project","Save project",Save],
+    ["export-png","Export PNG",Download],["open-pack","Technical pack",FileText]
+  ].map(([id,label,icon])=>({id,label,icon,enabled:true})),
   {id:"open-trims",label:"Accessories",icon:CircleDot,enabled:true},
   {id:"open-brushes",label:"Fashion brushes",icon:Paintbrush,enabled:true},
 ];
@@ -461,12 +474,16 @@ const MOBILE_PRIMARY_TOOLS = [
   { id: EDITOR_TOOLS.CLOTHING, label: "Garment" },
 ];
 
-const toolGroup = (name,ids)=>({name,tools:TOOL_DEFINITIONS.filter(tool=>ids.includes(tool.id))});
 const EXTRA_GROUPS = [
-  toolGroup("Canvas",[EDITOR_TOOLS.PAN]),
-  toolGroup("Draw and edit",[EDITOR_TOOLS.PEN,EDITOR_TOOLS.BRUSH,EDITOR_TOOLS.ERASER,EDITOR_TOOLS.LINE,EDITOR_TOOLS.SHAPE,EDITOR_TOOLS.FILL]),
-  toolGroup("Add to design",[EDITOR_TOOLS.IMAGE,EDITOR_TOOLS.TEXT,EDITOR_TOOLS.PATTERN]),
-];
+  ["Draw",Pencil,["select","pencil","pen","brush","open-brushes","eraser","line","shape","fill","text","pan"]],
+  ["Clothing",Shirt,["clothing","open-builder","open-library"]],
+  ["Fabrics",SwatchBook,["open-fabrics","pattern","pattern-mask"]],
+  ["Accessories",CircleDot,["open-trims",...accessoryTools.map(t=>t.id)]],
+  ["Images",ImageIcon,["image","open-clone","open-inspiration"]],
+  ["Effects",Sparkles,["open-shading","open-blend"]],
+  ["Layers",Layers,["open-layers"]],
+  ["Projects",FolderOpen,["open-projects","save-project","export-png","open-pack"]]
+].map(([name,icon,ids])=>({name,icon,tools:ids.map(id=>SHORTCUT_TOOLS.find(tool=>tool.id===id))}));
 
 const SYMMETRY_MODE_OPTIONS = Object.freeze([
   {

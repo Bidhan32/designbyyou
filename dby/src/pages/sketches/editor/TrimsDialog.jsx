@@ -347,6 +347,11 @@ export default function TrimsDialog({fabrics=[],onAddFabric,regions=[],canPin=tr
     choose(entry.item||null);
     setMirror(false);
   }
+  useEffect(()=>{
+    if((!initial?.quickKey&&!initial?.quickKind)||editing||saved)return;
+    const entry=catalog.find(e=>initial.quickKey?e.key===initial.quickKey:e.kind===initial.quickKind);
+    if(entry)pick(entry);
+  },[initial?.quickKey,initial?.quickKind]);
   function category(label){
     pick(label===kind?current:catalog.find(e=>e.kind===label));
   }

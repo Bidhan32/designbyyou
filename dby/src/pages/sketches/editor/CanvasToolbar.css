@@ -59,3 +59,40 @@
     min-width: 44px;
   }
 }
+
+/* Keep all three boundary modes visible without sideways swipes. */
+@media (max-width: 639px) {
+  .editor-view-strip {
+    height: auto;
+    min-height: 46px;
+    flex-wrap: wrap;
+    overflow: visible;
+    gap: 0;
+  }
+  .editor-view-strip [aria-label="Quick brush boundary"] {
+    order: 3;
+    flex: 1 0 100%;
+    display: grid;
+    grid-template-columns: 1fr 1.4fr 1.4fr;
+  }
+  .editor-view-strip [aria-label="Fashion Editor viewing mode"] {
+    flex: 1 1 auto;
+    justify-content: space-evenly;
+    gap: 0;
+  }
+  .editor-view-strip button { padding-inline: 2px; }
+  .editor-view-strip > button { max-width: 70px; }
+  .editor-view-strip > button svg { display: none; }
+}
+
+@media (min-width: 640px) and (max-width: 1023px) {
+  .editor-view-strip {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 48px;
+    gap: 0;
+    padding-inline: 2px;
+  }
+  .editor-view-strip button {padding-inline: 4px;}
+  .editor-view-strip [role="group"] {gap: 0;}
+}

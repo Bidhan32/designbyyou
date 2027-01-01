@@ -3,11 +3,12 @@ import {Shape} from "react-konva";
 import {insideClip} from "../tools/panelBoundary";
 import {useFashionEditorStore} from "../useFashionEditorStore";
 
-const key="dby.brush.boundary.v1";
+const advancedKey="dby.brush.boundary.v1";
 const modes=[["auto","Auto"],[true,"Stay Inside"],[false,"Free Paint"]];
 const button="min-h-11 min-w-11 shrink-0 rounded-md px-2 text-xs font-semibold touch-manipulation aria-pressed:bg-action aria-pressed:text-on-action";
 
-export function useBoundaryPreference(setFillSettings){
+export function useBoundaryPreference(setFillSettings,beginner=false){
+  const key=beginner?advancedKey+".beginner":advancedKey;
   useEffect(()=>{
     let saved;
     try{saved=JSON.parse(localStorage.getItem(key));}catch{ /* Private browsing */ }
@@ -16,7 +17,7 @@ export function useBoundaryPreference(setFillSettings){
       insidePhotoMode:["auto","tight","whole"].includes(saved?.insidePhotoMode)?saved.insidePhotoMode:"auto",
       insideGap:[0,2,4,8,12].includes(saved?.insideGap)?saved.insideGap:4
     });
-  },[setFillSettings]);
+  },[key,setFillSettings]);
   return patch=>{
     setFillSettings(patch);
     const {stayInside,insidePhotoMode,insideGap}=useFashionEditorStore.getState().fill;
@@ -24,7 +25,7 @@ export function useBoundaryPreference(setFillSettings){
   };
 }
 
-export function BrushBoundary({fill,change,notify,compact,quick=false,busy}){
+export function BrushBoundary({fill,change,notify,compact,quick=false,busy,beginner=false}){
   const choose=value=>{
     change({stayInside:value,...(value==="auto"?{insidePhotoMode:"auto"}:{})});
     notify(value==="auto"?"Auto follows closed outlines and photos. Open canvas areas allow free painting.":
@@ -35,7 +36,7 @@ export function BrushBoundary({fill,change,notify,compact,quick=false,busy}){
     className={"inline-flex items-center shrink-0 rounded-lg border border-line bg-subtle "+(compact&&!quick?"max-w-full flex-wrap":"flex-nowrap")}>
     {modes.map(([value,label])=><button type="button" key={label} className={button}
       aria-pressed={fill.stayInside===value} onClick={()=>choose(value)}>{label}</button>)}
-    {!quick&&fill.stayInside&&<>
+    {!beginner&&!quick&&fill.stayInside&&<>
       <label className="flex items-center gap-1 px-2 text-xs font-semibold">Photo
         <select aria-label="Photo boundary" className={button+" bg-surface"} value={fill.insidePhotoMode||"auto"}
           onChange={e=>{

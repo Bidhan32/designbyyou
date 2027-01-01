@@ -47,7 +47,7 @@ test("guest controls require login, then restore the editable design without a g
   const root=createRoot(document.querySelector("#root"));
   const mount=guest=>act(async()=>root.render(h(BrowserRouter,null,h(Editor,{guest,key:String(guest)}))));
   const click=async label=>{
-    const button=[...document.querySelectorAll("button")].find(el=>el.textContent.trim()===label || el.title===label);
+    const button=[...document.querySelectorAll("button")].find(el=>el.textContent.trim()===label || el.title===label || el.getAttribute("aria-label")===label);
     assert.ok(button,label);
     await act(async()=>button.click());
   };
@@ -146,16 +146,45 @@ test("guest controls require login, then restore the editable design without a g
     assert.equal(accessories.textContent,"Accessories");
     assert.equal(accessories.getAttribute("aria-haspopup"),"dialog");
     await act(async()=>more.click());
-    const menu=mobileBar.querySelector('[role="dialog"]');
+    const menu=document.querySelector('[role="dialog"][aria-label="All tools"]');
+    assert.ok(menu);
+    assert.equal(menu.querySelector('[data-tool="open-pack"]'),null);
+    assert.ok(menu.querySelector('[data-tool="trim-Shoes"]'));
     const menuClick=async label=>{
       const button=[...menu.querySelectorAll("button")].find(b=>b.textContent.trim()===label);
       assert.ok(button,label);
       await act(async()=>button.click());
     };
-    await menuClick("Favourites");
-    await menuClick("Eraser");
-    await menuClick("Done");
-    assert.equal(menu.querySelector('[aria-label="Favourites"] button').textContent,"Eraser");
+    await menuClick("Effects");
+    assert.ok(menu.querySelector('[data-tool="open-shading"]'));
+    assert.equal(menu.querySelector('[data-tool="eraser"]'),null);
+    await menuClick("Effects");
+    await act(async()=>menu.querySelector('[aria-label="Pin Eraser"]').click());
+    assert.equal(menu.querySelector('[aria-label="Quick access"] button').textContent,"Eraser");
+    assert.ok(mobileBar.querySelector('[title="Pinned - Eraser"]'));
+    await menuClick("Hide shortcuts");
+    assert.equal(mobileBar.querySelector('[aria-label="Quick access"]'),null);
+    await menuClick("Show shortcuts");
+    const beforeMode=store.getState();
+    await menuClick("Beginner");
+    assert.ok(menu.querySelector('[data-tool="brush"]'));
+    assert.equal(menu.querySelector('[data-tool="open-clone"]'),null);
+    assert.equal(menu.querySelector('[data-tool="open-pack"]'),null);
+    assert.equal(store.getState().fill.stayInside,"auto");
+    assert.equal(JSON.parse(sessionStorage.getItem("dby:editor-tools:guest")).beginner,true);
+    await menuClick("Advanced");
+    assert.ok(menu.querySelector('[data-tool="open-clone"]'));
+    assert.equal(store.getState().objects,beforeMode.objects);
+    assert.equal(store.getState().history,beforeMode.history);
+    assert.equal(store.getState().persistence.dirty,beforeMode.persistence.dirty);
+    assert.equal(store.getState().fill.stayInside,beforeMode.fill.stayInside);
+    await menuClick("Expand");
+    assert.ok(menu.classList.contains("h-[94dvh]"));
+    await menuClick("Shrink");
+    assert.ok(menu.classList.contains("h-[64dvh]"));
+    await menuClick("Assistant tips on");
+    assert.equal(JSON.parse(sessionStorage.getItem("dby:editor-tools:guest")).coach,false);
+    await menuClick("Assistant tips off");
     await menuClick("Floating undo off");
     assert.ok(document.querySelector('[aria-label="Floating history"]'));
     const grid=[...menu.querySelectorAll("button")].find(button=>button.textContent==="Grid");
@@ -167,6 +196,7 @@ test("guest controls require login, then restore the editable design without a g
     const preferences=JSON.parse(sessionStorage.getItem("dby:editor-tools:guest"));
     assert.deepEqual(preferences.favourites,["eraser"]);
     assert.equal(preferences.recent[0],"pan");
+    assert.equal(preferences.coach,true);
     assert.equal(preferences.floating,true);
     assert.equal(preferences.penOnly,true);
     assert.equal(more.getAttribute("aria-expanded"),"false");
@@ -218,6 +248,11 @@ test("guest controls require login, then restore the editable design without a g
     assert.equal(document.querySelector('[aria-label="Floating history"]'),null);
     assert.equal(document.querySelector('[title^="Stylus only"]').getAttribute("aria-pressed"),"false");
     assert.deepEqual(JSON.parse(localStorage.getItem("dby:editor-tools:creator:creator-1")).favourites,[]);
+    await act(async()=>document.querySelector('nav [data-guide="more-tools"]').click());
+    const creatorTools=document.querySelector('[role="dialog"][aria-label="All tools"]');
+    assert.ok(creatorTools.querySelector('[data-tool="open-pack"]'));
+    assert.equal(creatorTools.querySelector('[aria-label="Pin Eraser"]').getAttribute("aria-pressed"),"false");
+    await act(async()=>creatorTools.querySelector('[aria-label="Close tools"]').click());
     assert.ok(document.querySelector('nav [data-guide="accessories"]'));
     await click("Learn Fashion Editor");
     assert.match(document.querySelector(".dby-help").textContent,/Preview with AI/);
@@ -305,7 +340,11 @@ test("guest controls require login, then restore the editable design without a g
       put:async row=>library.set(row.key,row),
       get:async key=>library.get(key)
     });
-    await click("Design library");
+    await act(async()=>document.querySelector('nav [data-guide="more-tools"]').click());
+    const designerTools=document.querySelector('[role="dialog"][aria-label="All tools"]');
+    assert.ok(designerTools);
+    assert.equal(designerTools.querySelector('[data-tool="open-pack"]'),null);
+    await act(async()=>designerTools.querySelector('[data-tool="open-library"]').click());
     const inputName=document.querySelector('[aria-label="Library name"]');
     await act(async()=>{
       Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set.call(inputName,"Collar");
