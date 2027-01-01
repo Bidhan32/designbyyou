@@ -527,6 +527,7 @@ export function createDefaultLayer(
                 1
             ),
 
+        blendStrength: Number.isFinite(overrides.blendStrength) ? clamp(overrides.blendStrength,0,1) : 1,
         blendMode:
             BLEND_MODES.includes(
                 overrides.blendMode
@@ -4971,6 +4972,8 @@ export const useFashionEditorStore =
                                                             1
                                                         ),
 
+                                                    blendStrength: Number.isFinite(updates.blendStrength)
+                                                        ? clamp(updates.blendStrength,0,1) : item.blendStrength??1,
                                                     blendMode:
                                                         BLEND_MODES.includes(
                                                             updates.blendMode

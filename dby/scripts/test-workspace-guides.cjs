@@ -12,7 +12,7 @@ test("offline editor answers route to the correct texture, clone and blend guide
   new Function("module",result.outputFiles[0].text)(mod);
   const topics=["inside","ruffles","clone","textures","blending","finishes","mask","fabrics","shade"].map(id=>({id}));
   const samples=[["inside","Brush goes outside fabric"],["inside","rang bahira jancha"],["inside","रङ बाहिर गयो"],["ruffles","How do I add ruffles with velvet finish?"],["ruffles","frill kasari rakhne?"],["ruffles","\u0930\u092b\u0932"],["clone","How to clone a fabric texture?"],["textures","Adjust perspective on denim"],
-    ["finishes","Silk sheen"],["blending","Advanced blend modes"],["fabrics","Fabric finish"]];
+    ["finishes","Silk sheen"],["blending","Advanced blend modes"],["blending","Blend strength kasari milauchha?"],["textures","Denim preset"],["textures","Fit print to selection"],["textures","Follow folds"],["fabrics","Fabric finish"]];
   for(const [guide,question] of samples){
     for(const lang of ["en","mixed","ne"]){
       const reply=mod.exports.localReply(question,topics,lang,null,"editor");

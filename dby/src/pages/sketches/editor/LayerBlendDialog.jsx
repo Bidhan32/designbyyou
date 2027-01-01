@@ -18,6 +18,8 @@ export default function LayerBlendDialog({session,onClose,onApply}){
   const main=useRef(null),tiles=useRef(new Map());
   const [mode,setMode]=useState(layer.blendMode);
   const [opacity,setOpacity]=useState(layer.opacity);
+  const [strength,setStrength]=useState(layer.blendStrength??1);
+  const [samples,setSamples]=useState({opacity,strength});
   const [before,setBefore]=useState(false);
   const [group,setGroup]=useState("All");
   const [error,setError]=useState("");
@@ -25,14 +27,15 @@ export default function LayerBlendDialog({session,onClose,onApply}){
   const selected=blendOptions.find(item=>item.id===mode)||blendOptions[0];
   const displayed=before?layer.blendMode:mode;
   const alpha=before?layer.opacity:opacity;
-  const ready=rendered?.mode===displayed && rendered.opacity===alpha;
+  const amount=before?(layer.blendStrength??1):strength;
+  const ready=rendered?.mode===displayed && rendered.opacity===alpha && rendered.strength===amount;
 
   useEffect(()=>{
     // Render only the latest slider position per frame.
     const frame=requestAnimationFrame(()=>{
       try{
-        paint(main.current,captureBlend(node,capture,displayed,alpha,900));
-        setRendered({mode:displayed,opacity:alpha});
+        paint(main.current,captureBlend(node,capture,displayed,alpha,window.innerWidth<600?640:900,amount));
+        setRendered({mode:displayed,opacity:alpha,strength:amount});
         setError("");
       }catch{
         setRendered(null);
@@ -40,16 +43,24 @@ export default function LayerBlendDialog({session,onClose,onApply}){
       }
     });
     return ()=>cancelAnimationFrame(frame);
-  },[node,capture,displayed,alpha]);
+  },[node,capture,displayed,alpha,amount]);
 
   useEffect(()=>{
-    // Keep samples at full strength for comparison, even on a transparent layer.
+    // Keep the main preview live while a drag settles before rebuilding thumbnails.
+    if(samples.opacity===opacity && samples.strength===strength)return;
+    const timer=setTimeout(()=>setSamples({opacity,strength}),150);
+    return ()=>clearTimeout(timer);
+  },[opacity,strength,samples]);
+
+  useEffect(()=>{
+    // Repaint visible samples with the same settings as the main preview.
+    for(const tile of tiles.current.values()){delete tile.dataset.ready;tile.hidden=false;}
     // Yield between renders so a long document doesn't block touch input.
-    let frame;
+    let frame,disposed=false;
     const pending=new Set();
     const modes=blendOptions.filter(item=>group==="All"||item.group===group);
     function queue(item){
-      if(!item || tiles.current.get(item.id)?.dataset.ready)return;
+      if(disposed || !item || tiles.current.get(item.id)?.dataset.ready)return;
       pending.add(item);
       if(frame==null)frame=requestAnimationFrame(next);
     }
@@ -61,7 +72,7 @@ export default function LayerBlendDialog({session,onClose,onApply}){
       const tile=tiles.current.get(item.id);
       if(tile && !tile.dataset.ready){
         try{
-          paint(tile,captureBlend(node,capture,item.id,1,144));
+          paint(tile,captureBlend(node,capture,item.id,samples.opacity,144,samples.strength));
           tile.dataset.ready="true";
         }catch{ tile.hidden=true; }
       }
@@ -80,11 +91,11 @@ export default function LayerBlendDialog({session,onClose,onApply}){
       },{root:tiles.current.get(modes[0].id)?.parentElement.parentElement,rootMargin:"80px"});
       for(const tile of lookup.keys())if(tile)observer.observe(tile);
     }else modes.forEach(queue);
-    return ()=>{observer?.disconnect();cancelAnimationFrame(frame);};
-  },[node,capture,group]);
+    return ()=>{disposed=true;observer?.disconnect();cancelAnimationFrame(frame);};
+  },[node,capture,group,samples]);
 
   function apply(){
-    if(!onApply(mode,opacity))setError("The layer changed. Close and reopen blending to try again.");
+    if(!onApply(mode,opacity,strength))setError("The layer changed. Close and reopen blending to try again.");
   }
   return <div className="fixed inset-0 z-[210] grid place-items-center bg-black/70 sm:p-3">
     <section role="dialog" aria-modal="true" aria-label="Layer blending" tabIndex={-1} ref={panel}
@@ -106,16 +117,23 @@ export default function LayerBlendDialog({session,onClose,onApply}){
             <strong aria-live="polite" className="text-sm">{blendName(displayed)} · {Math.round(alpha*100)}%</strong>
             <div className="flex gap-1">
               <button type="button" className={button} aria-pressed={before} onClick={()=>setBefore(!before)}>{before?"Show preview":"Compare original"}</button>
-              <button type="button" className={button} onClick={()=>{setBefore(false);setMode(layer.blendMode);setOpacity(layer.opacity);}}>Reset</button>
+              <button type="button" className={button} onClick={()=>{setBefore(false);setMode(layer.blendMode);setOpacity(layer.opacity);setStrength(layer.blendStrength??1);}}>Reset</button>
             </div>
           </div>
-          <label className="flex items-center gap-3 text-sm">Opacity
+          <div className="grid grid-cols-2 gap-3 text-xs">
+          <label className="min-w-0">Blend strength {Math.round(strength*100)}%
+            <input aria-label="Layer blend strength" type="range" min="0" max="100" value={Math.round(strength*100)}
+              disabled={mode==="source-over"} className="block h-11 w-full min-w-0 accent-current"
+              onChange={e=>{setBefore(false);setStrength(+e.target.value/100);}}/>
+          </label>
+          <label className="min-w-0">Opacity {Math.round(opacity*100)}%
             <input type="range" min="0" max="100" value={Math.round(opacity*100)}
-              className="h-11 min-w-0 flex-1 accent-current"
+              className="block h-11 w-full min-w-0 accent-current"
               onChange={e=>{setBefore(false);setOpacity(+e.target.value/100);}}/>
           </label>
+          </div>
           {error?<p role="alert" className="text-sm text-red-500">{error}</p>:
-            <p className="min-h-8 text-xs text-muted [@media(max-height:420px)]:hidden">
+            <p className="min-h-8 text-xs text-muted [@media(max-height:650px)]:hidden">
               {before?"Showing the original layer settings.":!hasBase?"Place this layer above visible artwork to see the blend effect.":selected.hint}
             </p>}
         </div>
@@ -125,7 +143,7 @@ export default function LayerBlendDialog({session,onClose,onApply}){
               {groups.map(name=><option key={name}>{name}</option>)}
             </select>
           </label>
-          <p className="text-xs text-muted">Samples at 100% opacity</p>
+          <p className="text-xs text-muted">Samples at {Math.round(opacity*100)}% opacity and {Math.round(strength*100)}% strength</p>
           <div data-guide="blend-options" role="group" aria-label="Blend modes" className="grid min-h-0 grid-cols-3 auto-rows-max gap-2 overflow-y-auto overscroll-contain">
             {blendOptions.filter(item=>group==="All"||item.group===group).map(item=>
               <button key={item.id} type="button" className="flex min-w-0 flex-col items-center gap-1 rounded-lg border border-line bg-subtle p-1 text-xs font-semibold [overflow-wrap:anywhere] aria-pressed:border-action aria-pressed:bg-action aria-pressed:text-on-action"

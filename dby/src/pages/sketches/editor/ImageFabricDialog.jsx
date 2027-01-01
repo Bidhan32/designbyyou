@@ -7,7 +7,10 @@ import { fabricTile } from "./maskTile";
 import { IMAGE_FILE_ACCEPT } from "../tools/ImageTool";
 import MaskLayers, {useMaskLayers} from "./MaskLayers";
 import { textileTile } from "../brushes/TextileBrush";
-import { drawFabricLayers, imageFile, silhouette } from "./imageFabric";
+import { drawFabricLayers, imageFile } from "./imageFabric";
+import {photoParts} from "./detectPhotoParts";
+import {garmentMark,selectionFrame} from "./fabricFit";
+import FabricPresets from "./FabricPresets";
 import FabricPicker from "./FabricPicker";
 import TextureControls,{TextureCorners} from "./TextureControls";
 
@@ -23,7 +26,7 @@ function styleName(s){
   const base=s.weave || (s.originalGrain?"Original":s.fabric?.id || (s.tile?"Uploaded fabric":"Solid "+s.colour));
   return [base,s.finishEffect,s.noise?"Noise":null].filter(Boolean).join(" + ");
 }
-const emptyLayer=()=>({marks:[],settings:{tile:null,colour:"#178f82",scale:22,angle:0,x:0,y:0,opacity:100,shade:true,lighting:"natural",shadows:90,highlights:65}});
+const emptyLayer=()=>({marks:[],settings:{tile:null,colour:"#178f82",scale:22,angle:0,x:0,y:0,opacity:100,shade:true,lighting:"natural",shadows:90,highlights:65,foldDetail:45,drape:25}});
 async function restoreLayer({marks,settings,hidden}){
   const restore=src=>{
     if(!/^data:image\//i.test(src)) throw new Error("Invalid layer image");
@@ -43,6 +46,7 @@ function saveLayer({marks,settings,hidden}){
 export default function ImageFabricDialog({uploads,owner,source,saved,onClose,onApply,placeCopy=false}){
   const canvas=useRef(null), pen=useRef(null), library=useRef(null), fabric=useRef(null);
   const [image,setImage]=useState(null);
+  const [split,setSplit]=useState(null);
   const [expanded,setExpanded]=useState(false);
   const stack=useMaskLayers(emptyLayer);
   const {layers,index,active,setLayers}=stack;
@@ -63,7 +67,37 @@ export default function ImageFabricDialog({uploads,owner,source,saved,onClose,on
   const [error,setError]=useState("");
 
   const dialog=useModalFocus(true, expanded ? ()=>setExpanded(false) : onClose, !busy);
+  const [fit,setFit]=useState(null);
+  const fitting=!!fit && fit.marks===marks && fit.image===image && fit.index===index && !active.hidden;
+  function detect(automatic){
+    if(image&&!active.hidden)setFit({marks,image,index,automatic});
+  }
+  useEffect(()=>{
+    if(!fit)return;
+    if(!fitting){setFit(null);return;}
+    let live=true;
+    photoParts(image).then(result=>{
+      if(!live)return;
+      const mark=garmentMark(result,fit.automatic);
+      if(!mark){
+        setError(result?"Multiple outfits found. Choose a Smart region or draw an outline.":"No clear garment found. Draw an outline or brush the fabric area.");
+        return;
+      }
+      const frame=settings.placement==="single"?selectionFrame(image,[mark]):null;
+      setLayers(old=>old.map((layer,i)=>i!==index||layer.marks!==fit.marks||layer.hidden?layer:{
+        ...layer,marks:[mark],settings:{...layer.settings,
+          unpainted:!layer.settings.tile&&!layer.settings.weave,
+          ...(layer.settings.placement==="single"&&!layer.settings.frame?{frame}:{})}
+      }));
+      setMode("brush");
+      setError("");
+    }).catch(()=>{if(live)setError("Detection unavailable. Draw an outline or brush the area.");})
+      .finally(()=>{if(live)setFit(null);});
+    return ()=>{live=false;};
+  },[fit,fitting,image,index,setLayers,settings.placement]);
   const change=patch=>{
+    if((patch.tile||patch.weave)&&!marks.length)detect(true);
+    if(patch.placement==="single"&&!settings.frame&&marks.length)patch={...patch,frame:selectionFrame(image,marks)};
     if(Object.hasOwn(patch,"tile") && !patch.tile && !patch.weave && mode==="perspective")setMode("brush");
     stack.change(old=>({settings:{...old.settings,
       ...(Object.hasOwn(patch,"tile") ? {unpainted:false,weave:null,originalGrain:false} : {}),
@@ -71,6 +105,7 @@ export default function ImageFabricDialog({uploads,owner,source,saved,onClose,on
   };
   function selectRegion(){
     pen.current=null;
+    setSplit(null);
     setMode("brush");
     setError("");
     canvas.current?.closest("[data-mask-stage]")?.scrollIntoView({block:"center"});
@@ -98,11 +133,14 @@ export default function ImageFabricDialog({uploads,owner,source,saved,onClose,on
       const c=canvas.current;
       if(!c)return;
       const {image,layers,index,perspective}=latest.current;
-      const ratio=Math.min(1,(perspective?768:1536)/Math.max(image.width,image.height));
+      const draped=layers.some(({marks,hidden,settings:s})=>!hidden&&marks.length&&s.shade&&s.lighting==="natural"&&s.drape>0&&(s.tile||s.weave));
+      const maxEdge=perspective?768:draped?(window.innerWidth<768?768:1024):1536;
+      const ratio=Math.min(1,maxEdge/Math.max(image.width,image.height));
       const w=Math.max(1,Math.round(image.width*ratio)),h=Math.max(1,Math.round(image.height*ratio));
       if(c.width!==w)c.width=w;
       if(c.height!==h)c.height=h;
-      drawFabricLayers(c,image,layers,index);
+      try{drawFabricLayers(c,image,layers,index);}
+      catch{setError("Could not preview this fabric. Try a smaller texture or a different image.");return;}
       const mini=mobilePreview.current;
       if(mini?.offsetWidth){
         const ctx=mini.getContext("2d");
@@ -114,7 +152,7 @@ export default function ImageFabricDialog({uploads,owner,source,saved,onClose,on
   },[image,layers,index,perspective,expanded]);
   useEffect(()=>()=>{cancelAnimationFrame(frame.current);frame.current=null;},[]);
   function append(event,start){
-    if(mode==="perspective" || !image || active.hidden || busy || (start && event.button!==0) || !event.isPrimary || (!start && pen.current!==event.pointerId))return;
+    if(split!==null || mode==="perspective" || !image || active.hidden || busy || (start && event.button!==0) || !event.isPrimary || (!start && pen.current!==event.pointerId))return;
     if(start){
       pen.current=event.pointerId;
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -186,11 +224,25 @@ export default function ImageFabricDialog({uploads,owner,source,saved,onClose,on
             <label className="flex items-center gap-1">Colour<input type="color" className="h-11 w-11" value={settings.colour} onChange={e=>change({colour:e.target.value,tile:null,fabric:null})}/></label>
             <button type="button" className={control} onClick={()=>fabric.current?.scrollIntoView({block:"start"})}>Edit style</button>
           </div>}
+          <div className="flex items-center gap-2 text-xs">
+            <button type="button" className={control} disabled={busy||!image||perspective}
+              aria-pressed={split!==null} onClick={()=>setSplit(split===null?50:null)}>
+              {split===null?"Compare original":"Resume editing"}
+            </button>
+            {split!==null&&<label className="flex min-w-0 flex-1 items-center gap-1">Before
+              <input className="h-11 min-w-0 flex-1 accent-action" type="range" min="0" max="100"
+                aria-label="Before and after split" value={split} onChange={e=>setSplit(+e.target.value)}/>After
+            </label>}
+          </div>
           {active.hidden && <p className="text-xs" role="status">Show layer {index+1} to draw on it.</p>}
           <MaskViewport compact expanded={expanded} setExpanded={setExpanded}
             onRollback={()=>{pen.current=null;setLayers(layers);}}>
           <div className="relative mx-auto w-fit max-w-full">
           <canvas style={expanded?{maxHeight:"max(160px,calc(100dvh - 270px))"}:undefined} ref={canvas} aria-label="Draw fabric selection" className="mx-auto block max-h-[45dvh] max-w-full touch-none bg-white md:max-h-[min(55dvh,max(112px,calc(100dvh-280px)))]" onPointerDown={e=>append(e,true)} onPointerMove={e=>append(e,false)} onLostPointerCapture={()=>{pen.current=null;}}/>
+          {split!==null&&image&&<div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+            <img alt="" src={image.src} className="absolute inset-0 h-full w-full bg-white" style={{clipPath:"inset(0 "+(100-split)+"% 0 0)"}}/>
+            <span className="absolute inset-y-0 w-0.5 bg-white shadow-[0_0_3px_black]" style={{left:split+"%"}}/>
+          </div>}
           {perspective && !busy && <TextureCorners settings={settings} change={change}/>}
           </div>
           </MaskViewport>
@@ -201,14 +253,22 @@ export default function ImageFabricDialog({uploads,owner,source,saved,onClose,on
             onClick={()=>canvas.current?.closest("[data-mask-stage]")?.scrollIntoView({block:"center"})}>
             <canvas ref={mobilePreview} width={320} height={160} aria-hidden="true" className="h-[min(14dvh,80px)] w-auto max-w-[60%] object-contain"/>View full preview
           </button>}
-          <div data-guide="mask-layers" ref={library}><MaskLayers stack={stack} onSwitch={()=>{pen.current=null;setMode("outline");setError("");}}
+          <div data-guide="mask-layers" ref={library}><MaskLayers stack={stack} onSwitch={()=>{pen.current=null;setSplit(null);setMode("outline");setError("");}}
             label={({settings:s,marks})=>marks[0]?.region || styleName(s)}/></div>
+          <FabricPresets selected={settings.fabric?.id} change={change} disabled={active.hidden||incomplete}/>
           {image && <SmartParts image={image} stack={stack} createLayer={emptyLayer} onSelect={selectRegion} disabled={busy || unfinished>=0}/>}
           <div className="flex flex-wrap gap-1">
-            <button type="button" className={control} onClick={()=>{stack.change({marks:[{type:"auto",mask:silhouette(image)}],settings:{...settings,unpainted:false}});setMode("brush");}}>Detect garment</button>
+            <button type="button" className={control} disabled={fitting||active.hidden||incomplete}
+              onClick={()=>detect(false)}>Detect garment</button>
+            {textured&&marks.length>0&&<button type="button" className={control} disabled={active.hidden||incomplete}
+              onClick={()=>{
+                const frame=selectionFrame(image,marks);
+                if(!frame)return setError("Select a larger fabric area first.");
+                change({placement:"single",frame});setError("");
+              }}>Fit print to selection</button>}
             <button type="button" className={control} onClick={()=>{stack.change({marks:[{type:"all"}],settings:{...settings,unpainted:false}});setMode("erase");}}>Entire image</button>
           </div>
-          <p className="text-xs text-muted">Detection works best on plain backgrounds. Check the edges with Brush and Erase. Entire image includes the background.</p>
+          <p className="text-xs text-muted">Choose fabric on an empty layer to detect clothing automatically. Check edges with Brush and Erase. Entire image includes the background.</p>
           <div ref={fabric} className="space-y-2 border-t border-line pt-3">
           <h3 className="font-semibold">{marks[0]?.region || "Layer "+(index+1)} style</h3>
           {styles.length>0 && <label className="block text-xs">Copy style from
@@ -228,7 +288,7 @@ export default function ImageFabricDialog({uploads,owner,source,saved,onClose,on
             onClick={()=>change({tile:null,fabric:null,colour:settings.colour})}>Use solid colour</button>
           </div>
           <TextureControls settings={settings} change={change} canEdit={!!marks.length&&!active.hidden&&!incomplete}
-            edit={()=>{setMode("perspective");canvas.current?.closest("[data-mask-stage]")?.scrollIntoView({block:"center"});}}/>
+            edit={()=>{setSplit(null);setMode("perspective");canvas.current?.closest("[data-mask-stage]")?.scrollIntoView({block:"center"});}}/>
         <FabricPicker uploads={uploads} owner={owner} key={index} selected={settings.fabric} onChoose={(fabric,tile)=>{
             change({fabric,tile}); setError("");
           }}/>
@@ -241,7 +301,7 @@ export default function ImageFabricDialog({uploads,owner,source,saved,onClose,on
             </select>
           </label>}
           {[
-            ...(!settings.originalGrain && lighting==="natural" ? [["shadows","Shadows",0,100,90],["highlights","Highlights",0,100,65]] : []),
+            ...(!settings.originalGrain && lighting==="natural" ? [["shadows","Shadows",0,100,90],["highlights","Highlights",0,100,65],["foldDetail","Fold detail",0,100,0],...(textured?[["drape","Follow folds",0,100,0]]:[])] : []),
             ["opacity","Opacity",5,100],
             ...(textured && settings.placement!=="single" ? [["scale","Repeat size",3,100],["angle","Rotation",-180,180],["x","Horizontal offset",-100,100],["y","Vertical offset",-100,100]] : [])
           ].map(([key,label,min,max,fallback])=><label className="block" key={key}>
@@ -253,10 +313,11 @@ export default function ImageFabricDialog({uploads,owner,source,saved,onClose,on
         </fieldset>
       </div>
       <div className="grid grid-cols-2 gap-2 border-t border-line p-2 pb-[max(.5rem,env(safe-area-inset-bottom))]">
+        {fitting&&<p role="status" className="col-span-2 text-xs">Finding clothing. Draw a selection to take over.</p>}
         {unfinished>=0 && <p className="col-span-2 text-xs">Finish or clear the outline on layer {unfinished+1}.</p>}
         {error && <p role="alert" className="col-span-2 text-sm text-red-600">{error}</p>}
         <label data-guide="fabric" className={control+" flex cursor-pointer items-center justify-center focus-within:ring-2"}>{settings.tile?"Change fabric":"Choose fabric"}<input type="file" className="sr-only" disabled={busy || !image} accept={IMAGE_FILE_ACCEPT} onChange={e=>{choose(e.target.files?.[0]);e.target.value="";}}/></label>
-        <button type="button" className={control+" bg-action text-on-action"} disabled={busy || !image || (!saved && !layers.some(l=>l.marks.length)) || unfinished>=0} data-guide="mask-apply" onClick={apply}>{busy?"Working…":placeCopy?"Place copy":"Apply"}</button>
+        <button type="button" className={control+" bg-action text-on-action"} disabled={busy || fitting || !image || (!saved && !layers.some(l=>l.marks.length)) || unfinished>=0} data-guide="mask-apply" onClick={apply}>{busy?"Working…":placeCopy?"Place copy":"Apply"}</button>
       </div>
     </section>
   </div>;

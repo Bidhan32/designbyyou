@@ -1,5 +1,5 @@
 import {SceneCanvas} from "konva/lib/Canvas";
-import {blendSource,isAdvanced} from "./advancedBlend.js";
+import {blendSource,isAdvanced,blendAmount} from "./advancedBlend.js";
 
 const scratch=new WeakMap();
 const side=1536;
@@ -14,6 +14,8 @@ export function installAdvancedLayer(group){
     const custom=isAdvanced(mode);
     const operation=group.globalCompositeOperation();
     const opacity=group.opacity();
+    const strength=blendAmount(group.getAttr("blendStrength"));
+    const native=!custom&&operation!=="source-over"&&strength===1;
     if(!canvas||!group.isVisible()||(!custom&&operation==="source-over"&&opacity===1))
       return original.call(group,canvas,top,buffer);
     const dest=canvas.getContext()._context;
@@ -47,7 +49,7 @@ export function installAdvancedLayer(group){
           original.call(group,surface,top,buffer);
         }finally{ctx.restore();}
         try{
-          if(custom)blendSource(ctx,dest,mode,x,y,w,h);
+          if(custom||(!native&&operation!=="source-over"))blendSource(ctx,dest,custom?mode:operation,x,y,w,h,strength);
         }catch(error){
           // A cross-origin reference can block pixel reads. Keep the artwork
           // visible with normal compositing, and discard any tainted buffer.
@@ -58,7 +60,7 @@ export function installAdvancedLayer(group){
         try{
           dest.resetTransform();
           dest.globalAlpha=opacity;
-          dest.globalCompositeOperation=custom?"source-over":operation;
+          dest.globalCompositeOperation=native?operation:"source-over";
           dest.drawImage(ctx.canvas,0,0,w,h,x,y,w,h);
         }finally{dest.restore();}
       }

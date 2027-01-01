@@ -121,3 +121,34 @@ test("fabric finishes are distinct, reversible, clipped and reproducible",()=>{
     assert.notEqual(render({textureBlend:"linear-burn"}),plain);
   }finally{delete globalThis.document;}
 });
+
+test("blend strength interpolates colours independently of coverage on layers and fabric",()=>{
+  const root=new Konva.Group(),group=new Konva.Group();
+  const colour="#b58532",background="#5993aa";
+  root.add(new Konva.Rect({width:10,height:8,fill:background}),group);
+  group.add(new Konva.Rect({width:20,height:8,fill:colour}));
+  const cleanup=installAdvancedLayer(group);
+  const capture=()=>root.toCanvas({x:0,y:0,width:20,height:8,pixelRatio:1});
+  const base=createCanvas(20,8),ctx=base.getContext("2d");
+  ctx.fillStyle=background;ctx.fillRect(0,0,10,8);
+  globalThis.document={createElement:()=>createCanvas(1,1)};
+  try{
+    const normal=captureBlend(group,capture,"source-over",.6,20);
+    for(const {id} of blendOptions){
+      const full=captureBlend(group,capture,id,.6,20);
+      for(const strength of [0,.35,1]){
+        const partial=captureBlend(group,capture,id,.6,20,strength);
+        const fabric=createCanvas(20,8);
+        drawFabricLayers(fabric,base,[{marks:[{type:"all"}],settings:{
+          colour,opacity:60,textureBlend:id,blendStrength:strength
+        }}]);
+        const expected=pixel(normal,4).map((v,i)=>v+(pixel(full,4)[i]-v)*strength);
+        for(const canvas of [partial,fabric]){
+          assert.ok(pixel(canvas,4).every((n,i)=>Math.abs(n-expected[i])<=2),id+" "+strength);
+        }
+        assert.deepEqual(pixel(partial,15),pixel(normal,15));
+        assert.equal(pixel(fabric,15)[3],0);
+      }
+    }
+  }finally{cleanup();root.destroy();delete globalThis.document;}
+});

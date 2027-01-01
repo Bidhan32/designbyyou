@@ -35,6 +35,13 @@ export default function SmartParts({image,stack,createLayer,onSelect,disabled}){
         layer.marks=[{type:"auto",region:name,mask:partMask(result,id)}];
         return layer;
       });
+      // Keep a fabric chosen before the user disambiguated multiple outfits.
+      if(parts.length===1&&!stack.active.marks.length&&!stack.active.hidden&&
+        (stack.active.settings.tile||stack.active.settings.weave)){
+        stack.change({marks:additions[0].marks});
+        onSelect();
+        return;
+      }
       const pristine=stack.layers.length===1 && !stack.active.marks.length && !stack.active.hidden &&
         JSON.stringify(stack.active.settings)===JSON.stringify(createLayer().settings);
       const base=pristine ? [] : stack.layers;

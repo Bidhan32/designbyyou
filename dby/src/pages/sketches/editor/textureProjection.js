@@ -34,11 +34,12 @@ function texturePixels(tile){
   return pixels;
 }
 
-export function projectTexture(ctx,settings){
+export function projectTexture(ctx,settings,field){
   const {width:w,height:h}=ctx.canvas;
   const {width:tw,height:th,data:src}=texturePixels(settings.tile);
   const [a,b,c,d,e,f,g,k,l]=inverseFrame(settings.frame);
   const single=settings.placement==="single";
+  const bend=field&&settings.drape>0?Math.min(100,settings.drape)/100:0;
   const angle=(settings.angle||0)*Math.PI/180;
   const cos=Math.cos(angle),sin=Math.sin(angle);
   const size=Math.max(w,h)*Math.max(3,settings.scale||22)/100;
@@ -54,6 +55,12 @@ export function projectTexture(ctx,settings){
         const x=(i+.5)/w,z=g*x+k*y+l;
         let u=(a*x+b*y+c)/z,v=(d*x+e*y+f)/z;
         if(u<0||v<0||u>1||v>1||!Number.isFinite(u+v)){out[n+3]=0;continue;}
+        // Warp only the print coordinates, keeping the original mask fixed.
+        if(bend){
+          u+=field(i,row+j,1)*bend*.018;
+          v+=field(i,row+j,2)*bend*.018;
+          u=Math.max(0,Math.min(1,u));v=Math.max(0,Math.min(1,v));
+        }
         if(!single){
           const px=(u-ox)*w,py=(v-oy)*h;
           u=(cos*px+sin*py)/size;

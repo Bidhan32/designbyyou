@@ -11779,8 +11779,8 @@ function FashionEditor({ guest = false, designer = false }) {
         onPack={!designer&&objectCount?()=>{setLibraryOpen(false);openDesignWorkspace(false,true);}:null}/>}
       {blendSession && !projectLoading && <LayerBlendDialog session={blendSession}
         onClose={()=>setBlendSession(null)}
-        onApply={(mode,opacity)=>{
-          if(!commitBlend(useFashionEditorStore.getState(),blendSession.layer,mode,opacity))return false;
+        onApply={(mode,opacity,strength)=>{
+          if(!commitBlend(useFashionEditorStore.getState(),blendSession.layer,mode,opacity,strength))return false;
           setBlendSession(null);
           return true;
         }}/>}

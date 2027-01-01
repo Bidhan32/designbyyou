@@ -49,6 +49,14 @@ test("modes match the store and a single edit survives undo, redo and project re
   state().redo();
   state().loadProject(JSON.parse(JSON.stringify(state().getProjectData({compact:true}))));
   assert.deepEqual(values(),["linear-dodge",0.47]);
+  assert.equal(commitBlend(state(),state().layers[0],"multiply",.47,.35),true);
+  assert.equal(state().layers[0].blendStrength,.35);
+  state().undo();
+  assert.equal(state().layers[0].blendStrength,1);
+  state().redo();
+  state().loadProject(JSON.parse(JSON.stringify(state().getProjectData({compact:true}))));
+  assert.equal(state().layers[0].blendStrength,.35);
+  assert.equal(state().layers[0].opacity,.47);
   state().updateLayer("art",{locked:true});
   assert.equal(commitBlend(state(),state().layers[0],"screen",1),false);
 });
@@ -106,6 +114,20 @@ test("gallery renders all samples, compares the original and applies only on req
   await click("Overlay");
   assert.equal(button("Apply").disabled,true);
   await flush();
+  const slider=document.querySelector('[aria-label="Layer blend strength"]');
+  await act(async()=>{
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set.call(slider,42);
+    slider.dispatchEvent(new window.Event("input",{bubbles:true}));
+  });
+  assert.equal(button("Apply").disabled,true);
+  await flush();
+  assert.equal(node.getAttr("blendStrength"),undefined);
+  assert.equal(sample.dataset.ready,"true","slider input should not invalidate every tile immediately");
+  await act(async()=>{await new Promise(resolve=>setTimeout(resolve,190));});
+  assert.equal(sample.dataset.ready,undefined);
+  notify([{isIntersecting:true,target:sample}]);
+  await flush();
+  assert.equal(sample.dataset.ready,"true");
   await click("Compare original");
   assert.match(document.querySelector("strong").textContent,/Normal/);
   assert.equal(button("Apply").disabled,true);
@@ -113,5 +135,5 @@ test("gallery renders all samples, compares the original and applies only on req
   await flush();
   assert.deepEqual(edits,[]);
   await click("Apply");
-  assert.deepEqual(edits,[["overlay",1]]);
+  assert.deepEqual(edits,[["overlay",1,.42]]);
 });

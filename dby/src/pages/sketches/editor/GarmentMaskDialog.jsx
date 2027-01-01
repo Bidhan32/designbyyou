@@ -90,6 +90,13 @@ export default function GarmentMaskDialog({ uploads, owner, objectId, stacks, te
   const active = parts.find(p => p.id === selected[0]);
 
   const tile = source || null;
+  function chooseFabric(source,fabric){
+    stack.change(layer=>({
+      source,fabric,
+      ...(!layer.source&&!layer.selected.length&&!layer.points.length&&!layer.manualCoverage?{mode:"all"}:{})
+    }));
+    setError("");
+  }
   const clearing=existing.length && stack.layers.every(l=>l.mode!=="all" && !l.source && !l.selected.length && !l.points.length);
   const nextStep = clearing ? "" : !targets.length ? (custom ? "Choose a panel to draw on." : "Select at least one region.")
     : custom && points.length < 3 ? "Draw an outline or tap at least three corners."
@@ -197,8 +204,8 @@ export default function GarmentMaskDialog({ uploads, owner, objectId, stacks, te
         <div className="flex flex-col min-w-0 justify-center gap-2 bg-subtle p-2 md:[@media(min-height:600px)]:gap-3 md:[@media(min-height:600px)]:p-5">
           <div data-guide="coverage" className="grid grid-cols-3 gap-1 sm:flex sm:flex-wrap sm:gap-2">{modes.map(([key,label]) =>
             <button key={key} type="button" disabled={!!busy} className={button} aria-pressed={mode === key}
-              onClick={() => { if (key !== mode) { stack.change({mode:key,selected:[],points:[]}); setZoom(null); setError(""); } }}>{label}</button>)}</div>
-          <p className="text-sm text-muted md:[@media(max-height:480px)]:sr-only">{custom ? "Draw inside one panel or tap to add corners. The outline closes automatically. Drag a point to adjust it." :
+              onClick={() => { if (key !== mode) { stack.change({mode:key,manualCoverage:true,selected:[],points:[]}); setZoom(null); setError(""); }else stack.change({manualCoverage:true}); }}>{label}</button>)}</div>
+          <p className="text-sm text-muted md:[@media(max-height:480px)]:sr-only">{!tile&&!selected.length&&!stack.active.manualCoverage ? "Choose fabric to cover the whole garment, or select a panel first." : custom ? "Draw inside one panel or tap to add corners. The outline closes automatically. Drag a point to adjust it." :
             mode === "parts" ? "Tap each panel you want to cover. Tap again to deselect." : "Fabric will cover every editable panel on both sides."}</p>
           {stack.active.hidden && <p className="text-xs" role="status">Show layer {stack.index+1} to draw on it.</p>}
           <MaskViewport expanded={expanded} setExpanded={setExpanded} focus={zoom} onFit={()=>setZoom(null)}
@@ -269,7 +276,7 @@ export default function GarmentMaskDialog({ uploads, owner, objectId, stacks, te
             </div>
           </div>}
           <div><FabricPicker uploads={uploads} owner={owner} selected={fabric} onChoose={(item,canvas,src)=>{
-            stack.change({source:src||canvas.toDataURL("image/png"),fabric:item}); setError("");
+            chooseFabric(src||canvas.toDataURL("image/png"),item);
           }}/></div>
           <label className="block text-sm">Repeat size · {Math.round(scale*100)}%
             <input type="range" className="h-9 w-full" min=".1" max="3" step=".05" value={scale} onChange={e=>stack.change({scale:+e.target.value})}/>
@@ -292,7 +299,7 @@ export default function GarmentMaskDialog({ uploads, owner, objectId, stacks, te
             <input className="sr-only" type="file" accept={IMAGE_FILE_ACCEPT} onChange={async e=>{
               const file = e.target.files?.[0]; e.target.value = ""; if (!file) return;
               setBusy("Loading…"); setError("");
-              try { stack.change({source:await fabricTile(file),fabric:null}); } catch (err) { setError(err.message); } finally { setBusy(""); }
+              try { chooseFabric(await fabricTile(file),null); } catch (err) { setError(err.message); } finally { setBusy(""); }
             }}/>
           </label>
           <button type="button" data-guide="mask-apply" onClick={apply} disabled={Boolean(nextStep)}

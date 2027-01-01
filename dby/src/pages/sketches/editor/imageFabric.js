@@ -1,9 +1,9 @@
-import {sourceLight,regionTone,lightFabric} from "./fabricLight.js";
+import {sourceLight,regionTone,lightFabric,foldField} from "./fabricLight.js";
 import { isSheer } from "../brushes/TextileBrush.js";
 import {projectTexture,validFrame} from "./textureProjection.js";
 import {applyGrain,wovenTile} from "./textureGrain.js";
 import {finishFabric,hasFinish} from "./fabricFinish.js";
-import {blendSource,isAdvanced} from "../layers/advancedBlend.js";
+import {blendSource,isAdvanced,blendAmount} from "../layers/advancedBlend.js";
 import {blendOptions} from "./blendPreview.js";
 
 const nativeModes=new Set(blendOptions.map(({id})=>id).filter(id=>id!=="source-over"&&!isAdvanced(id)));
@@ -57,6 +57,7 @@ export function drawFabricLayers(canvas,image,layers,active=null){
     buffers.image=image;
     buffers.src=image.src;
     buffers.light=null;
+    buffers.fold=null;
     buffers.prefix=null;
     buffers.tones=new WeakMap();
   }
@@ -129,13 +130,22 @@ function composite(ctx,image,{marks,settings},buffers,w,h,preview,index) {
     if(preview)buffers.tones.set(marks,mid);
   }
   if(natural && mid===null)return;
+  let field;
+  if(natural&&(settings.foldDetail>0||settings.drape>0)){
+    // Retain only the active selection's field across slider changes.
+    if(buffers.fold?.marks===marks&&buffers.fold.light===buffers.light)field=buffers.fold.field;
+    else{
+      field=foldField(paint,buffers.light,mid);
+      if(preview)buffers.fold={marks,light:buffers.light,field};
+    }
+  }
   paint.globalCompositeOperation="source-in";
   paint.fillStyle=settings.colour;
   const tile=wovenTile(settings)||settings.tile;
   if(settings.originalGrain){
     paint.drawImage(ctx.canvas,0,0);
-  }else if(tile && (settings.placement==="single" || validFrame(settings.frame))){
-    projectTexture(paint,{...settings,tile});
+  }else if(tile && (settings.placement==="single" || validFrame(settings.frame) || (field&&settings.drape>0))){
+    projectTexture(paint,{...settings,tile},field);
   }else if(tile){
     const size=Math.max(w,h)*settings.scale/100;
     const fabric=paint.createPattern(tile,"repeat");
@@ -148,7 +158,7 @@ function composite(ctx,image,{marks,settings},buffers,w,h,preview,index) {
   try{
     ctx.globalAlpha=settings.opacity/100;
     if(natural){
-      lightFabric(paint,buffers.light,mid,settings);
+      lightFabric(paint,buffers.light,mid,settings,field);
     }else if(!settings.originalGrain && settings.shade){
       // Shade the fabric before compositing inside the original alpha.
       paint.globalCompositeOperation="multiply";
@@ -167,9 +177,13 @@ function composite(ctx,image,{marks,settings},buffers,w,h,preview,index) {
     }
     if(settings.noise)applyGrain(paint,settings);
     if(hasFinish(settings))finishFabric(paint,buffers.light,settings);
-    if(isAdvanced(settings.textureBlend))blendSource(paint,ctx,settings.textureBlend,0,0,w,h);
+    const amount=blendAmount(settings.blendStrength);
+    const native=nativeModes.has(settings.textureBlend);
+    if(isAdvanced(settings.textureBlend)||(native&&amount<1)){
+      blendSource(paint,ctx,settings.textureBlend,0,0,w,h,amount,native);
+    }
     ctx.globalCompositeOperation="source-atop";
-    if(nativeModes.has(settings.textureBlend))nativeFabric(ctx,layer,buffers,settings.textureBlend,w,h);
+    if(native&&amount===1)nativeFabric(ctx,layer,buffers,settings.textureBlend,w,h);
     else ctx.drawImage(layer,0,0);
   }finally{ctx.restore();}
 }

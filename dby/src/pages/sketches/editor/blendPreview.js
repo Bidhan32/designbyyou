@@ -30,28 +30,32 @@ export const blendName=id=>modes[id]?.[0]||"Normal";
 
 // Use the editor's own draw pass, including nested clips and layers above
 // the target. Restore synchronously before Konva's next animation frame.
-export function captureBlend(node,capture,mode,opacity,edge){
+export function captureBlend(node,capture,mode,opacity,edge,strength=1){
   if(!node?.isVisible() || !Object.hasOwn(modes,mode) ||
     !Number.isFinite(opacity) || opacity<0 || opacity>1)throw Error("Layer unavailable");
   const previous=node.globalCompositeOperation(),alpha=node.opacity();
+  const priorStrength=node.getAttr("blendStrength");
   const priorMode=node.getAttr("advancedBlendMode");
   try{
     node.setAttr("advancedBlendMode",isAdvanced(mode)?mode:null);
     node.globalCompositeOperation(isAdvanced(mode)?"source-over":mode);
+    node.setAttr("blendStrength",strength);
     node.opacity(opacity);
     return capture(null,edge);
   }finally{
+    node.setAttr("blendStrength",priorStrength);
     node.opacity(alpha);
     node.setAttr("advancedBlendMode",priorMode);
     node.globalCompositeOperation(previous);
   }
 }
 
-export function commitBlend(store,layer,mode,opacity){
+export function commitBlend(store,layer,mode,opacity,strength=layer.blendStrength??1){
   const current=store.layers.find(item=>item.id===layer.id);
   if(!current || current!==layer || current.locked || current.visible===false ||
     store.activeLayerId!==layer.id || !Object.hasOwn(modes,mode) ||
     !Number.isFinite(opacity) || opacity<0 || opacity>1)return false;
-  if(current.blendMode===mode && current.opacity===opacity)return true;
-  return store.updateLayer(layer.id,{blendMode:mode,opacity},"Blend layer");
+  if(!Number.isFinite(strength)||strength<0||strength>1)return false;
+  if(current.blendMode===mode && current.opacity===opacity && (current.blendStrength??1)===strength)return true;
+  return store.updateLayer(layer.id,{blendMode:mode,opacity,blendStrength:strength},"Blend layer");
 }

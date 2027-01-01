@@ -331,6 +331,7 @@ function LogicalLayerGroup({
                 opacity
             }
             globalCompositeOperation={isAdvanced(blendMode)?"source-over":blendMode}
+            blendStrength={layer.blendStrength??1}
             advancedBlendMode={isAdvanced(blendMode)?blendMode:null}
             x={
                 numberOr(

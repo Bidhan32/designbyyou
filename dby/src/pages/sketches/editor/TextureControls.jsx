@@ -101,6 +101,12 @@ export default function TextureControls({settings:s,change,edit,canEdit}){
         </optgroup>)}
       </select>
     </label>
+    {s.textureBlend&&s.textureBlend!=="source-over"&&<label className="block text-xs">
+      Blend strength {Math.round((s.blendStrength??1)*100)}%
+      <input type="range" aria-label="Fabric blend strength" min="0" max="100" value={Math.round((s.blendStrength??1)*100)}
+        className="block h-11 w-full accent-action" onChange={e=>change({blendStrength:+e.target.value/100})}/>
+      0% keeps normal colours. Opacity controls how much fabric is visible.
+    </label>}
     <p className="text-xs text-muted">{blendOptions.find(item=>item.id===s.textureBlend)?.hint}</p>
   </div>;
 }
