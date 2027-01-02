@@ -49,6 +49,9 @@ const Register = () => {
     confirm_password: "",
     date_of_birth: "",
     phone: "",
+    whatsapp_number: "",
+    useMobile: false,
+    shareContact: false,
     identityDocument: null,
     certificate: null,
     role: "creator",
@@ -81,6 +84,8 @@ const Register = () => {
     setFormData((current) => ({
       ...current,
       [name]: value,
+      ...(["phone", "whatsapp_number", "useMobile"].includes(name) ? {shareContact:false} : {}),
+      ...(name === "phone" && !value.trim() ? {useMobile:false} : {}),
     }));
     if (name === "email") setExistingEmail("");
     if (error) {
@@ -142,6 +147,7 @@ const Register = () => {
   /*=====================================================
     Normal Input Change
     =====================================================*/
+  const whatsapp = (formData.useMobile ? formData.phone : formData.whatsapp_number).trim();
   const handleChange = (event) => {
     const { name, value } = event.target;
     updateField(name, value);
@@ -224,6 +230,10 @@ const Register = () => {
     }
     if (formData.date_of_birth && formData.date_of_birth > new Date().toISOString().slice(0, 10)) { invalidOptional("birth","Enter a valid date of birth."); return; }
     if (formData.phone.trim() && !/^\+[1-9][0-9]{7,14}$/.test(formData.phone.trim())) { invalidOptional("phone","Enter your phone number with its country code, for example +9779812345678."); return; }
+    if (whatsapp && !/^\+[1-9][0-9]{7,14}$/.test(whatsapp)) {
+      invalidOptional("whatsapp", "Use a WhatsApp number with a country code, for example +9779812345678.");
+      return;
+    }
     if (role === "designer" && formData.portfolio_url.trim()) {
       try { const url = new URL(formData.portfolio_url.trim()); if (!["http:", "https:"].includes(url.protocol)) throw new Error(); }
       catch { invalidOptional("portfolio","Enter a valid portfolio link beginning with http:// or https://."); return; }
@@ -256,6 +266,10 @@ const Register = () => {
       if (role === "creator" && referralCode) payload.append("referral_code", referralCode);
       if (formData.date_of_birth) payload.append("date_of_birth", formData.date_of_birth);
       if (formData.phone.trim()) payload.append("phone", formData.phone.trim());
+      if (whatsapp) {
+        payload.append("whatsapp_number", whatsapp);
+        payload.append("whatsapp_contact_enabled", String(formData.shareContact));
+      }
       if (formData.city.trim()) payload.append("city", formData.city.trim());
       if (formData.country.trim()) payload.append("country", formData.country.trim());
       if (formData.identityDocument) payload.append("identityDocument", await prepare(formData.identityDocument));
@@ -388,6 +402,18 @@ const Register = () => {
         <p className="auth-help">You can skip all of these fields. {formData.role === "creator" ? "Referral rewards require an approved ID." : "Your application still needs admin approval."}</p>
       <AuthField id="register-birth" label="Date of birth" name="date_of_birth" type="date" value={formData.date_of_birth} onChange={handleChange} disabled={loading} />
       <AuthField id="register-phone" label="Phone number" name="phone" type="tel" value={formData.phone} onChange={handleChange} autoComplete="tel" placeholder="+9779812345678" disabled={loading} />
+      {formData.phone.trim() && <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={formData.useMobile} disabled={loading}
+          onChange={e => updateField("useMobile", e.target.checked)} />
+        Use this mobile number for WhatsApp
+      </label>}
+      {!formData.useMobile && <AuthField id="register-whatsapp" label="WhatsApp number (optional)" name="whatsapp_number"
+        type="tel" value={formData.whatsapp_number} onChange={handleChange} autoComplete="off" placeholder="+9779812345678" disabled={loading} />}
+      {whatsapp && <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" checked={formData.shareContact} disabled={loading}
+          onChange={e => updateField("shareContact", e.target.checked)} />
+        Share my WhatsApp number with my booking partners after acceptance, including completed bookings. I can turn this off in Settings.
+      </label>}
       <AuthField id="register-city" label="City" name="city" value={formData.city} onChange={handleChange} maxLength={100} autoComplete="address-level2" disabled={loading} />
       <AuthField id="register-country" label="Country" name="country" value={formData.country} onChange={handleChange} maxLength={100} autoComplete="country-name" disabled={loading} />
       <AuthField id="register-id" label="Identity document" type="file" name="identityDocument" accept="image/jpeg,image/png,application/pdf" onChange={event => updateField("identityDocument", event.target.files?.[0] || null)} disabled={loading} hint="JPG, PNG or PDF. PDFs up to 5 MB. Reviewed privately by the admin." />

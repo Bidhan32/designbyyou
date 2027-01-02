@@ -294,6 +294,8 @@ exports.register = async (req, res) => {
             token_version,
             approval_status,
             profile_image_url,
+            whatsapp_number,
+            whatsapp_contact_enabled,
             created_at,
             updated_at
           )
@@ -311,6 +313,8 @@ exports.register = async (req, res) => {
             0,
             $7,
             $8,
+            $9,
+            $10,
             NOW(),
             NOW()
           )
@@ -332,6 +336,8 @@ exports.register = async (req, res) => {
         verificationOtpExpires,
         approvalStatus,
         req.files?.profileImage?.[0]?.path || req.file?.path || null,
+        optionalText(body.whatsapp_number) || null,
+        body.whatsapp_contact_enabled === true || body.whatsapp_contact_enabled === "true",
       ],
     );
     const createdUser = newUser.rows[0];

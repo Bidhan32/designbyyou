@@ -68,8 +68,32 @@ const WHATSAPP_CONTACT_ALLOWED_STATUSES = new Set([
 
 const WHATSAPP_E164_REGEX = /^\+[1-9][0-9]{7,14}$/;
 
-const WHATSAPP_BOOKING_MESSAGE =
-  "Hi, I'm contacting you about our DesignByYou booking.";
+// Keep the outgoing draft limited to details visible to both participants.
+function contactText(value, limit) {
+  if (typeof value !== "string") return "";
+  const text = value.replace(/[\u202a-\u202e\u2066-\u2069]/g, "").replace(/\s+/g, " ").trim();
+  return Array.from(text).slice(0, limit).join("");
+}
+
+function bookingChatLinks(booking, partner, digits) {
+  const recipient = contactText(partner.full_name, 80);
+  const sender = contactText(partner.sender_name, 80);
+  const title = contactText(booking.design_title, 80);
+  const reference = booking.id.slice(0, 8).toUpperCase();
+  const hello = recipient ? `Hi ${recipient}!` : "Hi!";
+  const intro = sender ? ` This is ${sender}.` : "";
+  const subject = `DesignByYou booking #${reference}${title ? ` for “${title}”` : ""}`;
+  const link = message => `https://wa.me/${digits}?text=${encodeURIComponent(hello + intro + " " + message)}`;
+  const message = booking.status === BOOKING_STATUS.COMPLETED
+    ? `I'd like to follow up on ${subject}.`
+    : partner.role === "designer"
+      ? `Can we discuss the next steps for ${subject}?`
+      : `Let's discuss the next steps for ${subject}.`;
+  return {
+    message_url: link(message),
+    video_call_url: link(`When would be a good time for a video call about ${subject}?`),
+  };
+}
 
 const { ACTIVE_SCHEDULE_STATUSES } = availability;
 
@@ -3268,6 +3292,31 @@ exports.getTracking=trackingHandler(null);
 exports.postTracking=trackingHandler("designer");
 exports.creatorTracking=trackingHandler("creator");
 
+// Only return references. Resolve private details on the booking page.
+exports.getContactNotices = async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  const id = getAuthenticatedUserId(req);
+  const role = getAuthenticatedRole(req);
+  if (!isUuid(id) || !["creator", "designer"].includes(role)) {
+    return sendError(res, 403, "Booking access is required.");
+  }
+  try {
+    const { rows } = await db.query(`
+      SELECT b.id
+      FROM bookings b
+      WHERE ${role === "creator" ? "b.creator_id" : "b.designer_id"} = $1
+        AND b.request_sent_at IS NOT NULL AND b.status = 'progress'
+        AND b.stage_started_at >= now() - interval '7 days'
+        AND b.refunded_at IS NULL AND b.refund_status IS DISTINCT FROM 'succeeded'
+        AND b.dispute_hold IS NOT TRUE
+      ORDER BY b.stage_started_at DESC, b.id DESC LIMIT 30
+    `, [id]);
+    return res.status(200).json({ data: rows.map(row => row.id) });
+  } catch {
+    return sendError(res, 503, "Booking updates are temporarily unavailable.");
+  }
+};
+
 exports.getWhatsAppContact = async (req, res) => {
   const userId = getAuthenticatedUserId(req);
 
@@ -3295,7 +3344,8 @@ exports.getWhatsAppContact = async (req, res) => {
           id,
           creator_id,
           designer_id,
-          status, request_sent_at
+          status, request_sent_at, refunded_at, refund_status, dispute_hold,
+          (SELECT d.title FROM designs d WHERE d.id = bookings.design_id) AS design_title
 
         FROM bookings
 
@@ -3332,7 +3382,8 @@ exports.getWhatsAppContact = async (req, res) => {
     funded is intentionally NOT sufficient because payment may
     complete before the Designer accepts the booking.
     */
-    if (!WHATSAPP_CONTACT_ALLOWED_STATUSES.has(currentStatus)) {
+    if (!WHATSAPP_CONTACT_ALLOWED_STATUSES.has(currentStatus) || booking.refunded_at ||
+        booking.refund_status === "succeeded" || booking.dispute_hold) {
       return sendError(
         res,
         409,
@@ -3356,7 +3407,8 @@ exports.getWhatsAppContact = async (req, res) => {
           full_name,
           role,
           whatsapp_number,
-          whatsapp_contact_enabled
+          whatsapp_contact_enabled,
+          (SELECT sender.full_name FROM users sender WHERE sender.id = $2) AS sender_name
 
         FROM users
 
@@ -3364,7 +3416,7 @@ exports.getWhatsAppContact = async (req, res) => {
 
         LIMIT 1
       `,
-      [partnerId],
+      [partnerId, userId],
     );
 
     const partner = partnerResult.rows[0];
@@ -3409,10 +3461,6 @@ exports.getWhatsAppContact = async (req, res) => {
 
     const whatsappDigits = whatsappNumber.replace(/\D/g, "");
 
-    const encodedMessage = encodeURIComponent(WHATSAPP_BOOKING_MESSAGE);
-
-    const whatsappUrl = `https://wa.me/${whatsappDigits}?text=${encodedMessage}`;
-
     const partnerRole = normalizeStatus(partner.role);
 
     return res.status(200).json({
@@ -3431,15 +3479,7 @@ exports.getWhatsAppContact = async (req, res) => {
 
         whatsapp_number: whatsappNumber,
 
-        message_url: whatsappUrl,
-
-        /*
-        Ordinary wa.me links open a WhatsApp chat; they do not
-        directly initiate a one-to-one video call. The frontend may
-        use this same URL for its "Open WhatsApp for Video Call"
-        action and show the instruction below.
-        */
-        video_call_url: whatsappUrl,
+        ...bookingChatLinks(booking, partner, whatsappDigits),
 
         video_call_instruction:
           "Open the chat, then tap the video icon in WhatsApp to start a video call.",

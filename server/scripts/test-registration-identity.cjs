@@ -44,7 +44,10 @@ test('registration saves encrypted ID for creators and designers in the registra
     const db = { async query() { return {rows:[]}; }, async connect() { return client; } };
     const loaded = isolatedServer({db, stripe:{}, overrides:{'utils/sendMail.js':async () => {}}});
     const response = res();
-    await loaded.load('controllers/authController.js').register({body:{...base,role},files:{identityDocument:[{buffer:image}],...(role === 'designer' ? {certificate:[{buffer:image}]} : {})}}, response);
+    const contact = migrated ? {whatsapp_number:base.phone,whatsapp_contact_enabled:"true"} : {};
+    await loaded.load('controllers/authController.js').register({body:{...base,role,...contact},files:{identityDocument:[{buffer:image}],...(role === 'designer' ? {certificate:[{buffer:image}]} : {})}}, response);
+    assert.deepEqual(calls.find(c => c.sql.includes("INSERT INTO users")).values.slice(8),
+      migrated ? [base.phone,true] : [null,false]);
     assert.equal(response.statusCode,201);
     const saved = calls.find(c => c.sql.includes('INSERT INTO public.registration_identity_reviews'));
     assert.ok(saved); assert.deepEqual(identity.decrypt(saved.values[5]).bytes,image);
@@ -86,4 +89,47 @@ test('registration accepts just the core fields for creators and designers in th
     assert.ok(calls.some(c => c.sql === 'COMMIT'));
     assert.ok(calls.some(c => c.sql.includes(role === 'creator' ? 'INSERT INTO creator_profiles' : 'INSERT INTO designer_profiles')));
   }
+});
+
+test("WhatsApp sharing needs explicit consent and a valid number", () => {
+  for (const role of ["creator","designer"]) {
+    assert.equal(identity.validateDetails({whatsapp_number:base.phone,whatsapp_contact_enabled:"false"},role),null);
+    for (const value of [undefined,"123", [base.phone]]) {
+      assert.match(identity.validateDetails({phone:base.phone,whatsapp_number:value,whatsapp_contact_enabled:"true"},role),/WhatsApp/);
+    }
+    assert.match(identity.validateDetails({whatsapp_number:base.phone,whatsapp_contact_enabled:"yes"},role),/WhatsApp/);
+  }
+});
+
+test("mobile reuse reads only the signed-in user's number", async () => {
+  const id = crypto.randomUUID();
+  const calls = [];
+  const db = {async query(sql,params) { calls.push(params); return {rows:[{phone:base.phone,city:"private"}]}; }};
+  const {getRegistrationPhone} = isolatedServer({db,stripe:{}}).load("controllers/userController.js");
+  const response = res();
+  await getRegistrationPhone({},response);
+  assert.equal(response.statusCode,401);
+  assert.equal(calls.length,0);
+  const own = res();
+  await getRegistrationPhone({user:{id},query:{id:crypto.randomUUID()}},own);
+  assert.deepEqual(calls,[[id]]);
+  assert.deepEqual(own.body,{phone:base.phone});
+});
+
+test("changing the number without a sharing flag revokes prior consent", async () => {
+  const id = crypto.randomUUID();
+  let update;
+  const client = {
+    async query(sql,params) {
+      if (sql.includes("UPDATE users")) update = params;
+      return {rows:[{id,role:"creator",whatsapp_number:base.phone,whatsapp_contact_enabled:true}]};
+    },
+    release() {},
+  };
+  const db = {connect:async()=>client};
+  const controller = isolatedServer({db,stripe:{}}).load("controllers/userController.js");
+  const reply = res();
+  await controller.updateProfile({user:{id},body:{whatsapp_number:"+971501234567"}},reply);
+  assert.equal(reply.statusCode,200);
+  assert.deepEqual(update.slice(4),[true,"+971501234567",true,false,id]);
 });

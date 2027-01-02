@@ -1,3 +1,4 @@
+import BookingContactCard from "../../components/BookingContactCard";
 import BookingTracking from "../../components/BookingTracking";
 import BookingNextStep from "../../components/BookingNextStep";
 import { deadlineMessage as getDeadlineMessage, canCancelBooking, paymentLabel } from "../../components/bookingProgress";
@@ -29,7 +30,6 @@ import {
   Hourglass,
   Loader2,
   LockKeyhole,
-  MessageCircle,
   MessageSquareText,
   PackageCheck,
   PlayCircle,
@@ -37,7 +37,6 @@ import {
   ShieldCheck,
   Sparkles,
   UploadCloud,
-  Video,
   X,
   XCircle,
 } from "lucide-react";
@@ -45,6 +44,7 @@ import {
 import { Link, useParams } from "react-router-dom";
 
 import API from "../../api/axios";
+import BookingWhatsApp from "../../components/BookingWhatsApp";
 
 import BookingModelViewer from "../../components/BookingModelViewer";
 
@@ -69,28 +69,6 @@ const BOOKING_STATUS = Object.freeze({
   DELIVERED: "delivered",
   CANCELLED: "cancelled",
 });
-
-/*=========================================================
-Private WhatsApp Booking Contact
-
-These states intentionally mirror the backend contact policy.
-
-Not included:
-- pending
-- funded
-- cancellation_pending
-- cancelled
-- legacy accepted/review/delivered
-=========================================================*/
-
-const WHATSAPP_CONTACT_STATUSES = new Set([
-  BOOKING_STATUS.AWAITING_PAYMENT,
-  BOOKING_STATUS.PROGRESS,
-  BOOKING_STATUS.REVIEW_PROTOTYPE,
-  BOOKING_STATUS.FINAL_PRODUCTION,
-  BOOKING_STATUS.REVIEW_FINAL,
-  BOOKING_STATUS.COMPLETED,
-]);
 
 const WORKFLOW_STEPS = Object.freeze([
   {
@@ -228,29 +206,6 @@ function getApiErrorMessage(error) {
     error?.message ||
     "The requested action could not be completed."
   );
-}
-
-/*=========================================================
-Safe WhatsApp URL Validation
-=========================================================*/
-
-function isSafeWhatsAppUrl(value) {
-  if (!value) {
-    return false;
-  }
-
-  try {
-    const url = new URL(value);
-
-    return (
-      url.protocol === "https:" &&
-      ["wa.me", "www.wa.me", "api.whatsapp.com"].includes(
-        url.hostname.toLowerCase(),
-      )
-    );
-  } catch {
-    return false;
-  }
 }
 
 function getStatusDetails(status) {
@@ -838,16 +793,6 @@ function DesignerBookingDetail() {
   const [copied, setCopied] = useState(false);
 
   /*=======================================================
-  Private WhatsApp Contact State
-  =======================================================*/
-
-  const [whatsappContact, setWhatsappContact] = useState(null);
-
-  const [whatsappLoading, setWhatsappLoading] = useState(false);
-
-  const [whatsappError, setWhatsappError] = useState("");
-
-  /*=======================================================
   Load Booking
   =======================================================*/
 
@@ -922,91 +867,9 @@ function DesignerBookingDetail() {
     [currentUserId, id],
   );
 
-  /*=======================================================
-  Load Private WhatsApp Contact
-  =======================================================*/
-
-  const fetchWhatsAppContact = useCallback(async () => {
-    if (!id) {
-      return;
-    }
-
-    setWhatsappLoading(true);
-
-    setWhatsappError("");
-
-    try {
-      const response = await API.get(`/p2p-bookings/${id}/whatsapp-contact`);
-
-      const contact = response?.data?.data;
-
-      if (!contact || typeof contact !== "object" || Array.isArray(contact)) {
-        throw new Error("The WhatsApp contact response was invalid.");
-      }
-
-      setWhatsappContact(contact);
-    } catch (requestError) {
-      const responseCode = requestError?.response?.data?.code;
-
-      /*
-      A booking may change state after /pipeline was loaded.
-
-      If the backend says WhatsApp is unavailable because the
-      booking state changed, simply remove contact access.
-      */
-      if (
-        requestError?.response?.status === 409 &&
-        responseCode === "WHATSAPP_CONTACT_UNAVAILABLE"
-      ) {
-        setWhatsappContact(null);
-
-        setWhatsappError("");
-
-        return;
-      }
-
-      console.error(
-        "Unable to load private WhatsApp booking contact:",
-        requestError,
-      );
-
-      setWhatsappContact(null);
-
-      setWhatsappError(
-        requestError?.response?.data?.message ||
-          requestError?.message ||
-          "WhatsApp contact could not be loaded for this booking.",
-      );
-    } finally {
-      setWhatsappLoading(false);
-    }
-  }, [id]);
-
   useEffect(() => {
     fetchBooking();
   }, [fetchBooking]);
-
-  /*
-  Request private contact only after the booking reaches an
-  approved post-acceptance state.
-
-  WhatsApp information remains outside /pipeline.
-  */
-  useEffect(() => {
-    const currentStatus = normalizeStatus(booking?.status);
-
-    if (!booking?.id || !WHATSAPP_CONTACT_STATUSES.has(currentStatus)) {
-      setWhatsappContact(null);
-
-      setWhatsappError("");
-
-      setWhatsappLoading(false);
-
-      return;
-    }
-
-    void fetchWhatsAppContact();
-  }, [booking?.id, booking?.status, fetchWhatsAppContact]);
 
   useEffect(() => {
     if (!successMessage) {
@@ -1172,25 +1035,6 @@ function DesignerBookingDetail() {
   };
 
   /*=======================================================
-  Open WhatsApp
-
-  The raw phone number is intentionally not rendered.
-  The URL must also pass local WhatsApp host validation.
-  =======================================================*/
-
-  const handleOpenWhatsApp = (url) => {
-    if (!isSafeWhatsAppUrl(url)) {
-      setWhatsappError(
-        "The WhatsApp link is unavailable or invalid. Refresh the contact and try again.",
-      );
-
-      return;
-    }
-
-    window.open(url, "_blank", "noopener,noreferrer");
-  };
-
-  /*=======================================================
   Derived State
   =======================================================*/
 
@@ -1220,16 +1064,6 @@ function DesignerBookingDetail() {
 
   const projectTitle =
     booking?.reference_design_title || "Bespoke Design Booking";
-
-  const whatsappContactEligible = WHATSAPP_CONTACT_STATUSES.has(status);
-
-  const whatsappAvailable =
-    whatsappContactEligible &&
-    whatsappContact?.available === true &&
-    isSafeWhatsAppUrl(whatsappContact?.message_url);
-
-  const whatsappPartnerName =
-    whatsappContact?.participant?.display_name || creatorName;
 
   /*=====================================================
   Loading
@@ -1498,10 +1332,12 @@ function DesignerBookingDetail() {
                 </div>
               )}
               <BookingNextStep booking={booking} role="designer" />
+              <BookingContactCard booking={booking} role="designer" routeId={id} userId={currentUserId} name={creatorName} avatar={creatorAvatar} />
               {booking.dispute_hold && <p role="alert" className="mt-3 font-semibold">Payment disputed. Payouts are on hold pending review.</p>}
 
 
               <div className="mt-7 space-y-3">
+                {primaryAction?.type === "accept" && <BookingWhatsApp disabled={submitting} />}
                 {primaryAction && (
                   <button
                     type="button"
@@ -1985,173 +1821,6 @@ function DesignerBookingDetail() {
                 </div>
               </div>
             </section>
-
-            {/*=========================================
-            Private WhatsApp Contact
-            =========================================*/}
-
-            {whatsappContactEligible && (
-              <section className="overflow-hidden rounded-md border border-line bg-subtle">
-                <div className="border-b border-line bg-subtle p-4">
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="flex items-start gap-3">
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-line bg-surface text-action dark:bg-subtle">
-                        <MessageCircle size={20} />
-                      </div>
-
-                      <div>
-                        <p className="text-[11px] font-semibold uppercase tracking-normal text-action">
-                          Booking communication
-                        </p>
-
-                        <h2 className="mt-1 font-serif text-xl font-light text-ink">
-                          WhatsApp Contact
-                        </h2>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => void fetchWhatsAppContact()}
-                      disabled={whatsappLoading}
-                      title="Refresh WhatsApp availability"
-                      aria-label="Refresh WhatsApp contact availability"
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-line bg-surface text-action transition hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-50 dark:bg-subtle dark:hover:bg-subtle"
-                    >
-                      <RefreshCw
-                        size={14}
-                        className={whatsappLoading ? "animate-spin" : ""}
-                      />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="p-4">
-                  {whatsappLoading ? (
-                    <div className="flex items-center gap-3 rounded-md border border-line bg-canvas p-4 text-sm text-muted dark:bg-subtle">
-                      <Loader2
-                        size={17}
-                        className="shrink-0 animate-spin text-action"
-                      />
-
-                      <p>Checking private booking contact availability...</p>
-                    </div>
-                  ) : whatsappError ? (
-                    <div className="rounded-md border border-line bg-canvas p-4 dark:bg-subtle">
-                      <div className="flex items-start gap-3">
-                        <AlertCircle
-                          size={17}
-                          className="mt-0.5 shrink-0 text-action"
-                        />
-
-                        <div>
-                          <p className="text-sm font-semibold text-action">
-                            Contact could not be loaded
-                          </p>
-
-                          <p className="mt-1 text-xs leading-5 text-muted">
-                            {whatsappError}
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  ) : whatsappAvailable ? (
-                    <div className="space-y-4">
-                      <div className="rounded-md border border-line bg-subtle p-4">
-                        <div className="flex items-start gap-3">
-                          <CheckCircle2
-                            size={18}
-                            className="mt-0.5 shrink-0 text-action"
-                          />
-
-                          <div>
-                            <p className="text-sm font-semibold text-action">
-                              {whatsappPartnerName} is available on WhatsApp
-                            </p>
-
-                            <p className="mt-1 text-xs leading-5 text-muted">
-                              The Creator has chosen to share WhatsApp contact
-                              through this booking. The raw phone number is not
-                              displayed on this page.
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="grid gap-3">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleOpenWhatsApp(whatsappContact?.message_url)
-                          }
-                          className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-md bg-action px-4 text-[11px] font-semibold uppercase tracking-[0.17em] text-on-action transition hover:bg-action focus:outline-none focus:ring-4 focus:ring-action hover:text-on-action"
-                        >
-                          <MessageCircle size={16} />
-                          Message on WhatsApp
-                          <ExternalLink size={14} />
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleOpenWhatsApp(whatsappContact?.video_call_url)
-                          }
-                          disabled={
-                            !isSafeWhatsAppUrl(whatsappContact?.video_call_url)
-                          }
-                          className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-md border border-line bg-surface px-4 text-[11px] font-semibold uppercase tracking-[0.17em] text-action transition hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-50 dark:bg-subtle dark:hover:bg-subtle"
-                        >
-                          <Video size={16} />
-                          Open WhatsApp for Video Call
-                          <ExternalLink size={14} />
-                        </button>
-                      </div>
-
-                      <div className="rounded-md border border-line bg-canvas p-4 dark:bg-subtle">
-                        <p className="text-xs leading-5 text-muted">
-                          {whatsappContact?.video_call_instruction ||
-                            "Open the WhatsApp chat, then use WhatsApp's video icon to start a video call."}
-                        </p>
-                      </div>
-
-                      <div className="flex items-start gap-3 rounded-md border border-line bg-subtle p-4">
-                        <ShieldCheck
-                          size={17}
-                          className="mt-0.5 shrink-0 text-action"
-                        />
-
-                        <p className="text-xs leading-5 text-muted">
-                          Use WhatsApp for communication or call coordination
-                          only. Keep acceptance, revisions, milestone
-                          submissions, cancellations, payments and final
-                          approval inside DesignByYou.
-                        </p>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="rounded-md border border-line bg-canvas p-4 dark:bg-subtle">
-                      <div className="flex items-start gap-3">
-                        <LockKeyhole
-                          size={17}
-                          className="mt-0.5 shrink-0 text-muted"
-                        />
-
-                        <div>
-                          <p className="text-sm font-semibold text-ink dark:text-muted">
-                            WhatsApp contact unavailable
-                          </p>
-
-                          <p className="mt-1 text-xs leading-5 text-muted">
-                            {whatsappContact?.message ||
-                              "WhatsApp contact is not available for this booking."}
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </section>
-            )}
 
             {/*=========================================
             Cancellation record

@@ -93,6 +93,7 @@ anonymous bulk account enumeration.
 =========================================================*/
 
 router.get("/", protect, userController.getAllUsers);
+router.get("/me/registration-phone", protect, userController.getRegistrationPhone);
 
 const assistant = require("../services/helpAssistant");
 router.post("/assistant", protect, ...assistant.limits, assistant.createAssistant());

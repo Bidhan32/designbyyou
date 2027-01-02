@@ -269,6 +269,7 @@ const approvedDesignerAccess = [
    ========================================================= */
 
 router.get("/pipeline", protect, p2pController.getUnifiedPeerPipeline);
+router.get("/contact-notices", protect, p2pController.getContactNotices);
 
 /* =========================================================
    Safe Designer Booking Directory

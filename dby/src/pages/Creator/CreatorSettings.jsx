@@ -145,6 +145,7 @@ import {
 import { useNavigate } from "react-router-dom";
 
 import API from "../../api/axios";
+import SavedMobile from "../../components/SavedMobile";
 
 import { useAuth } from "../../context/AuthContext.helpers.js";
 
@@ -889,7 +890,7 @@ export default function CreatorSettings() {
        * when the number has been cleared. Keep the client-side
        * state aligned with the backend invariant.
        */
-      if (name === "whatsapp_number" && !String(value || "").trim()) {
+      if (name === "whatsapp_number" && value !== current.whatsapp_number) {
         next.whatsapp_contact_enabled = false;
       }
 
@@ -1968,14 +1969,16 @@ export default function CreatorSettings() {
                         mt-2 max-w-2xl text-[10px] leading-5 text-muted
                       "
                     >
-                      Optional. Your WhatsApp number remains private account
-                      data. Sharing only gives your active booking partner
-                      permission to access it through the protected booking
-                      contact flow.
+                      Optional. Sharing applies to all accepted bookings, including completed ones.
                     </p>
                   </div>
                 </div>
 
+                <div className="px-4">
+                  <SavedMobile disabled={profileSaving} onUse={phone => setForm(current => ({
+                    ...current, whatsapp_number: phone, whatsapp_contact_enabled: false,
+                  }))} />
+                </div>
                 <div
                   className="
                     grid gap-5 p-4 md:grid-cols-[minmax(0,1fr)_minmax(280px,0.9fr)]

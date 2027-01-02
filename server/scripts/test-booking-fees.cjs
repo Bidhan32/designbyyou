@@ -100,7 +100,35 @@ test("checkout, escrow, designer views and settlement agree across a tier upgrad
     }
     assert.equal(row.earnings?.percent,undefined);
   };
+  const notices = async user => (await call(controller.getContactNotices,user)).data;
+  assert.deepEqual(await notices(creator),[]);
   for (let i=0;i<2;i++) checkPrivate((await call(controller.acceptProject,designer,{id})).booking);
+  assert.deepEqual(await notices(creator),[id]);
+  assert.deepEqual(await notices(designer),[id]);
+  assert.deepEqual(await notices(randomUUID()),[]);
+  const contact = async user => (await call(controller.getWhatsAppContact,user,{id})).data;
+  assert.equal((await contact(creator)).available,false);
+  for (const [user,name,phone] of [[creator,"सुमन & Co","+9779812345678"],[designer,"Priya #1","+971501234567"]]) {
+    await db.query("UPDATE users SET full_name=$2, whatsapp_number=$3, whatsapp_contact_enabled=true WHERE id=$1",[user,name,phone]);
+  }
+  const ref = id.slice(0,8).toUpperCase();
+  for (const [user,number,greeting] of [[creator,"971501234567","Hi Priya #1! This is सुमन & Co."],
+    [designer,"9779812345678","Hi सुमन & Co! This is Priya #1."]]) {
+    const links = await contact(user);
+    assert.equal(links.available,true);
+    for (const key of ["message_url","video_call_url"]) {
+      const url = new URL(links[key]);
+      assert.equal(url.origin + url.pathname,"https://wa.me/"+number);
+      assert.deepEqual([...url.searchParams.keys()],["text"]);
+      const draft = url.searchParams.get("text");
+      assert.ok(draft.startsWith(greeting));
+      assert.ok(draft.includes("DesignByYou booking #"+ref));
+      assert.equal(draft.includes("video call"),key==="video_call_url");
+      assert.doesNotMatch(draft,/1000|101\.6|Fixture|undefined|null/);
+    }
+  }
+  await db.query("UPDATE users SET whatsapp_contact_enabled=false WHERE id=$1",[designer]);
+  assert.equal((await contact(creator)).message_url,undefined);
   await db.query("UPDATE designer_profiles SET total_completed_bookings=49 WHERE user_id=$1",[designer]);
   const pipeline=async user=>(await call(controller.getUnifiedPeerPipeline,user)).data[0];
   const open=await pipeline(designer);

@@ -888,6 +888,21 @@ PUT
  * → final private profile SELECT
  * → COMMIT
  */
+exports.getRegistrationPhone = async (req, res) => {
+  const id = req.user?.id;
+  if (!id || !isUuid(id)) return sendError(res, 401, "Authentication is required.");
+  res.set("Cache-Control", "private, no-store");
+  try {
+    const { rows } = await db.query(
+      "SELECT phone FROM public.registration_identity_reviews WHERE user_id = $1 LIMIT 1", [id],
+    );
+    const phone = rows[0]?.phone;
+    return res.json({ phone: WHATSAPP_E164_REGEX.test(phone) ? phone : null });
+  } catch {
+    return sendError(res, 503, "Could not load your mobile number.");
+  }
+};
+
 exports.updateProfile = async (req, res) => {
   const userId = req?.user?.id;
 
@@ -1086,9 +1101,12 @@ exports.updateProfile = async (req, res) => {
       ? whatsappNumber.value
       : account.whatsapp_number || null;
 
+    // A previous opt-in must never follow a replacement number implicitly.
+    const numberChanged = whatsappNumber.provided &&
+      effectiveWhatsappNumber !== (account.whatsapp_number || null);
     const effectiveWhatsappEnabled = whatsappContactEnabled.provided
       ? whatsappContactEnabled.value
-      : account.whatsapp_contact_enabled === true;
+      : !numberChanged && account.whatsapp_contact_enabled === true;
 
     /*
      * Prevent an impossible privacy state:
@@ -1185,9 +1203,9 @@ exports.updateProfile = async (req, res) => {
 
         whatsappNumber.value,
 
-        whatsappContactEnabled.provided,
+        whatsappContactEnabled.provided || numberChanged,
 
-        whatsappContactEnabled.value,
+        effectiveWhatsappEnabled,
 
         userId,
       ],

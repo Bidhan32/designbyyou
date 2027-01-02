@@ -102,6 +102,7 @@ import { bookingRewardEstimate } from "./bookingRewards";
 import DesignerAccess from "./DesignerAccess";
 import { designerLevel } from "../../components/designerLevel";
 import API from "../../api/axios";
+import BookingWhatsApp from "../../components/BookingWhatsApp";
 import BookingPayPal from "../../components/BookingPayPal";
 import useModalFocus from "../../components/useModalFocus";
 
@@ -2100,6 +2101,8 @@ export default function CreatorCreateBooking() {
                       disabled={submitting} value={measurements} change={setMeasurementDraft} />
                   )}
 
+                  {selectedDesigner && !createdBooking && !resumeBookingId && <BookingWhatsApp disabled={submitting} />}
+
                   {/* Payment Preview */}
 
                   <section
@@ -2264,6 +2267,7 @@ export default function CreatorCreateBooking() {
                     {appointment.picker.value !== "none" && <p className="mt-2 text-xs text-muted">Payment reserves your selected time.</p>}
                   </div>}
                   <div className="mb-4">
+                    {!paymentNeedsVerification && <BookingWhatsApp disabled={checkoutBusy} />}
                     <CheckoutMeasurements value={createdBooking.measurements || measurements}/>
                     <CheckoutSummary payment={payment} bookingId={createdBooking.id} saving={appointment.saving}
                       format={amount => formatMoney(amount, payment.currency)} />

@@ -1,4 +1,5 @@
 import WorkspaceHelp from "../components/WorkspaceHelp";
+import BookingContactNotice from "../components/BookingContactNotice";
 import RouteContent from "../components/RouteContent";
 import useModalFocus from "../components/useModalFocus";
 "use strict";
@@ -1530,6 +1531,7 @@ export default function CreatorLayout() {
         tabIndex={-1}
         className="relative z-10 w-full flex-1"
       >
+        <BookingContactNotice key={user?.id} userId={user?.id} role="creator" />
         <RouteContent><Outlet context={{ rewardPoints }} /></RouteContent>
       </main>
       </WorkspaceHelp>

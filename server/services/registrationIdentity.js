@@ -10,6 +10,13 @@ function key() {
 }
 
 function validateDetails(body, role) {
+  if (body.whatsapp_number != null && (typeof body.whatsapp_number !== "string" ||
+      (body.whatsapp_number.trim() && !/^\+[1-9][0-9]{7,14}$/.test(body.whatsapp_number.trim())))) {
+    return "Enter a WhatsApp number with its country code.";
+  }
+  const sharing = body.whatsapp_contact_enabled;
+  if (sharing !== undefined && ![true, false, "true", "false"].includes(sharing)) return "Invalid WhatsApp preference.";
+  if ((sharing === true || sharing === "true") && !body.whatsapp_number?.trim()) return "Add a WhatsApp number to enable sharing.";
   const date = String(body.date_of_birth || "").trim();
   const parsed = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(date + "T00:00:00Z") : null;
   if (date && (!parsed || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date || date > new Date().toISOString().slice(0, 10))) return "Enter a valid date of birth.";

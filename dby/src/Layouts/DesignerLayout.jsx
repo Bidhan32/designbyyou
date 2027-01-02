@@ -1,4 +1,5 @@
 import WorkspaceHelp from "../components/WorkspaceHelp";
+import BookingContactNotice from "../components/BookingContactNotice";
 import RouteContent from "../components/RouteContent";
 import useModalFocus from "../components/useModalFocus";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -1938,6 +1939,7 @@ export default function DesignerLayout() {
         tabIndex={-1}
         className="relative z-10 mx-auto w-full max-w-[1800px] flex-1 px-4 py-5 sm:px-6 sm:py-7 lg:px-7 lg:py-8 xl:px-8 xl:py-10 2xl:px-10"
       >
+        <BookingContactNotice key={user?.id} userId={user?.id} role="designer" />
         <RouteContent><Outlet /></RouteContent>
       </main>
       </WorkspaceHelp>

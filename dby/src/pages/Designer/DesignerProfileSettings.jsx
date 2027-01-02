@@ -36,6 +36,7 @@ import {
 
 import { useAuth } from "../../context/AuthContext.helpers.js";
 import API from "../../api/axios";
+import SavedMobile from "../../components/SavedMobile";
 
 import FashionPersonaAvatar from "../avatar/FashionPersonaAvatar";
 
@@ -639,11 +640,7 @@ const ProfileSetting = () => {
 
         whatsapp_number: normalizedNumber,
 
-        ...(normalizedNumber
-          ? {}
-          : {
-              whatsapp_contact_enabled: false,
-            }),
+        whatsapp_contact_enabled: false,
       }));
     } else {
       setFormData((current) => ({
@@ -1653,6 +1650,11 @@ const ProfileSetting = () => {
                     </span>
                   </div>
 
+                <div className="px-4">
+                  <SavedMobile disabled={profileSaving} onUse={phone => setFormData(current => ({
+                    ...current, whatsapp_number: phone, whatsapp_contact_enabled: false,
+                  }))} />
+                </div>
                   <div className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(320px,0.9fr)]">
                     <div className="flex flex-col gap-2">
                       <label className="text-[10px] font-bold uppercase tracking-normal text-muted">
@@ -1692,9 +1694,7 @@ const ProfileSetting = () => {
                           </p>
 
                           <p className="mt-2 text-[11px] leading-5 text-muted">
-                            Turn this on only if you want your WhatsApp contact
-                            to become available through eligible active
-                            bookings.
+                            Sharing applies to all accepted bookings, including completed ones.
                           </p>
                         </div>
 
