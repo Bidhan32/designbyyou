@@ -6,7 +6,7 @@ import {fabricPreviews} from "../src/pages/sketches/brushes/fabricPreviews.js";
 import {textiles} from "../src/pages/sketches/brushes/TextileBrush.js";
 import assert from "node:assert/strict";
 import { createTexturePool, sameTexture, textureConfig } from "../src/pages/sketches/editor/regionTextures.js";
-import { createViewportQueue, wheelViewport } from "../src/pages/sketches/editor/touchViewport.js";
+import { createFrameQueue, createViewportQueue, wheelViewport } from "../src/pages/sketches/editor/touchViewport.js";
 import { watchPreviewContext } from "../src/pages/sketches/editor/previewContext.js";
 import { sameLayerArtwork } from "../src/pages/sketches/layers/LayerRenderer.helpers.js";
 import { useFashionEditorStore } from "../src/pages/sketches/useFashionEditorStore.js";
@@ -152,6 +152,24 @@ test("mask edits, repeat spacing, alignment and layout invalidate panel textures
     assert.ok(!sameTexture(config,textureConfig("#fff",{...entry,...patch})));
   }
   assert.ok(!sameTexture(config,textureConfig("#fff",null)));
+});
+
+test("live preview renders only the latest placement per frame and flushes before apply",t=>{
+  const pending=new Map(),seen=[];
+  let frames=0;
+  globalThis.requestAnimationFrame=fn=>{pending.set(++frames,fn);return frames;};
+  globalThis.cancelAnimationFrame=id=>pending.delete(id);
+  t.after(()=>{delete globalThis.requestAnimationFrame;delete globalThis.cancelAnimationFrame;});
+  const queue=createFrameQueue(draw=>draw());
+  for(let i=0;i<200;i++)queue.schedule(()=>seen.push(i));
+  assert.equal(frames,1);
+  pending.get(1)();
+  queue.schedule(()=>seen.push(200));
+  queue.flush();
+  queue.schedule(()=>seen.push(201));
+  queue.cancel();
+  assert.deepEqual(seen,[199,200]);
+  assert.equal(pending.size,0);
 });
 
 test("wheel bursts retain every delta and publish one anchored viewport per frame",t=>{

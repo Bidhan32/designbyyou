@@ -44,7 +44,21 @@ export default function useDraftRecovery(store, owner, storage = draftStorage) {
     },
     async discard(row) {
       if (row.owner !== owner) return;
-      try { await storage.remove(row.key); setDrafts(items => items.filter(item => item.key !== row.key)); }
+      const session=writer.current;
+      if(!session)return;
+      try {
+        const removed=storage.discardSnapshot?await storage.discardSnapshot(row):await storage.remove(row.key);
+        if(session!==writer.current)return;
+        if(removed===false){
+          const rows=await storage.list(owner);
+          if(session===writer.current){
+            setDrafts(rows);
+            setError("This draft changed. Review the latest copy before removing it.");
+          }
+          return;
+        }
+        setDrafts(items=>items.filter(item=>item.key!==row.key));
+      }
       catch { setError("Could not remove the browser draft. Please try again."); }
     },
   };

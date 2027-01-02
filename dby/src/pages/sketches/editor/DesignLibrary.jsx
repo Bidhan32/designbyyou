@@ -11,6 +11,8 @@ const primary="min-h-11 rounded-lg bg-action text-on-action px-3 text-xs font-se
 export default function DesignLibrary({owner,project,restricted,selected,capture,onInsert,onPack,onClose}){
   const [pieces,setPieces]=useState(true);
   const [name,setName]=useState("");
+  const [collection,setCollection]=useState("");
+  const [filter,setFilter]=useState("");
   const [rows,setRows]=useState([]);
   const [busy,setBusy]=useState(true);
   const [message,setMessage]=useState("");
@@ -29,7 +31,7 @@ export default function DesignLibrary({owner,project,restricted,selected,capture
   },[]);
   useEffect(()=>{
     let live=true;
-    setBusy(true);setRows([]);setMessage("");setConfirm(null);setName("");
+    setBusy(true);setRows([]);setCollection("");setFilter("");setMessage("");setConfirm(null);setName("");
     draftStorage.libraryItems(prefix).then(list=>{if(live)setRows(list);})
       .catch(()=>{if(live)setMessage("Browser storage unavailable. Allow site storage and try again.");})
       .finally(()=>{if(live)setBusy(false);});
@@ -46,7 +48,7 @@ export default function DesignLibrary({owner,project,restricted,selected,capture
     const title=name.trim();
     if(!title||!canSave||rows.length>=limit)return;
     if(rows.some(r=>r.name.toLowerCase()===title.toLowerCase()))throw Error("Choose a different name.");
-    const row={key:prefix+crypto.randomUUID(),name:title,created:Date.now()};
+    const row={key:prefix+crypto.randomUUID(),name:title,created:Date.now(),collection:pieces?collection.trim():""};
     let data,source;
     if(pieces){
       data={base:item.base,settings:settingsFor(item.settings),name:title};
@@ -59,7 +61,16 @@ export default function DesignLibrary({owner,project,restricted,selected,capture
     row.thumbnail=cropReference(source,[],240).toDataURL("image/webp",.85);
     if(!mounted.current)return;
     await draftStorage.put({...row,data});
-    setRows(list=>[row,...list]);setName("");setMessage("Saved in this browser.");
+    setFilter(row.collection);setRows(list=>[row,...list]);setName("");setMessage("Saved in this browser.");
+  }
+  async function move(row){
+    if(!pieces||!row.key.startsWith(prefix))return;
+    const entry=await draftStorage.get(row.key);
+    if(!entry?.data||!mounted.current)throw Error("This component is unavailable.");
+    const next=collection.trim();
+    await draftStorage.put({...entry,collection:next});
+    setRows(items=>items.map(item=>item.key===row.key?{...item,collection:next}:item));
+    setFilter(next);
   }
   async function apply(row){
     if(!row.key.startsWith(prefix))return;
@@ -79,20 +90,34 @@ export default function DesignLibrary({owner,project,restricted,selected,capture
       <p className="text-xs text-muted">Saved only in this browser. Clearing site data removes these items.</p>
       <p className="my-2">{pieces?(restricted?"Components from this gallery design stay in this project.":"Reuse an editable cutout across your projects."):
         "Keep a complete editable version of this project. Restoring changes the current canvas and can be undone."}</p>
+      {pieces&&<div className="my-2 space-y-1">
+        <label className="block text-xs">Component collection
+          <input className="block min-h-11 w-full rounded-lg border border-line bg-surface px-2 text-base"
+            value={collection} maxLength={36} placeholder="Collection name (optional)" onChange={e=>setCollection(e.target.value)}/>
+        </label>
+        <select aria-label="Filter collections" className={btn+" w-full bg-surface"} disabled={busy} value={filter}
+          onChange={e=>{setFilter(e.target.value);setCollection(e.target.value);}}>
+          <option value="">All collections</option>
+          {[...new Set(rows.map(r=>r.collection).filter(Boolean))].map(c=><option key={c}>{c}</option>)}
+        </select>
+      </div>}
       {canSave?<form className="flex gap-2" onSubmit={e=>{e.preventDefault();run(save);}}>
         <input className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-2" aria-label="Library name" placeholder={"Name this "+kind}
           maxLength={48} value={name} onChange={e=>setName(e.target.value)}/>
         <button className={primary} disabled={busy||!name.trim()||rows.length>=limit}>Save {kind}</button>
       </form>:<p className="text-xs">{pieces?"Select a piece placed from Inspiration Studio to save it.":"Save your project to My Projects and add artwork first."}</p>}
       <p role="status" className="my-2 text-xs">{busy?"Working…":message||rows.length+" / "+limit+" saved"}</p>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{rows.map(row=>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{rows.filter(r=>!pieces||!filter||r.collection===filter).map(row=>
         <article className="min-w-0 rounded-lg border border-line p-2" key={row.key}>
           <img className="h-28 w-full bg-subtle object-contain" alt="" src={row.thumbnail}/>
           <h3 className="my-2 break-words font-semibold">{row.name}</h3>
+          {pieces&&row.collection&&<p className="break-words text-xs text-muted">{row.collection}</p>}
+          {pieces&&collection.trim()!==(row.collection||"")&&<button type="button" className={btn+" max-w-full truncate"} disabled={busy}
+            onClick={()=>run(()=>move(row))}>{collection.trim()?"Move to "+collection.trim():"Clear collection"}</button>}
           {confirm?.key===row.key?<>
             <p className="text-xs">{confirm.remove?"Permanently remove this saved item?":"Replace the current canvas? Cloud autosave will include this change."}</p>
             <button className={btn} disabled={busy} onClick={()=>run(confirm.remove?async()=>{
-              await draftStorage.remove(row.key);setRows(list=>list.filter(r=>r.key!==row.key));
+              await draftStorage.remove(row.key);setRows(list=>list.filter(r=>r.key!==row.key));setFilter("");
             }:()=>apply(row))}>Confirm</button>
             <button className={btn} onClick={()=>setConfirm(null)}>Cancel</button>
           </>:<>

@@ -61,7 +61,12 @@ test("browser listing limits reads to the owner and keeps heavy project data out
       advance();
       return request;
     },
-    get(key){queueMicrotask(()=>tx.oncomplete());return {result:rows.get(key)};}
+    get(key){
+      const request={result:rows.get(key)};
+      queueMicrotask(()=>{request.onsuccess?.();tx.oncomplete();});
+      return request;
+    },
+    delete(key){rows.delete(key);}
   };
   const tx={objectStore:()=>store};
   const db={transaction:()=>tx};
@@ -75,6 +80,15 @@ test("browser listing limits reads to the owner and keeps heavy project data out
   assert.equal(list[0].name,"Look 11");
   assert.ok(list.every(row=>row.owner==="alice" && !row.project));
   assert.equal((await draftStorage.get(list[0].key)).project.objects.photo.src,payload);
+  const stale=list[0];
+  rows.get(stale.key).revision++;
+  assert.equal(await draftStorage.discardSnapshot(stale),false);
+  assert.ok(rows.has(stale.key));
+  const current={...stale,revision:stale.revision+1};
+  assert.equal(await draftStorage.discardSnapshot({...current,owner:"bob"}),false);
+  assert.equal(await draftStorage.discardSnapshot(current),true);
+  assert.equal(rows.has(stale.key),false);
+  db.onclose();
 });
 
 test("a slow database queues just the latest draft per document during a burst",async()=>{

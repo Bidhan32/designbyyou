@@ -6,7 +6,13 @@ function open() {
     const request = indexedDB.open("dby-editor-recovery", 1);
     request.onupgradeneeded = () => request.result.createObjectStore("drafts", { keyPath: "key" });
     request.onerror = () => reject(request.error);
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const db=request.result,current=connection;
+      const forget=()=>{if(connection===current)connection=null;};
+      db.onversionchange=()=>{forget();db.close();};
+      db.onclose=forget;
+      resolve(db);
+    };
   }).catch(error => { connection = null; throw error; });
   return connection;
 }
@@ -32,13 +38,30 @@ export const draftStorage = {
       request.onsuccess=()=>{
         const cursor=request.result;
         if(!cursor)return;
-        const {key,name,thumbnail,created}=cursor.value;
-        rows.push({key,name,thumbnail,created});
+        const {key,name,thumbnail,created,collection}=cursor.value;
+        rows.push({key,name,thumbnail,created,...(typeof collection==="string"&&collection&&{collection:collection.slice(0,36)})});
         cursor.continue();
       };
     });
   },
   put: row => transaction("readwrite", store => store.put(row)),
+  async discardSnapshot(row){
+    const db=await open();
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction("drafts","readwrite");
+      const store=tx.objectStore("drafts"),request=store.get(row.key);
+      let removed=false;
+      tx.oncomplete=()=>resolve(removed);
+      tx.onabort=()=>reject(tx.error||Error("Draft removal failed"));
+      request.onsuccess=()=>{
+        const saved=request.result;
+        if(!saved){removed=true;return;}
+        if(saved.owner!==row.owner||saved.revision!==row.revision||saved.updatedAt!==row.updatedAt)return;
+        store.delete(row.key);
+        removed=true;
+      };
+    });
+  },
   remove: key => transaction("readwrite", store => store.delete(key)),
   get: key => transaction("readonly", store => store.get(key)),
   async list(owner) {

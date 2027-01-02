@@ -1,4 +1,6 @@
-import React,{useState} from "react";
+import {trimFamily} from "../brushes/TrimStyles.js";
+import {trimRecipe} from "./trimRecipe.js";
+import React,{useState,useEffect,useRef} from "react";
 
 const action="min-h-11 shrink-0 rounded-md border border-line bg-surface px-2 text-xs font-semibold hover:bg-subtle disabled:opacity-50";
 function options(items){
@@ -24,6 +26,18 @@ function Colour({value,onApply,label="Colour"}){
   </label>;
 }
 
+// Native change fires on colour confirmation, avoiding a full image rebuild per input event.
+function TrimColour({value,apply}){
+  const ref=useRef(null);
+  useEffect(()=>{
+    const el=ref.current;
+    const commit=()=>{if(el.value!==value)apply(el.value);};
+    el.addEventListener("change",commit);
+    return ()=>el.removeEventListener("change",commit);
+  },[apply,value]);
+  return <label className="flex items-center gap-1">Colour<input key={value} type="color" className="size-11" defaultValue={value} ref={ref}/></label>;
+}
+
 export default function ContextActions({item,locked,layer,actions:a,garment,regions,colours,fonts,accessory,patternScale,patternRotation}){
   const [part,setPart]=useState("");
   const region=regions?.find(r=>r.id===part)||regions?.[0];
@@ -46,8 +60,36 @@ export default function ContextActions({item,locked,layer,actions:a,garment,regi
     <select className={action} aria-label="Text alignment" value={item.align||item.textAlign||"left"}
       onChange={e=>style({align:e.target.value,textAlign:e.target.value})}>{options(["left","center","right"])}</select>
   </>;
-  if(accessory)return <>
-    {button(accessory.kind==="Button"&&type==="image"?"Edit button colour":"Edit accessory",a.edit)}
+  const recipe=trimRecipe(item.metadata?.trimRecipe);
+  const family=typeof item.fashion?.id==="string"?trimFamily(item.fashion.id):"";
+  const brush=patch=>a.update({fashion:{...item.fashion,...patch}});
+  const folds=recipe?.ruffle||item.fashion?.ruffle;
+  const setFold=patch=>{
+    const ruffle={...folds,...patch};
+    if(recipe)a.trim({...recipe,ruffle});
+    else a.update({fashion:{...item.fashion,ruffle,straight:ruffle.path==="straight"}});
+  };
+  if(accessory||item.fashion)return <>
+    {recipe&&(recipe.diameter||recipe.ruffle&&!folds.fabricId)&&
+      <TrimColour value={recipe.color} apply={color=>a.trim({...recipe,color,colors:[],rim:recipe.rim===recipe.color?color:recipe.rim})}/>}
+    {item.fashion&&<>
+      <Colour value={item.color} onApply={color=>a.update({color,...(family==="Studs"?{fashion:{...item.fashion,studFinish:"Custom"}}:{}),style:{...item.style,color,stroke:color,fill:color}})}/>
+      <NumberField label="Size" min={1} max={100} value={item.size||item.strokeWidth||1} onCommit={size=>style({size,strokeWidth:size})}/>
+    </>}
+    {family==="Zippers"&&item.fashion.id.startsWith("zip-")&&<>
+      <Colour label="Hardware" value={item.fashion.hardware} onApply={hardware=>brush({hardware})}/>
+      {item.fashion.id!=="zip-two"&&<NumberField label={item.fashion.id==="zip-half"?"Opening %":"Slider %"} min={0} max={100}
+        value={(item.fashion.slider??(item.fashion.id==="zip-half"?.5:0))*100} onCommit={n=>brush({slider:n/100})}/>}
+    </>}
+    {family==="Stitches"&&<NumberField label="Thread %" min={50} max={200} value={(item.fashion.weight??1)*100} onCommit={n=>brush({weight:n/100})}/>}
+    {["Zippers","Stitches","Lacing","Studs"].includes(family)&&!["zip-hidden","zip-sealed"].includes(item.fashion.id)&&
+      <NumberField label="Spacing %" min={55} max={300} value={(item.fashion.spacing??1)*100} onCommit={n=>brush({spacing:n/100})}/>}
+    {folds&&(!recipe||!folds.fabricId)&&<>
+      <NumberField label="Fullness" min={40} max={150} value={folds.fullness??100} onCommit={fullness=>setFold({fullness})}/>
+      <NumberField label="Depth" min={0} max={150} value={folds.depth??100} onCommit={depth=>setFold({depth})}/>
+      {["straight","curve"].includes(folds.path)&&<NumberField label="Curve" min={-65} max={65} value={folds.path==="straight"?0:folds.bend} onCommit={bend=>setFold({bend,path:bend?"curve":"straight"})}/>}
+    </>}
+    {button(accessory?.kind==="Button"&&type==="image"?"Edit button colour":accessory?"Edit accessory":"Edit brush",a.edit)}
     <NumberField label="Angle" min={-360} max={360} value={item.rotation||0} onCommit={rotation=>a.update({rotation})}/>
     {type==="image"&&<NumberField label="Width" min={1} max={5000} value={item.width} onCommit={width=>a.image({width,height:item.height*width/item.width},"Resize accessory")}/>}
   </>;
@@ -65,9 +107,14 @@ export default function ContextActions({item,locked,layer,actions:a,garment,regi
   if(type==="image"){
     const w=item.naturalWidth||item.originalWidth,h=item.naturalHeight||item.originalHeight;
     return <>
+      {item.metadata?.garmentBoundary&&<>
+        {button("Paint within boundary",()=>a.clipped(false))}
+        {button("Clip accessories",()=>a.clipped(true))}
+      </>}
       {item.metadata?.uncutSource&&button("Restore original",a.restoreCut)}
       {button("Select & Crop",a.crop)}
-      {button("Glitter",a.glitter)}
+      {button("Detect garment",a.detect)}
+      {button(item.metadata?.selectionArt?.tab==="Glitter"?"Edit glitter":"Glitter",a.glitter)}
       {button("Pattern Mask",a.mask)}
       {button("Paint inside",a.inside)}
       {w>0&&h>0&&<select className={action} aria-label="Centre crop" value={item.crop?.width?String(Math.round(item.crop.width/w*100)):"100"}
@@ -93,6 +140,10 @@ export default function ContextActions({item,locked,layer,actions:a,garment,regi
   if(type==="shape"||(type==="brush"&&!item.metadata?.insideClip&&!item.fashion&&(item.brushType==="pencil"||["pen","line"].includes(item.objectKind))))return <>
     {button("Paint inside",a.inside)}
     {button("Fill",a.fill)}
+    {type==="shape"&&<>
+      <Colour label="Fill colour" value={item.fill||item.style?.fill} onApply={fill=>style({fill,fillType:"solid",fillEnabled:true})}/>
+      <Colour label="Outline" value={item.stroke||item.style?.stroke} onApply={stroke=>style({stroke})}/>
+    </>}
     {type==="shape"&&button("Fabric",a.fabric)}
     {item.penNodes?.length>0&&button("Edit points",a.points)}
   </>;

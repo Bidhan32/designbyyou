@@ -2,6 +2,8 @@ import RuffleControls,{useRuffleTile} from "./RuffleControls.jsx";
 import {ruffleFamilies,ruffleById,ruffleOptions,rufflePath} from "../brushes/Ruffles.js";
 import { paintFashion } from "../brushes/StampBrush";
 import {eyeletRows,waistBand} from "../brushes/GarmentLaces.js";
+import {createFrameQueue} from "./touchViewport";
+import OutfitPreview,{trimBounds} from "./OutfitPreview";
 import {trimRecipe} from "./trimRecipe.js";
 import {catalog,findAccessories,readChoices,styles} from "./accessoryCatalog.js";
 import {paintStudRow,studFamilies,studFinishes,studs,studBrushes} from "./decorativeStuds.js";
@@ -31,6 +33,22 @@ const symbols={
 const defaultCounts={Ruffle:7,Button:1,Stud:6,Zipper:12,Chain:14,Lacing:6,Stitch:8};
 
 // Use the same geometry as the path brush for fixed rows and garment artwork.
+export function quickTrimFile(r){
+  const canvas=document.createElement("canvas");
+  const common={colour:r.color,count:r.count,spacing:r.gap,diameter:r.diameter,colors:r.colors};
+  if(r.ruffle&&!r.ruffle.fabricId){
+    paintStyle(canvas,{...common,kind:"Ruffle",style:ruffleById(r.id),folds:r.ruffle,
+      ruffleSize:r.size,density:r.spacing,ruffleReverse:r.reverse,maxEdge:3840});
+  }else if(r.id==="button"){
+    paintTrim(canvas,{...common,kind:"Button",bend:0,holes:r.holes,thread:r.thread,rim:r.rim,metallic:r.metal});
+  }else{
+    const style=styles.Button.find(s=>s.id===r.id);
+    if(!style)throw Error("Open Edit to adjust this accessory.");
+    paintStyle(canvas,{...common,kind:"Button",style,density:1,buttonDetail:{thread:r.thread,rim:r.rim,metal:r.metal}});
+  }
+  return imageFile(canvas,"trim");
+}
+
 function paintStyle(canvas,settings) {
   const {kind,style,colour,count,spacing,hardware,slider,weight,density}=settings;
   const buttons=kind==="Button";
@@ -255,7 +273,7 @@ function ButtonTint({initial,onClose,onTint}){
 export default function TrimsDialog(props){
   return props.initial?.tintButtons?<ButtonTint {...props}/>:<TrimControls {...props}/>;
 }
-function TrimControls({fabrics=[],onAddFabric,regions=[],canPin=true,onClose,onInsert,onBrushes,onStudPath,onEditPanel,template,garment,initial,figure,getOutfit,owner}){
+function TrimControls({fabrics=[],onAddFabric,regions=[],canPin=true,onClose,onInsert,onBrushes,onStudPath,onEditPanel,template,garment,initial,figure,getOutfit,owner,onReset}){
   const placed=useMemo(()=>regions.flatMap(region=>{
     const logos=garment?.metadata?.clothingArtworkLayers?.[region.id]?.logos;
     return Array.isArray(logos)?logos.slice(0,24).flatMap(logo=>{
@@ -266,7 +284,8 @@ function TrimControls({fabrics=[],onAddFabric,regions=[],canPin=true,onClose,onI
       return [{region,logo,name}];
     }):[];
   }),[garment,regions]);
-  const saved=useMemo(()=>trimRecipe(initial?.recipe),[initial?.recipe]);
+  const saved=useMemo(()=>trimRecipe(initial?.recipe||initial?.preset),[initial?.recipe,initial?.preset]);
+  const reuse=!!initial?.preset;
   if(saved)initial=saved;
   const initialKind=Object.keys(styles).find(key=>styles[key].some(item=>item.id===initial?.id));
   const editing=accessoryById(initial?.accessory?.id);
@@ -419,6 +438,9 @@ function TrimControls({fabrics=[],onAddFabric,regions=[],canPin=true,onClose,onI
     remember("recent","art/"+args[2].id);
   }
   const canvas=useRef(null);
+  const refresh=useRef(null);
+  const swatches=useMemo(()=>createFrameQueue(paint=>paint()),[]);
+  useEffect(()=>()=>swatches.cancel(),[swatches]);
   const controls=useRef(null);
   const pending=useRef(false);
   function drawFixed(target,maxEdge){
@@ -447,6 +469,7 @@ function TrimControls({fabrics=[],onAddFabric,regions=[],canPin=true,onClose,onI
   }
   const dialog=useModalFocus(true,onClose,!busy);
   useEffect(()=>{
+    if(fitting||!ruffle)swatches.cancel();
     if(fitting)return;
     if(item) paintAccessory(canvas.current,{id:item.id,colour,accent,mirror});
     else if(pathMode&&mode==="freehand")pathPreview(canvas.current,brush,[20,10,65,25,96,53,105,86,95,120,58,147,26,180,20,211,31,238,65,258,110,260]);
@@ -458,17 +481,26 @@ function TrimControls({fabrics=[],onAddFabric,regions=[],canPin=true,onClose,onI
         else if(outline?.points)pathPreview(canvas.current,{id:style.id,size:ruffleSize,color:colour,
           spacing:density,reverse:ruffleReverse,ruffle:folds,tile:print.tile},outline.points);
         else canvas.current.width=360;
+        refresh.current?.();
       };
       if(typeof requestAnimationFrame==="undefined")preview();
-      else {
-        const frame=requestAnimationFrame(preview);
-        return ()=>cancelAnimationFrame(frame);
-      }
+      else swatches.schedule(preview);
+      return;
     }
     else if(kind==="Stud"||lacing)drawFixed(canvas.current,600);
     else if (style) paintStyle(canvas.current,{kind,style,colour,count,spacing,hardware,slider,weight,density,laceBend,diameter,colors,buttonDetail:kind==="Button"?{thread,rim:rim||colour,metal:metallic}:null});
     else paintTrim(canvas.current,{kind,colour,count,spacing,bend,holes,thread,rim:rim||colour,diameter,metallic,colors});
-  },[kind,style,colour,count,spacing,bend,holes,colors,thread,rim,diameter,metallic,hardware,slider,weight,density,item,accent,mirror,fitting,stud,finishName,surface,inset,studSize,mode,arc,align,fixedCount,pathMode,outline,brush,laceBend,folds,ruffleSize,ruffleReverse,ruffle,print.tile,edgeRuffle]);
+    refresh.current?.();
+  },[swatches,kind,style,colour,count,spacing,bend,holes,colors,thread,rim,diameter,metallic,hardware,slider,weight,density,item,accent,mirror,fitting,stud,finishName,surface,inset,studSize,mode,arc,align,fixedCount,pathMode,outline,brush,laceBend,folds,ruffleSize,ruffleReverse,ruffle,print.tile,edgeRuffle]);
+  const [scene,setScene]=useState(null);
+  const [point,setPoint]=useState({x:.5,y:.5,size:20});
+  const previewable=getOutfit&&!region&&!editing&&(!saved||reuse)&&!pathMode&&!drawRuffle&&!fitting&&!initial?.objectId;
+  const placing=previewable&&scene;
+  useEffect(()=>{
+    if(initial?.boundary){
+      try{setScene(getOutfit());}catch(e){setError(e.message);}
+    }
+  },[initial?.boundary]);
   async function insert(){
     if(!ready||busy||pending.current)return;
     pending.current=true;
@@ -482,13 +514,14 @@ function TrimControls({fabrics=[],onAddFabric,regions=[],canPin=true,onClose,onI
         onClose();
         return;
       }
+      swatches.flush();
       const settings=item ? {id:item.id,colour,accent,mirror} : null;
       const recipe=kind==="Stud"?trimRecipe({version:1,id:brush.id,color:surface,studFinish:finishName,
         studAccent:inset,mode,sweep:arc,align,count:fixedCount,gap:spacing,studSize})
         :ruffle?trimRecipe({version:1,id:style.id,ruffle:folds,size:ruffleSize,reverse:ruffleReverse,color:colour,spacing:density,count})
         :kind==="Button"?trimRecipe({version:1,id:style?.id||"button",color:colour,count,gap:spacing,holes,colors:colors.slice(0,count),diameter,thread,rim:rim||colour,metal:metallic})
         :lacing?trimRecipe({version:1,id:style.id,color:colour,hardware,spacing:density,weight,laceBend,count}):null;
-      await onInsert(item && region ? null : await exportArtwork(),region,settings,item?.size,null,item?null:current.key,recipe);
+      await onInsert(item && region ? null : await exportArtwork(),region,settings,item?.size,placing?trimBounds(scene,canvas.current,point):null,item?null:current.key,recipe);
       remember("recent",current.key);
       onClose();
     }catch(err){setError(err.message);}
@@ -499,9 +532,12 @@ function TrimControls({fabrics=[],onAddFabric,regions=[],canPin=true,onClose,onI
       {fitting ? <ShoeFitting initial={editing ? initial.accessory : {id:item.id,colour,accent}}
         figure={figure} getOutfit={getOutfit}
         editing={!!editing} onBack={()=>setFitting(false)} onClose={onClose} onInsert={placeShoe} busy={busy} setBusy={setBusy}/> : <>
-      <header className="flex shrink-0 items-center justify-between border-b border-line p-2"><h2 className="font-semibold">Accessories &amp; trims</h2><button type="button" disabled={busy} className={control} onClick={onClose}>Cancel</button></header>
+      <header className="flex shrink-0 items-center justify-between border-b border-line p-2"><h2 className="font-semibold">Accessories &amp; trims</h2>
+        {onReset&&<button type="button" className={control} disabled={busy} onClick={onReset}>Reset</button>}<button type="button" disabled={busy} className={control} onClick={onClose}>Cancel</button></header>
+      {placing&&<OutfitPreview refresh={refresh} scene={scene} canvas={canvas} point={point} change={setPoint}/>}
       <div className="min-h-0 overflow-y-auto overscroll-contain p-3">
-        {saved&&<p className="mb-2 text-sm">Editing this trim in place. Cancel to keep the original.</p>}
+        {reuse&&<p className="mb-2 text-sm">Placing a new copy of your saved accessory.</p>}
+        {saved&&!reuse&&<p className="mb-2 text-sm">Editing this trim in place. Cancel to keep the original.</p>}
         {!saved&&!editing&&onEditPanel&&placed.length>0&&<details className="mb-2 text-sm">
           <summary className="cursor-pointer py-3">Edit garment trims ({placed.length})</summary>
           {placed.map(({region,logo,name},i)=><button type="button" key={region.id+logo.id}
@@ -614,7 +650,7 @@ function TrimControls({fabrics=[],onAddFabric,regions=[],canPin=true,onClose,onI
           <option value="">Canvas · movable layer</option>
           {regions.map(panel=><option key={panel.id} value={panel.id}>{panel.label} · {item?"3D pin":"garment artwork"}</option>)}
         </select></label>}
-        <p className="mt-2 text-xs text-muted">{saved?"Changes preserve placement and rotation.":edgeRuffle?"Select an edge and adjust the section below.":drawRuffle?"Choose Use ruffle brush, then draw on the canvas.":pathMode?(mode==="freehand"?"Choose Use stud brush, then draw directly on the canvas. Spacing follows your stroke.":outline?.points?"Follow the selected edge as a separate stroke on the garment layer.":outline?.error||"Select an unlocked garment with a supported outline first, or use Freehand for photos."):editing ? "Editing "+item.name+" in place." : region && item?"Tap the selected panel in 3D to attach. Reopen 3D hardware to adjust it.":region?"Added as flat artwork. Adjust placement in garment controls.":item?"Tap to place. Use Select to move, resize, rotate or edit the accessory.":"Tap the canvas to place. Use Select to move, resize or rotate the group."}</p>
+        <p className="mt-2 text-xs text-muted">{reuse?"Adjust this copy before placing it.":saved?"Changes preserve placement and rotation.":edgeRuffle?"Select an edge and adjust the section below.":drawRuffle?"Choose Use ruffle brush, then draw on the canvas.":pathMode?(mode==="freehand"?"Choose Use stud brush, then draw directly on the canvas. Spacing follows your stroke.":outline?.points?"Follow the selected edge as a separate stroke on the garment layer.":outline?.error||"Select an unlocked garment with a supported outline first, or use Freehand for photos."):editing ? "Editing "+item.name+" in place." : region && item?"Tap the selected panel in 3D to attach. Reopen 3D hardware to adjust it.":region?"Added as flat artwork. Adjust placement in garment controls.":item?"Tap to place. Use Select to move, resize, rotate or edit the accessory.":"Tap the canvas to place. Use Select to move, resize or rotate the group."}</p>
         <div className={"mt-3 grid gap-3 "+(lacing||kind==="Stud"||kind==="Ruffle"?"grid-cols-1 min-[510px]:grid-cols-[36%_minmax(0,1fr)]":"grid-cols-[36%_minmax(0,1fr)]")}>
           <div className={"sticky top-0 z-10 grid min-w-0 self-start place-items-center rounded-md bg-subtle p-2 "+
             (kind==="Ruffle"?"min-h-16 max-[509px]:[&_canvas]:max-h-[16dvh] max-[509px]:max-h-[20dvh]":lacing||kind==="Stud"?"max-[509px]:grid-cols-[minmax(0,1fr)_auto] max-[509px]:gap-2 max-[509px]:[&_canvas]:h-[min(24dvh,144px)] max-[509px]:[&_label]:w-24":"min-h-36")} style={item?{backgroundColor:"#ebe4da"}:undefined}><canvas ref={canvas} className="h-auto max-h-[40dvh] w-full object-contain" aria-label="Trim preview"
@@ -754,7 +790,11 @@ function TrimControls({fabrics=[],onAddFabric,regions=[],canPin=true,onClose,onI
           className="mt-3 min-h-11 w-full rounded-lg bg-subtle text-sm font-semibold text-action">Draw along a path · Fashion brushes</button>}
       </div>
       {error && <p className="px-3 text-sm text-red-600" role="alert">{error}</p>}
-      <button type="button" className={control+" m-2 shrink-0 bg-action text-on-action"} disabled={busy||!ready} data-guide="trim-place" onClick={insert}>{busy?"Preparing…":edgeRuffle?"Apply along edge":drawRuffle?"Use ruffle brush":pathMode?(mode==="freehand"?"Use stud brush":"Apply along outline"):editing||saved?"Apply changes":region && item?"Place in 3D":region?"Add to garment":"Place on canvas"}</button>
+      {initial?.boundary&&!placing&&<p className="px-3 text-xs">Choose a fixed canvas placement to clip this accessory.</p>}
+      {previewable&&!initial?.boundary&&<button type="button" className={control+" shrink-0"} disabled={busy} onClick={()=>{
+        try{setScene(scene?null:getOutfit());}catch(e){setError(e.message);}
+      }}>{placing?"Exit preview":"Preview on design"}</button>}
+      <button type="button" className={control+" m-2 shrink-0 bg-action text-on-action"} disabled={busy||!ready||!!initial?.boundary&&!placing} data-guide="trim-place" onClick={insert}>{busy?"Preparing…":placing?"Apply placement":edgeRuffle?"Apply along edge":drawRuffle?"Use ruffle brush":pathMode?(mode==="freehand"?"Use stud brush":"Apply along outline"):editing||saved&&!reuse?"Apply changes":region && item?"Place in 3D":region?"Add to garment":"Place on canvas"}</button>
       </>}
     </section>
   </div>;

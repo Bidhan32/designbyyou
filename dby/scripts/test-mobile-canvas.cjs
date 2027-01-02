@@ -16,6 +16,7 @@ test("phone canvas separates drawing, pinching, cancellation and panning",async(
   const {act}=React;
   const {createRoot}=require("react-dom/client");
   const result=await build({stdin:{contents:`
+    export {pickTargets} from "./src/pages/sketches/editor/CanvasPicking";
     export {default as EditorCanvas} from "./src/pages/sketches/editor/EditorCanvas";
     export {useFashionEditorStore as store,EDITOR_TOOLS} from "./src/pages/sketches/useFashionEditorStore";
   `,resolveDir:require("node:path").resolve(__dirname,"..")},bundle:true,format:"cjs",platform:"node",
@@ -210,6 +211,7 @@ test("phone canvas separates drawing, pinching, cancellation and panning",async(
     art.draw();
     assert.equal(art.getIntersection({x:120,y:100}),null);
     assert.ok(art.getIntersection({x:80,y:100}));
+    assert.ok(!mod.exports.pickTargets(stage.current,{x:120,y:100},true,state()).some(o=>o.id==="ink"));
     await act(async()=>{fire("pointerdown",1,35,140);fire("pointermove",1,220,140);});
     const preview=art.toCanvas().getContext("2d");
     assert.equal(preview.getImageData(120,140,1,1).data[3],0);
@@ -290,6 +292,19 @@ test("phone canvas separates drawing, pinching, cancellation and panning",async(
     assert.ok(zoomed);
     assert.equal(zoomed.x,70);
     assert.equal(zoomed.y,100);
+    const {pickTargets}=mod.exports;
+    const objects={},nodes=[];
+    for(const id of ["dress","button","locked","hidden"]){
+      objects[id]={id,layerId:id==="hidden"?"hidden":"main",type:"image",locked:id==="locked"};
+      nodes.push({id:()=>id,isVisible:()=>true,getClientRect:()=>({x:0,y:0,width:id==="dress"?300:10,height:id==="dress"?300:10})});
+    }
+    const mockStage={find:fn=>nodes.filter(fn),getIntersection:()=>nodes[0]};
+    const scene={objects,layers:[{id:"main"},{id:"hidden",visible:false}]};
+    const hits=(x,touch)=>pickTargets(mockStage,{x,y:5},touch,scene).map(o=>o.id);
+    assert.deepEqual(hits(20,true),["button","dress"]);
+    assert.deepEqual(hits(20,false),["dress"]);
+    assert.deepEqual(hits(5,false),["button","dress"]);
+    assert.deepEqual(hits(350,true),[]);
   } finally {
     await act(async()=>root.unmount());
     window.close();

@@ -43,7 +43,7 @@ function saveLayer({marks,settings,hidden}){
     marks:marks.map(mark=>mark.type==="auto"?{...mark,mask:src(mark.mask)}:mark)};
 }
 
-export default function ImageFabricDialog({uploads,owner,source,saved,onClose,onApply,placeCopy=false}){
+export default function ImageFabricDialog({uploads,owner,source,saved,onClose,onApply,placeCopy=false,boundary,onReset}){
   const canvas=useRef(null), pen=useRef(null), library=useRef(null), fabric=useRef(null);
   const [image,setImage]=useState(null);
   const [split,setSplit]=useState(null);
@@ -116,10 +116,21 @@ export default function ImageFabricDialog({uploads,owner,source,saved,onClose,on
       .then(([img,items])=>{
         if(!live)return;
         if(items.length)setLayers(items);
+        else if(boundary){
+          const layer=emptyLayer(),mask=document.createElement("canvas");
+          const ratio=Math.min(1,768/Math.max(img.width,img.height));
+          mask.width=Math.max(1,Math.round(img.width*ratio));mask.height=Math.max(1,Math.round(img.height*ratio));
+          const ctx=mask.getContext("2d");
+          ctx.drawImage(img,0,0,mask.width,mask.height);
+          ctx.globalCompositeOperation="source-in";ctx.fillStyle="#000";ctx.fillRect(0,0,mask.width,mask.height);
+          layer.marks=[{type:"auto",region:"Saved garment boundary",mask}];
+          layer.settings.unpainted=true;
+          setLayers([layer]);
+        }
         setImage(img);
       }).catch(()=>{if(live)setError("Unable to open this image. Upload it again.");});
     return ()=>{live=false;};
-  },[source,saved,setLayers]);
+  },[source,saved,setLayers,boundary]);
   const mobilePreview=useRef(null);
   const frame=useRef(null);
   const latest=useRef(null);
@@ -204,6 +215,7 @@ export default function ImageFabricDialog({uploads,owner,source,saved,onClose,on
           onClick={()=>library.current?.scrollIntoView({block:"start"})}>Layers</button>
         <button type="button" className={"min-h-11 px-2 text-xs font-semibold text-action"+(expanded?"":" md:hidden")}
           onClick={()=>canvas.current?.closest("[data-mask-stage]")?.scrollIntoView({block:"center"})}>Preview</button>
+        {onReset&&<button type="button" className={control} disabled={busy} onClick={onReset}>Reset</button>}
         <button type="button" className={control} disabled={busy} onClick={onClose}>Cancel</button>
       </header>
       <div style={expanded?{gridTemplateColumns:"minmax(0,1fr)"}:undefined} className="grid min-h-0 flex-1 overflow-y-auto md:grid-cols-[minmax(0,1fr)_18rem]">

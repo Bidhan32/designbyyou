@@ -514,6 +514,7 @@ export function createDefaultLayer(
             Boolean(
                 overrides.locked
             ),
+        ...(typeof overrides.folder==="string"&&overrides.folder.trim()?{folder:overrides.folder.trim().slice(0,48)}:{}),
         ...(typeof overrides.clipTo === "string" && overrides.clipTo && {
             clipTo: overrides.clipTo,
             clipObjectId: typeof overrides.clipObjectId === "string" ? overrides.clipObjectId : null
@@ -3569,8 +3570,13 @@ export const useFashionEditorStore =
                             [];
 
                         // A single history entry owns both the new layer and its contents.
+                        const boundary=options.boundary;
+                        if(boundary&&(!options.newLayerName||!boundary.metadata?.garmentBoundary||
+                            state.objects[boundary.id]!==boundary||boundary.locked||!boundary.visible||
+                            !state.layers.some(l=>l.id===boundary.layerId&&l.objectIds.includes(boundary.id)&&l.visible&&l.opacity&&!l.locked)))return [];
                         const destination = options.newLayerName
-                            ? createDefaultLayer({name:options.newLayerName},state.layers.length)
+                            ? createDefaultLayer({name:options.newLayerName,
+                                ...(boundary&&{clipTo:boundary.layerId,clipObjectId:boundary.id})},state.layers.length)
                             : null;
                         objects.forEach(
                             object => {
@@ -5008,6 +5014,18 @@ export const useFashionEditorStore =
 
                         return true;
                     },
+
+                groupLayers(ids,name){
+                    if(!Array.isArray(ids)||typeof name!=="string")return false;
+                    const folder=name.trim().slice(0,48),selected=new Set(ids);
+                    const {layers}=get();
+                    const targets=layers.filter(l=>selected.has(l.id));
+                    if(!targets.length||targets.some(l=>l.locked)||targets.every(l=>(l.folder||"")===folder))return false;
+                    commitContentChange(folder?"Group layers":"Ungroup layers",()=>({
+                        layers:layers.map(layer=>selected.has(layer.id)?{...layer,folder,updatedAt:nowIso()}:layer)
+                    }));
+                    return true;
+                },
 
                 renameLayer:
                     (

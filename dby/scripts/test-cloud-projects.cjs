@@ -45,7 +45,18 @@ async function load(relative) {
   assert.equal(saves, 2);
   await render({ dirty: true, revision: 3, saving: true }); assert.equal(timers.size, 0);
   await render({ dirty: true, revision: 4, blocked: true }); assert.equal(timers.size, 0);
-  await render({ dirty: true, revision: 4, failed: true }); assert.equal([...timers.values()][0].delay, 15000);
+  const now=Date.now;
+  let clock=1000;
+  Date.now=()=>clock;
+  try{
+    await render({dirty:true,revision:4,failed:true,documentId:"a"});
+    assert.equal([...timers.values()][0].delay,15000);
+    clock+=11000;
+    await render({dirty:true,revision:5,failed:true,documentId:"a"});
+    assert.equal([...timers.values()][0].delay,4000);
+    await render({dirty:true,revision:5,failed:true,documentId:"b"});
+    assert.equal([...timers.values()][0].delay,15000);
+  }finally{Date.now=now;}
   await render({ dirty: false, revision: 4 }); assert.equal(timers.size, 0);
   console.log("PASS Autosave debounce, in-flight exclusion, conflict pause and retry delay");
   await act(() => root.unmount());

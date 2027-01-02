@@ -1,6 +1,9 @@
 import React,{useEffect,useRef,useState} from "react";
 
 const messages={
+  trim:["Change this detail or select matching items together.","edit","similar"],
+  boundary:["Use this garment boundary again for fabric or glitter.","mask","glitter"],
+  stack:["Several items selected. Open Layers to organize them.","layers"],
   photo:["Edit this photo with fabric or paint inside the garment.", "mask","inside"],
   garment:["Add fabric, patterns or accessories to this garment.", "mask","accessories"],
   outline:["Outline ready. Fill it or start painting inside.", "fill","inside"],
@@ -8,7 +11,7 @@ const messages={
   finish:["Ready to finish your design?", "save","pack","book"],
   saved:["Project saved. What would you like to do next?", "pack","book"]
 };
-const labels={mask:"Fabric & pattern",inside:"Paint inside",accessories:"Accessories",fill:"Fill",
+const labels={edit:"Edit detail",similar:"Select similar",glitter:"Glitter",layers:"Layers",mask:"Fabric & pattern",inside:"Paint inside",accessories:"Accessories",fill:"Fill",
   tight:"Use Tight",save:"Save project",pack:"Technical pack",book:"Book designer"};
 
 export function outlineReady(item){

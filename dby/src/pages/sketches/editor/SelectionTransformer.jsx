@@ -1461,7 +1461,7 @@ function SelectionTransformer({
         );
 
     const anchorSize =
-        10 /
+        (typeof window!=="undefined" && window.matchMedia?.("(pointer: coarse)")?.matches ? 18 : 12) /
         zoom;
 
     const anchorStrokeWidth =

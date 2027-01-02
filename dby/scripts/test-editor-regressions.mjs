@@ -772,6 +772,33 @@ test("fashion drawing tools commit editable objects and preserve garment artwork
   assert.deepEqual(newest().fashion,print);
 });
 
+test("layer groups and reusable garment boundaries preserve order, undo and compact reload",()=>{
+  const state=useFashionEditorStore.getState;
+  state().loadProject({layers:[{id:"layer",objectIds:["base"]},{id:"top",objectIds:[]},{id:"fixed",locked:true,objectIds:[]}],objects:[
+    {id:"base",type:"image",layerId:"layer",src:"data:image/png;base64,AA",metadata:{garmentBoundary:true}}
+  ]});
+  assert.equal(state().groupLayers(["layer","fixed"],"Test"),false);
+  assert.ok(state().groupLayers(["layer","top"]," Dress "));
+  assert.equal(state().layers[0].folder,"Dress");
+  state().undo();
+  assert.ok(!state().layers[0].folder);
+  state().redo();
+  const boundary=state().objects.base;
+  const detail={id:"detail",type:"image",layerId:"layer",src:"data:image/png;base64,AA"};
+  const opts={newLayerName:"Clipped trim",boundary};
+  assert.equal(state().addObjects([detail],{...opts,boundary:{...boundary}}).length,0);
+  assert.equal(state().addObjects([detail],opts).length,1);
+  assert.equal(state().moveLayer("layer",3),false);
+  state().undo();
+  assert.equal(state().layers.length,3);
+  state().redo();
+  state().loadProject(JSON.parse(JSON.stringify(state().getProjectData({compact:true}))));
+  assert.equal(state().objects.base.metadata.garmentBoundary,true);
+  assert.equal(state().layers[1].folder,"Dress");
+  assert.equal(state().layers.at(-1).clipObjectId,"base");
+  assert.equal(state().layers.at(-1).clipTo,"layer");
+});
+
 test("3D hardware edits survive undo, redo and compact project reload",()=>{
   const state=useFashionEditorStore.getState;
   const path=[{region:"front",mesh:0,vertices:[1,2,3],weights:[.2,.4,.4],flip:false}];

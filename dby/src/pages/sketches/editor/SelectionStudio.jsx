@@ -36,7 +36,7 @@ function Preset({preset,choose,active}){
     <canvas ref={ref} width="100" height="36" className="w-full rounded bg-zinc-900"/>{preset.metal}</button>;
 }
 const empty={ops:[],strokes:[]};
-export default function SelectionStudio({session,onClose,onPlace}){
+export default function SelectionStudio({session,onClose,onPlace,onReset}){
   const {target,scene,recipe}=session;
   const dialog=useModalFocus(true,onClose),ref=useRef(null),drag=useRef(null),frame=useRef(0);
   const [regions,setRegions]=useState(null),[tap,setTap]=useState(false);
@@ -77,6 +77,13 @@ export default function SelectionStudio({session,onClose,onPlace}){
     })().catch(e=>{if(live)setError(e.message);});
     return ()=>{live=false;cancelAnimationFrame(frame.current);};
   },[session]);
+  const autoDetect=useRef(false);
+  useEffect(()=>{
+    if(session.detectNow&&source&&!autoDetect.current&&!recipe){
+      autoDetect.current=true;
+      detect();
+    }
+  },[session.detectNow,source,recipe]);
   function useRegion(result,id){
     const saved=partMask(result,id);
     const op={tool:"Garment",mode:"Replace",saved,png:saved.toDataURL()};
@@ -208,19 +215,20 @@ export default function SelectionStudio({session,onClose,onPlace}){
       setRegions(null);setTap(false);setSource(item.canvas);setOriginal(false);setStay(true);setZoom(1);setPan(false);setHistory([empty]);setAt(0);setPoly([]);setFx(defaults);setPreview(false);setError("");
     }catch(e){setError(e.message);}finally{setBusy(false);}
   }
-  function place(cut=false){
+  function place(cut=false,boundary=false){
     try{
       if(!spark&&!piece)throw Error("Select a visible piece first.");
       if(spark&&!jewels)throw Error("Draw a stroke or apply an effect first.");
       if(spark)trim(jewels);
       if(cut)trim(clip(source,mask,true));
       const composite=!!recipe?.composite||!original;
-      const result=spark?(composite?art:jewels):piece;
+      if(boundary&&!mask)throw Error("Select a garment first.");
+      const result=boundary?clip(art,mask):spark?(composite?art:jewels):piece;
       const base=recipe?.base||(original&&target?.src&&target.naturalWidth===w&&target.naturalHeight===h?target.src:source.toDataURL());
       const data={base,ops:ops.map(({saved,...op})=>op),strokes,grow,soft,stay,fx,tab,composite};
       const swatch=cropReference(result,[],180);
-      onPlace({canvas:result,recipe:data,original,rest:cut?clip(source,mask,true):null,
-        inspiration:spark?null:{base:result.toDataURL(),settings:settingsFor(),palette:extractPalette(swatch),swatch:swatch.toDataURL(),name:"Cutout"}});
+      onPlace({canvas:result,recipe:data,boundary,original,rest:cut?clip(source,mask,true):null,
+        inspiration:spark||boundary?null:{base:result.toDataURL(),settings:settingsFor(),palette:extractPalette(swatch),swatch:swatch.toDataURL(),name:"Cutout"}});
     }catch(e){setError(e.message);}
   }
   const auto=["Fill","Outline","Edge fade"].includes(method);
@@ -232,7 +240,8 @@ export default function SelectionStudio({session,onClose,onPlace}){
       className="flex h-[96dvh] max-h-[920px] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-line bg-surface text-sm text-ink">
       <header className={row+" justify-between border-b border-line p-2"}>
         {choices(["Select & Crop","Glitter"],tab,t=>{if(t==="Glitter"&&ops.length)setStay(true);setTab(t);setPreview(false);setPoly([]);})}
-        <button className={button} onClick={onClose}>Close</button>
+        {onReset&&<button className={button} disabled={busy} onClick={onReset}>Reset</button>}
+        <button className={button} onClick={onClose}>Cancel</button>
       </header>
       <div inert={busy||undefined} className="grid min-h-0 flex-1 grid-rows-[45%_1fr] md:grid-cols-[1fr_340px] md:grid-rows-1">
         <div className="flex min-h-0 min-w-0 flex-col bg-black/10">
@@ -311,6 +320,8 @@ export default function SelectionStudio({session,onClose,onPlace}){
       </div>
       <footer className={row+" justify-end border-t border-line p-2"}>
         {error&&<span className="flex-1 text-xs" role="alert">{error}</span>}
+        {!spark&&mask&&original&&!recipe&&<button className={button} disabled={busy||!piece}
+          title="Keep the selected area aligned on a new layer for paint, accessories, glitter and fabric" onClick={()=>place(false,true)}>Keep boundary</button>}
         {canCut&&<button className={button} disabled={busy||!piece} onClick={()=>place(true)}>Cut &amp; Place</button>}
         <button className={button+" bg-action text-on-action"} disabled={busy||!source||(spark?!jewels:!piece)} onClick={()=>place()}>
           {recipe&&tab===recipe.tab?"Update layer":spark?"Place glitter":"Copy & Place"}</button>

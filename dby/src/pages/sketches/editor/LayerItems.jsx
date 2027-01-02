@@ -14,7 +14,7 @@ function Action({label,icon:Icon,children,...props}){
 export function SelectionActions({count,blocked,onEdit,onDuplicate,onLock,onDelete,onClear,extra}){
   return <div role="group" aria-label="Selection actions"
     className="absolute bottom-2 left-1/2 z-20 flex w-max max-w-[98%] max-h-[75%] -translate-x-1/2 flex-col gap-1 overflow-y-auto rounded-xl border border-line bg-surface p-1 text-ink shadow-lg">
-    {extra&&<div className="flex max-w-full shrink-0 flex-wrap items-center justify-center gap-1 text-xs empty:hidden">{extra}</div>}
+    {extra&&<div className="flex max-w-full shrink-0 items-center gap-1 overflow-x-auto text-xs empty:hidden [&>*]:shrink-0">{extra}</div>}
     <div className="flex max-w-full shrink-0 flex-wrap items-center justify-center gap-1">
     <Action icon={Trash2} label="Delete selected" disabled={blocked} onClick={onDelete}>Delete{count>1?" "+count:""}</Action>
     <Action icon={Copy} label="Duplicate selected" disabled={blocked} onClick={onDuplicate}>Copy</Action>
@@ -25,7 +25,7 @@ export function SelectionActions({count,blocked,onEdit,onDuplicate,onLock,onDele
   </div>;
 }
 
-function describe(item){
+export function describe(item){
   const meta=item.metadata||{};
   const accessory=accessoryLabel(item);
   const preset=item.fashion?.id && fashionPreset(item.fashion.id);
@@ -35,7 +35,7 @@ function describe(item){
   return {name:String(name).slice(0,80),type};
 }
 
-function Thumbnail({item}){
+export function Thumbnail({item}){
   if(item.type==="image"&&/^data:image\//i.test(item.src))return <img loading="lazy" decoding="async" className="size-9 shrink-0 rounded bg-subtle object-contain" src={item.src} alt=""/>;
   const colour=[item.color,item.stroke,item.fill,item.style?.fill].find(c=>typeof c==="string"&&/^(#[a-f\d]{3,8}|[a-z]+|rgba?\([\d., %]+\))$/i.test(c)&&c!=="transparent"&&c!=="none")||"currentColor";
   const shape=item.shapeType||item.shape?.type||item.metadata?.shapeType;
@@ -63,19 +63,21 @@ function Thumbnail({item}){
     {item.type==="text"?String(item.text||"Aa").slice(0,2):<Shapes size={22}/>}</span>;
 }
 
-export default function LayerItems({layer,objects,selected,onSelect,onDelete}){
+export default function LayerItems({layer,objects,selected,onSelect,onDelete,filterIds}){
   const [open,toggle]=useState(false);
   const [limit,more]=useState(20);
   const flag=useFashionEditorStore(s=>s.setObjectFlag);
-  const count=layer.objectIds.length;
+  const ids=filterIds||layer.objectIds;
+  const count=ids.length;
+  const expanded=open||!!filterIds;
   return <div onClick={event=>event.stopPropagation()}>
-    <button type="button" disabled={!count} aria-expanded={open&&!!count}
+    <button type="button" disabled={!count||!!filterIds} aria-expanded={expanded&&!!count}
       onClick={()=>{toggle(!open);more(20);}} className="flex min-h-11 w-full items-center gap-2 rounded text-xs text-muted hover:bg-subtle">
-      {open?<ChevronDown size={16}/>:<ChevronRight size={16}/>}{count} object{count===1?"":"s"}
+      {expanded?<ChevronDown size={16}/>:<ChevronRight size={16}/>}{count} object{count===1?"":"s"}
       <span className="ml-auto">{Math.round(layer.opacity*100)}%</span>
     </button>
-    {open&&count>0&&<div className="space-y-1">
-      {layer.objectIds.slice(-limit).reverse().map(id=>{
+    {expanded&&count>0&&<div className="space-y-1">
+      {ids.slice(-limit).reverse().map(id=>{
         const item=objects[id];
         if(!item)return null;
         const {name,type}=describe(item),locked=layer.locked||item.locked;
@@ -96,6 +98,7 @@ export default function LayerItems({layer,objects,selected,onSelect,onDelete}){
             <Action label={(checked?"Deselect ":"Add to selection ")+name} icon={checked?CheckSquare:Square} disabled={disabled} aria-pressed={checked} onClick={()=>onSelect(item,true)}/>
             <Action label={(item.visible?"Hide ":"Show ")+name} icon={item.visible?Eye:EyeOff} disabled={locked} onClick={()=>flag([id],"visible",!item.visible)}/>
             <Action label={(item.locked?"Unlock ":"Lock ")+name} icon={item.locked?Lock:Unlock} disabled={layer.locked} onClick={()=>flag([id],"locked",!item.locked)}/>
+            <Action label={"Duplicate "+name} icon={Copy} disabled={disabled} onClick={()=>useFashionEditorStore.getState().duplicateObjects([id])}/>
             <Action label={"Delete "+name} icon={Trash2} disabled={locked} onClick={()=>onDelete([id])}/>
           </div>
         </div>;

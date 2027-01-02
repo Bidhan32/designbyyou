@@ -22,7 +22,9 @@ test("shared trim controls preview, apply and insert new styles", async t => {
       export {default as PanelFabric} from "./PanelFabric";
       export {normalizeRegionArtworkStack} from "./Garment3DTextures";
       export {editorMaterials} from "../../Creator/editorPackMaterials";
-      export {default as Accessories} from "./TrimsDialog";
+      export {trimBounds} from "./OutfitPreview";
+      export {trimRecipe} from "./trimRecipe.js";
+      export {default as Accessories,quickTrimFile} from "./TrimsDialog";
       export {styles,accessoryLabel,findAccessories} from "./accessoryCatalog.js";
     `,resolveDir:path.resolve(__dirname,"../src/pages/sketches/editor")},
     bundle:true,platform:"node",packages:"external",jsx:"automatic",write:false,format:"cjs",
@@ -33,7 +35,15 @@ test("shared trim controls preview, apply and insert new styles", async t => {
   });
   const mod={};
   new Function("require","module",result.outputFiles[0].text)(require,mod);
-  const {Brushes,Accessories}=mod.exports;
+  const {Brushes,Accessories,quickTrimFile,trimRecipe,trimBounds}=mod.exports;
+  const scene={width:600,height:800},stamp={width:80,height:40};
+  assert.deepEqual(trimBounds(scene,stamp,{size:20,x:.5,y:.5}),{x:240,y:370,width:120,height:60});
+  assert.deepEqual(trimBounds(scene,stamp,{size:20,x:1,y:0}),{x:480,y:0,width:120,height:60});
+  for(const id of ["button","btn-wood","ruffle-double"]){
+    const file=await quickTrimFile(trimRecipe({version:1,id,count:3,color:"#ff4455",ruffle:{path:"curve",bend:30}}));
+    assert.equal(file.type,"image/png");
+    assert.ok(file.size>100,id);
+  }
   const click=async label=>{
     const btn=[...document.querySelectorAll("button")].find(el=>el.textContent.trim().startsWith(label));
     assert.ok(btn,label);
@@ -94,6 +104,31 @@ test("shared trim controls preview, apply and insert new styles", async t => {
   assert.equal(current.size,37);
   assert.equal(current.spacing,1.35);
   current=zipper;
+  let applied;
+  const photo=document.createElement("canvas");
+  photo.width=200;photo.height=300;
+  await act(async()=>root.render(h(Accessories,{key:"test-preview",onClose(){},getOutfit:()=>({image:photo,width:400,height:600}),
+    onInsert(...args){applied=args;}})));
+  await click("Preview on design");
+  const live=document.querySelector('[aria-label="Live accessory placement"]');
+  assert.ok(live);
+  await act(async()=>live.dispatchEvent(new window.KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true})));
+  assert.equal(applied,undefined);
+  await click("Apply placement");
+  await act(async()=>{for(let i=0;i<50&&!applied;i++)await new Promise(resolve=>setTimeout(resolve,10));});
+  assert.ok(applied);
+  assert.equal(applied[4].x+applied[4].width/2,204);
+  assert.equal(applied[6].id,"button");
+  const copy=trimRecipe({version:1,id:"button",count:4,color:"#aa3355",gap:110});
+  await act(async()=>root.render(h(Accessories,{key:"preset-copy",initial:{preset:copy},onClose(){},
+    onInsert(...args){applied=args;}})));
+  assert.ok(document.body.textContent.includes("Placing a new copy"));
+  applied=null;
+  await click("Place on canvas");
+  await act(async()=>{for(let i=0;i<50&&!applied;i++)await new Promise(resolve=>setTimeout(resolve,10));});
+  assert.equal(applied[6].count,4);
+  assert.equal(applied[6].color,"#aa3355");
+  assert.equal(applied[6].gap,110);
   let inserted,returned,studPath;
   await act(async()=>root.render(h(Accessories,{owner:"creator:8",fabrics:[{id:"fabric-unloaded",name:"Pending",src:"data:image/png;base64,AAAA"}],initial:current,onBrushes:settings=>returned=settings,regions:[{id:"front",label:"Front"}],onClose(){},
     onStudPath:(brush,edge)=>{studPath={brush,edge};},

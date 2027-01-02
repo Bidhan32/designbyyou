@@ -1,3 +1,5 @@
+import {WorkspaceTools} from "./WorkspaceTools";
+import {findTools} from "./toolFinder";
 import {memo,useLayoutEffect,useMemo,useRef,useState} from "react";
 import {createPortal} from "react-dom";
 import {Grid2X2,SlidersHorizontal,Star,X,Clock,LayoutGrid,RotateCcw} from "lucide-react";
@@ -103,14 +105,28 @@ export default function MoreCanvasTools(props){
   const [expanded,setExpanded]=useState(false);
   const [open,setOpen]=useState(false);
   const [category,setCategory]=useState("");
-  const close=()=>{setOpen(false);setExpanded(false);setCategory("");};
+  const [query,setQuery]=useState("");
+  const input=useRef(null);
+  const results=useMemo(()=>!open||!query.trim()?[]:findTools(query,[...props.tools,...props.finderActions||[]],catalog,
+    [...fashionBrushes,...props.brushPresets||[]]),[open,props.tools,props.finderActions,props.brushPresets,query]);
+  useLayoutEffect(()=>{
+    function shortcut(e){
+      if(!(e.ctrlKey||e.metaKey)||e.key?.toLowerCase()!=="k"||e.altKey||e.shiftKey||props.disabled||e.defaultPrevented)return;
+      if(!open&&(e.target?.closest?.("input,textarea,[contenteditable=true]")||document.querySelector('[aria-modal=true]:not([hidden]):not(dialog),dialog[open]')))return;
+      e.preventDefault();setOpen(true);
+      requestAnimationFrame(()=>input.current?.focus());
+    }
+    window.addEventListener("keydown",shortcut);
+    return ()=>window.removeEventListener("keydown",shortcut);
+  },[open,props.disabled]);
+  const close=()=>{setQuery("");setOpen(false);setExpanded(false);setCategory("");};
   const dialog=useModalFocus(open,close);
   const {favourites,floating,showQuick}=shortcuts.value;
   const choose=(...args)=>{close();onChoose(...args);};
   const run=fn=>()=>{close();fn();};
   return <>
     <button type="button" data-guide="more-tools" aria-haspopup="dialog" aria-expanded={open}
-      aria-label="All tools and favourites" title="All tools and workspace mode" onClick={()=>setOpen(true)}
+      aria-label="All tools and favourites" title="Search tools (Ctrl+K) and workspace mode" onClick={()=>setOpen(true)}
       className={item+" w-full shrink-0 bg-subtle text-action "+(desktop?"sticky top-0 z-10":"flex-col")}>
       <LayoutGrid size={16}/>{props.simple?"Tools":"All tools"}
       {!desktop&&active&&!["select","pencil","clothing","pattern-mask"].includes(active.id)&&<span className="text-[10px] text-action">{active.label}</span>}
@@ -126,6 +142,19 @@ export default function MoreCanvasTools(props){
           <button type="button" className="min-h-11 px-2 text-xs text-action" onClick={()=>shortcuts.update({showQuick:!showQuick})}>{showQuick?"Hide shortcuts":"Show shortcuts"}</button>
           <button type="button" aria-label="Close tools" className="grid size-11 place-items-center" onClick={close}><X/></button>
         </div>
+        <input type="search" ref={input} value={query} aria-label="Search all tools" placeholder="Search tools, fabrics and accessories"
+          className="my-2 min-h-11 w-full rounded-lg border border-line bg-subtle px-3 text-base text-ink"
+          onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{
+            if(e.key==="Enter"&&!e.nativeEvent.isComposing&&results.length){
+              e.preventDefault();choose(results[0].id,results[0].key);
+            }
+          }}/>
+        {query.trim()?<div role="group" aria-label="Tool results" className="grid gap-1">
+          {!results.length&&<p role="status">No matches. Try fabric, button or crop.</p>}
+          {results.map((r,i)=><button type="button" className={item+" justify-between"} disabled={props.disabled}
+            key={r.id+"-"+r.key+i} onClick={()=>choose(r.id,r.key)}>
+            {r.label}<span className="ml-auto text-muted">{r.group}</span></button>)}
+        </div>:<>
         <div role="group" aria-label="Workspace mode" className="my-2 grid grid-cols-2 gap-1 rounded-lg bg-subtle p-1">
           {["Beginner","Advanced"].map((label,i)=><button key={label} type="button" className={item}
             aria-pressed={shortcuts.value.beginner===(i===0)}
@@ -135,12 +164,13 @@ export default function MoreCanvasTools(props){
           <p className="flex-1">Start with a garment or image. Draw, then add fabric. Switch to Advanced for more tools.</p>
           <button type="button" className={item} onClick={run(props.onLearn)}>Guided steps</button>
         </div>:<p className="mb-2 text-xs text-muted">All tools and manual controls. Star a tool to pin it.</p>}
-        <div className="mb-2 grid grid-cols-4 gap-1">{groups.map(({name,icon:Icon})=>
-          <button type="button" key={name} className={item+" flex-col !px-0 !text-[10px] sm:!text-xs"} aria-pressed={category===name}
+        {props.workspace&&<WorkspaceTools {...props.workspace} shortcuts={shortcuts} run={run}/>}
+        <div aria-label="Tool categories" className="mb-2 flex snap-x gap-1 overflow-x-auto overscroll-x-contain sm:grid sm:grid-cols-4">{groups.map(({name,icon:Icon})=>
+          <button type="button" key={name} className={item+" min-w-[23%] shrink-0 snap-start flex-col !px-0 !text-[10px] sm:!text-xs"} aria-pressed={category===name}
             onClick={()=>setCategory(category===name?"":name)}><Icon size={17}/>{name}</button>)}</div>
-        <p className="mb-2 text-xs text-muted">Tap a category again to see everything.</p>
-        {!props.simple&&!category&&<>
-          <Quick {...props} onChoose={choose} resume={resume&&{...resume,run:run(resume.run)}}/>
+        <p className="mb-2 text-xs text-muted">Swipe for categories. Tap again to show all.</p>
+        {!category&&<>
+          <Quick {...props} tools={props.simple?groups.flatMap(g=>g.tools):props.tools} onChoose={choose} resume={resume&&{...resume,run:run(resume.run)}}/>
           {shortcuts.value.recentBrushes.length>0&&<div className="mb-3">
             <h3 className="mb-1 text-xs font-bold text-muted">Recent brushes</h3>
             <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">
@@ -180,8 +210,11 @@ export default function MoreCanvasTools(props){
           {hasBefore&&<button type="button" disabled={comparisonBusy} className={item} onClick={onClear}>Clear before view</button>}
           <button type="button" className={item} aria-pressed={shortcuts.value.coach} onClick={()=>shortcuts.update({coach:!shortcuts.value.coach})}>Assistant tips {shortcuts.value.coach?"on":"off"}</button>
           <button type="button" className={item} aria-pressed={floating} onClick={()=>shortcuts.update({floating:!floating})}>Floating undo {floating?"on":"off"}</button>
+          <button type="button" className={item} aria-pressed={!shortcuts.value.skipStart} onClick={()=>shortcuts.update({skipStart:!shortcuts.value.skipStart})}>Start screen {shortcuts.value.skipStart?"off":"on"}</button>
+          <button type="button" className={item} aria-pressed={shortcuts.value.snap} onClick={()=>shortcuts.update({snap:!shortcuts.value.snap})}>Snap to centre {shortcuts.value.snap?"on":"off"}</button>
           <p role="status" className="col-span-2 text-xs font-normal text-muted">{comparisonStatus}</p>
         </div>}
+        </>}
       </section>
     </div>,document.body)}
   </>;

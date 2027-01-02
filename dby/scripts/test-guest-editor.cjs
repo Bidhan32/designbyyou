@@ -18,6 +18,8 @@ test("guest controls require login, then restore the editable design without a g
   const result = await build({
     absWorkingDir:require("node:path").resolve(__dirname,".."),
     stdin:{contents:`
+      export {brushSnapshot} from "./src/pages/sketches/editor/useEditorShortcuts";
+      export {fitArtwork} from "./src/pages/sketches/editor/WorkspaceTools";
       export {default as Editor} from "./src/pages/sketches/editor/FashionEditor";
       export {draftStorage} from "./src/pages/sketches/editor/localDrafts";
       export {default as Comparison} from "./src/pages/sketches/editor/DesignComparison";
@@ -30,7 +32,7 @@ test("guest controls require login, then restore the editable design without a g
     plugins:[{name:"isolated-editor",setup(b){
       b.onResolve({filter:/api\/axios|EditorCanvas$|FashionEditorBookingModal$|AuthContext.helpers|ConfirmationProvider$|toolHandoff$|DesignWorkspace$|Garment3DViewer$|TryOnButton$|ToolBookingAction$|CreatorCreditBalance$/},args=>({path:args.path,namespace:"fixture"}));
       b.onLoad({filter:/.*/,namespace:"fixture"},args=>({contents:args.path.includes("axios")
-        ? 'export default new Proxy({},{get(_,key){if(global.allowSave && key==="post") return async (path,body)=>{global.requests.push({path,body});return {data:{data:{id:123,version:1}}}};global.requests.push(key);throw Error("Unexpected request")}})'
+        ? 'export default new Proxy({},{get(_,key){if(global.pendingPut && key==="put")return global.pendingPut;if(global.allowSave && key==="post") return async (path,body)=>{global.requests.push({path,body});return {data:{data:{id:123,version:1}}}};global.requests.push(key);throw Error("Unexpected request")}})'
         : `export default function Stub(){return null}
            export function useAuth(){return {user:global.editorUser || null}}
            export function useConfirmation(){return async options=>{global.lastConfirmation=options;return !global.cancelEditorAction}}
@@ -44,6 +46,18 @@ test("guest controls require login, then restore the editable design without a g
   global.requests=[];
   new Function("module","require",result.outputFiles[0].text)(mod,require);
   const { Editor,store,signedInDestination,reconcileTrial }=mod.exports;
+  const {brushSnapshot,fitArtwork}=mod.exports;
+  const brush=brushSnapshot({id:"sequin",color:"#abc123",fashion:true,size:40,opacity:.75,
+    options:{finish:{shine:25},fabricAngle:90,unrelated:"ignore"}});
+  assert.equal(brush.options.finish.shine,25);
+  assert.equal(brush.options.fabricAngle,90);
+  assert.equal(brush.options.unrelated,undefined);
+  assert.equal(brushSnapshot({...brush,size:Infinity}),null);
+  const previous=store.getState().viewport;
+  fitArtwork({width:()=>348,height:()=>448,findOne:()=>({getClientRect:()=>({width:100,height:200,x:10,y:20})})},()=>assert.fail());
+  const {zoom,x,y}=store.getState().viewport;
+  assert.deepEqual([zoom,x,y],[2,54,-16]);
+  store.getState().setViewport(previous);
   const root=createRoot(document.querySelector("#root"));
   const mount=guest=>act(async()=>root.render(h(BrowserRouter,null,h(Editor,{guest,key:String(guest)}))));
   const click=async label=>{
@@ -54,7 +68,29 @@ test("guest controls require login, then restore the editable design without a g
   try {
     const compact = {matches:true,addEventListener(_,listener){this.update=listener;},removeEventListener(){}};
     window.matchMedia = query => query.includes("max-width: 1023px") ? compact : {matches:false,addEventListener(){},removeEventListener(){}};
+    sessionStorage.setItem("dby:editor-tools:guest",JSON.stringify({lastProject:"123",kits:[{type:"Brush",label:"Test finish",data:brush}],palette:["#113355","invalid"]}));
     await mount(true);
+    const guestPrefs=JSON.parse(sessionStorage.getItem("dby:editor-tools:guest"));
+    assert.equal(guestPrefs.lastProject,null);
+    assert.equal(guestPrefs.kits[0].data.options.finish.shine,25);
+    assert.ok(!guestPrefs.palette.includes("invalid"));
+    const welcome=()=>document.querySelector('[aria-label="Start a design"]');
+    assert.ok(welcome());
+    assert.equal(welcome().querySelectorAll("button").length,7);
+    await act(async()=>welcome().querySelector('input').click());
+    await act(async()=>document.querySelector('[aria-label="Dismiss start choices"]').click());
+    assert.equal(welcome(),null);
+    await act(async()=>window.dispatchEvent(new window.KeyboardEvent("keydown",{key:"k",ctrlKey:true,cancelable:true})));
+    const finder=document.querySelector('[aria-label="Search all tools"]');
+    assert.ok(finder);
+    for(const [query,result] of [["shiny dress","Glitter"],["cut flower from photo","Crop"],["kapada ko colour change","fabric colour"],["change button color","button colour"],["add folds","Ruffle"],["make transparent","opacity"],["technical pack","No matches"]]){
+      await act(async()=>{
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set.call(finder,query);
+        finder.dispatchEvent(new window.Event("input",{bubbles:true}));
+      });
+      assert.ok(document.querySelector('[aria-label="Tool results"]').textContent.includes(result),query);
+    }
+    await act(async()=>document.querySelector('[aria-label="Close tools"]').click());
     await click("Garment");
     const builderButton = [...document.querySelectorAll('[aria-label="DesignByYou garment catalog"] button')]
       .find(button=>button.textContent.includes("Garment Builder"));
@@ -69,6 +105,11 @@ test("guest controls require login, then restore the editable design without a g
     await act(async()=>trigger.click());
     assert.equal(document.activeElement,options());
     assert.ok(options().querySelector('[title="Zoom in"]'));
+    assert.ok(options().classList.contains("fixed"));
+    await act(async()=>options().querySelector('[aria-label="Expand settings"]').click());
+    assert.equal(options().style.maxHeight,"78dvh");
+    await act(async()=>options().querySelector('[aria-label="Shrink settings"]').click());
+    assert.equal(options().style.maxHeight,"");
     const pen=options().querySelector('[title^="Stylus only"]');
     await act(async()=>pen.click());
     assert.equal(pen.getAttribute("aria-pressed"),"true");
@@ -165,8 +206,16 @@ test("guest controls require login, then restore the editable design without a g
     await menuClick("Hide shortcuts");
     assert.equal(mobileBar.querySelector('[aria-label="Quick access"]'),null);
     await menuClick("Show shortcuts");
+    await menuClick("Phone settings bottom");
+    await menuClick("Left-handed controls off");
+    assert.equal(JSON.parse(sessionStorage.getItem("dby:editor-tools:guest")).topSheet,true);
+    assert.equal(JSON.parse(sessionStorage.getItem("dby:editor-tools:guest")).leftHand,true);
+    assert.equal(localStorage.getItem("dby:editor-tools:guest"),null);
+    await menuClick("Phone settings top");
+    await menuClick("Left-handed controls on");
     const beforeMode=store.getState();
     await menuClick("Beginner");
+    assert.ok(menu.querySelector('[aria-label="Quick access"] button'));
     assert.ok(menu.querySelector('[data-tool="brush"]'));
     assert.equal(menu.querySelector('[data-tool="open-clone"]'),null);
     assert.equal(menu.querySelector('[data-tool="open-pack"]'),null);
@@ -245,6 +294,7 @@ test("guest controls require login, then restore the editable design without a g
     await act(async()=>store.getState().newDocument());
     global.allowSave=true;
     await mount(false);
+    assert.deepEqual(JSON.parse(localStorage.getItem("dby:editor-tools:creator:creator-1")).kits,[]);
     assert.equal(document.querySelector('[aria-label="Floating history"]'),null);
     assert.equal(document.querySelector('[title^="Stylus only"]').getAttribute("aria-pressed"),"false");
     assert.deepEqual(JSON.parse(localStorage.getItem("dby:editor-tools:creator:creator-1")).favourites,[]);
@@ -548,6 +598,15 @@ test("guest controls require login, then restore the editable design without a g
       state().addObject({id:"beta",name:"Beta",type:"line",points:[0,20,50,35]});
       state().clearSelection();
     });
+    const layerSearch=document.querySelector('[aria-label="Search layers and objects"]');
+    const filterLayers=value=>act(async()=>{
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set.call(layerSearch,value);
+      layerSearch.dispatchEvent(new window.Event("input",{bubbles:true}));
+    });
+    await filterLayers("alpha");
+    assert.ok(document.querySelector('[data-object-id="alpha"]'));
+    assert.equal(document.querySelector('[data-object-id="beta"]'),null);
+    await filterLayers("");
     await tap('[data-layer-id="'+active().id+'"] [aria-expanded]');
     await tap('[aria-label="Hide Alpha"]');
     assert.equal(state().objects.alpha.visible,false);
@@ -578,6 +637,18 @@ test("guest controls require login, then restore the editable design without a g
     assert.ok(state().persistence.dirty);
     assert.match(document.body.textContent,/could not be saved/);
     delete global.lastConfirmation;
+    // Simulate a response arriving after its transport has been cancelled.
+    let finishPut,signal;
+    global.pendingPut=(_url,_body,config)=>new Promise(resolve=>{finishPut=resolve;signal=config.signal;});
+    await click("Save this design to My Projects");
+    assert.ok(finishPut);
+    await act(async()=>{state().newDocument();state().setDocumentName("New local design");});
+    assert.equal(signal.aborted,true);
+    await act(async()=>finishPut({data:{data:{id:123,version:9}}}));
+    assert.equal(state().document.name,"New local design");
+    assert.ok(state().persistence.dirty);
+    assert.equal(state().persistence.saving,false);
+    delete global.pendingPut;
     window.HTMLCanvasElement.prototype.getContext=getContext;
     const snapshot=background=>({background,width:40,height:40,image:Object.assign(document.createElement("canvas"),{width:40,height:40})});
     const before=snapshot("#ff0000"),after=snapshot("#0000ff");
