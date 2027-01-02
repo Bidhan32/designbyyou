@@ -21,7 +21,10 @@ async function analyse(image){
   ctx.drawImage(image,0,0,w,h);
   const pixels=ctx.getImageData(0,0,w,h);
   let detected=null,timer;
-  try {
+  // A small isolated cutout already carries its boundary in its alpha channel.
+  let transparent=0;
+  for(let i=3;i<pixels.data.length;i+=4)if(pixels.data[i]<16)transparent++;
+  if(!(Math.max(w,h)<128&&transparent>w*h*.05))try {
     const {clothingMask}=await import("./clothingMask");
     detected=await Promise.race([clothingMask(image),new Promise(resolve=>{
       timer=setTimeout(()=>resolve(null),10000);

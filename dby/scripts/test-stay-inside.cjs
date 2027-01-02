@@ -330,3 +330,53 @@ test("automatic detection leaves freehand sketching and unbounded canvas strokes
   }
   assert.equal(saved.length,3);
 });
+
+test("the first touch waits for a photo boundary and never paints outside it",async()=>{
+  const {Group}=require("konva/lib/Group"),{Image}=require("konva/lib/shapes/Image");
+  const image=busyPhoto(),state=drawing();
+  state.document.width=180;state.document.height=120;
+  state.fill.insidePhotoMode="whole";
+  state.objects.photo={type:"image",id:"photo"};
+  state.layers[0].objectIds=["photo"];
+  const stage=new Group(),root=new Group({name:"fashion-editor-image-object",id:"photo",width:180,height:120});
+  root.add(new Image({name:"fashion-editor-image-geometry",image,width:180,height:120}));
+  stage.add(root);
+  const info=preparePhoto(image,async()=>{
+    const mask=document.createElement("canvas");mask.width=180;mask.height=120;
+    mask.getContext("2d").fillRect(40,65,90,35);return mask;
+  });
+  const tool=createBrushTool(),saved=[];
+  const context={state,stage,container:{getBoundingClientRect:()=>({left:0,top:0})},toDocumentPoint:p=>p,
+    actions:{addObjects:items=>{saved.push(...items);return items.map(o=>o.id);}}};
+  const e=x=>({clientX:x,clientY:80,pointerId:3,pointerType:"touch",isPrimary:true,buttons:1,button:0,preventDefault(){}});
+  tool.onPointerDown(context,e(75));tool.onPointerMove(context,e(12));tool.onPointerUp(context,e(12));
+  assert.equal(saved.length,0);
+  await info.pending;await new Promise(r=>setTimeout(r,10));
+  assert.equal(saved.length,1);
+  const alpha=paint(saved[0].metadata.insideClip);
+  assert.equal(alpha(75,80),255);assert.equal(alpha(12,80),0);
+  stage.destroy();
+});
+
+test("smooth contours are cached while inset and precise controls preserve holes",()=>{
+  const state=drawing(),point={x:20,y:20};
+  const smooth=insideClip(state,point);
+  const previous=global.Path2D;
+  try{
+    global.Path2D=class {
+      points=[];
+      moveTo(x,y){this.points.push([x,y]);}
+      lineTo(x,y){this.points.push([x,y]);}
+      closePath(){}
+    };
+    const [path]=panelClipFunction(smooth)();
+    assert.equal(panelClipFunction(smooth)()[0],path);
+    assert.ok(path.points.length>0&&path.points.flat().every(Number.isFinite));
+  }finally{global.Path2D=previous;}
+  state.fill.insideEdge="precise";state.fill.insideInset=1;
+  const precise=insideClip(state,point);
+  assert.equal(precise.smooth,false);
+  assert.equal(precise.inset,1);
+  assert.equal(paint(precise)(35,35),0);
+  assert.equal(paint(precise)(20,20),255);
+});

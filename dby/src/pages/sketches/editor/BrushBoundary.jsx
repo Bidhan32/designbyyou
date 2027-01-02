@@ -15,13 +15,14 @@ export function useBoundaryPreference(setFillSettings,beginner=false){
     setFillSettings({
       stayInside:modes.some(([value])=>value===saved?.stayInside)?saved.stayInside:"auto",
       insidePhotoMode:["auto","tight","whole"].includes(saved?.insidePhotoMode)?saved.insidePhotoMode:"auto",
+      insideEdge:saved?.insideEdge==="precise"?"precise":"smooth",insideInset:saved?.insideInset===1?1:0,
       insideGap:[0,2,4,8,12].includes(saved?.insideGap)?saved.insideGap:4
     });
   },[key,setFillSettings]);
   return patch=>{
     setFillSettings(patch);
-    const {stayInside,insidePhotoMode,insideGap}=useFashionEditorStore.getState().fill;
-    try{localStorage.setItem(key,JSON.stringify({stayInside,insidePhotoMode,insideGap}));}catch{ /* Session only */ }
+    const {stayInside,insidePhotoMode,insideGap,insideEdge,insideInset}=useFashionEditorStore.getState().fill;
+    try{localStorage.setItem(key,JSON.stringify({stayInside,insidePhotoMode,insideGap,insideEdge,insideInset}));}catch{ /* Session only */ }
   };
 }
 
@@ -33,10 +34,14 @@ export function BrushBoundary({fill,change,notify,compact,quick=false,busy,begin
   };
   return <div role="group" aria-label={quick?"Quick brush boundary":"Brush boundary"}
     data-guide={quick||!compact?"stay-inside":undefined}
-    className={"inline-flex items-center shrink-0 rounded-lg border border-line bg-subtle "+(compact&&!quick?"max-w-full flex-wrap":"flex-nowrap")}>
+    className={"inline-flex items-center shrink-0 rounded-lg border border-line bg-subtle "+(!quick?"max-w-full flex-wrap":"flex-nowrap")}>
     {modes.map(([value,label])=><button type="button" key={label} className={button}
       aria-pressed={fill.stayInside===value} onClick={()=>choose(value)}>{label}</button>)}
     {!beginner&&!quick&&fill.stayInside&&<>
+      <select aria-label="Boundary edge" className={button+" bg-surface"} value={fill.insideEdge||"smooth"} onChange={e=>change({insideEdge:e.target.value})}>
+        <option value="smooth">Smooth</option><option value="precise">Precise</option>
+      </select>
+      <label className="flex min-h-11 items-center gap-1 px-2 text-xs"><input type="checkbox" checked={fill.insideInset===1} onChange={e=>change({insideInset:e.target.checked?1:0})}/>Inset</label>
       <label className="flex items-center gap-1 px-2 text-xs font-semibold">Photo
         <select aria-label="Photo boundary" className={button+" bg-surface"} value={fill.insidePhotoMode||"auto"}
           onChange={e=>{

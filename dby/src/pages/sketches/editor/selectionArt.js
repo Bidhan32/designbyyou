@@ -42,10 +42,11 @@ export function shape(ctx,tool,points){
 export function selectArea(image,ops,previous){
   const {width:w,height:h}=image,mask=surface(w,h),ctx=mask.getContext("2d");
   if(previous)ctx.drawImage(previous,0,0);
-  for(const {tool,mode,points,tolerance} of ops){
+  for(const {tool,mode,points,tolerance,saved} of ops){
     if(mode==="Replace")ctx.clearRect(0,0,w,h);
     ctx.globalCompositeOperation=mode==="Subtract"?"destination-out":"source-over";
-    if(tool==="Invert"){ctx.globalCompositeOperation="xor";ctx.fillRect(0,0,w,h);}
+    if(tool==="Garment")ctx.drawImage(saved,0,0,w,h);
+    else if(tool==="Invert"){ctx.globalCompositeOperation="xor";ctx.fillRect(0,0,w,h);}
     else if(tool==="Wand"||tool==="Smart")ctx.drawImage(wand(image,...points[0],tolerance,tool==="Smart"),0,0);
     else {shape(ctx,tool,points);ctx.fill("evenodd");}
   }

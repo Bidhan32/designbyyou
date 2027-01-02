@@ -47,7 +47,7 @@ export default function ContextActions({item,locked,layer,actions:a,garment,regi
       onChange={e=>style({align:e.target.value,textAlign:e.target.value})}>{options(["left","center","right"])}</select>
   </>;
   if(accessory)return <>
-    {button("Edit accessory",a.edit)}
+    {button(accessory.kind==="Button"&&type==="image"?"Edit button colour":"Edit accessory",a.edit)}
     <NumberField label="Angle" min={-360} max={360} value={item.rotation||0} onCommit={rotation=>a.update({rotation})}/>
     {type==="image"&&<NumberField label="Width" min={1} max={5000} value={item.width} onCommit={width=>a.image({width,height:item.height*width/item.width},"Resize accessory")}/>}
   </>;

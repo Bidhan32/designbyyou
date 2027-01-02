@@ -3814,7 +3814,7 @@ function FashionEditor({ guest = false, designer = false }) {
                 illustrationAccessory: operation?.illustrationAccessory || null,
                 trimKey:operation?.trimKey||null,
                 trimRecipe:operation?.trimRecipe||null,
-                inspiration: null,selectionArt:null,uncutSource:null,
+                inspiration: null,selectionArt:null,uncutSource:null,buttonTint:null,originalButtons:null,
                 paintStudio: operation?.mockup || null,
                 fabricMask: operation?.fabricMask || null,
 
@@ -6243,7 +6243,8 @@ function FashionEditor({ guest = false, designer = false }) {
   const [findingClothes,setFindingClothes]=useState(false);
   useEffect(()=>{
     setFindingClothes(false);
-    if(!fill.stayInside||activeTool!==EDITOR_TOOLS.BRUSH)return;
+    const warmingSelection=activeTool===EDITOR_TOOLS.SELECT&&selectedImageObject?.id;
+    if(!fill.stayInside||(!warmingSelection&&activeTool!==EDITOR_TOOLS.BRUSH))return;
     let live=true;
     // Warm only the top visible photo. Additional photos load on demand.
     const timer=setTimeout(()=>{
@@ -6252,7 +6253,7 @@ function FashionEditor({ guest = false, designer = false }) {
       for(let i=images.length-1;i>=0;i--){
         const node=images[i],root=node.findAncestor(".fashion-editor-image-object");
         const item=state.objects[root?.id()],meta=item?.metadata;
-        if(!item||!node.isVisible()||!node.image()||meta?.croquis||meta?.trimKey||meta?.illustrationAccessory||meta?.panelFill)continue;
+        if((warmingSelection&&item?.id!==warmingSelection)||meta?.selectionArt?.tab==="Glitter"||!item||!node.isVisible()||!node.image()||meta?.croquis||meta?.trimKey||meta?.illustrationAccessory||meta?.panelFill)continue;
         try{
           const {pending}=preparePhoto(node.image());
           if(pending){
@@ -6264,7 +6265,7 @@ function FashionEditor({ guest = false, designer = false }) {
       }
     },80);
     return ()=>{live=false;clearTimeout(timer);};
-  },[fill.stayInside,activeTool,documentData.id]);
+  },[fill.stayInside,activeTool,documentData.id,selectedImageObject?.id,selectedImageObject?.src]);
   const activePrint=brush.fashion?.ruffle?.fabricId;
   useEffect(()=>{
     if(activePrint&&!documentData.fabricBrushes?.some(item=>item.id===activePrint))
@@ -10019,6 +10020,8 @@ function FashionEditor({ guest = false, designer = false }) {
                 if(selectedStroke)return openFashionBrushes(selectedStroke);
                 if(trimRecipe(selectedImageObject?.metadata?.trimRecipe))
                   return setTrimsOpen({target:selectedImageObject,recipe:selectedImageObject.metadata.trimRecipe,objectId:selectedImageObject.id});
+                if(selectedImageObject&&selectedAccessory?.kind==="Button")
+                  return setTrimsOpen({target:selectedImageObject,tintButtons:true,objectId:selectedImageObject.id});
                 const accessory=selectedImageObject?.metadata?.illustrationAccessory;
                 if(accessory)return setTrimsOpen({accessory,objectId:selectedImageObject.id});
                 if(selectedImageObject?.metadata?.inspiration?.base)return openInspiration(true);
@@ -10569,10 +10572,12 @@ function FashionEditor({ guest = false, designer = false }) {
         {selectedImageObject?.metadata?.inspiration?.base && !selectedImageObject.metadata.selectionArt && !selectedImageLocked &&
           <button type="button" className="min-h-11 shrink-0 rounded-md border border-line px-3 text-xs font-semibold"
             onClick={()=>openInspiration(true)}>Edit inspiration piece</button>}
+        {selectedImageObject&&selectedAccessory?.kind==="Button"&&!selectedImageLocked&&!trimRecipe(selectedImageObject.metadata?.trimRecipe)&&
+          <button type="button" className="min-h-11 shrink-0 px-2 text-xs font-semibold text-action" onClick={editSelected}>Edit button colour</button>}
         {trimRecipe(selectedImageObject?.metadata?.trimRecipe) && !selectedImageLocked &&
           <button type="button" className="shrink-0 min-h-11 rounded-lg px-2 text-xs font-semibold text-action"
             onClick={()=>setTrimsOpen({target:selectedImageObject,recipe:selectedImageObject.metadata.trimRecipe,objectId:selectedImageObject.id})}>
-            Edit trim
+            {selectedImageObject.metadata.trimRecipe.diameter?"Edit button colour":"Edit trim"}
           </button>}
         {selectedImageObject?.metadata?.illustrationAccessory && !selectedImageLocked &&
           <button type="button" className="shrink-0 min-h-10 rounded-lg px-2 text-xs font-semibold text-action"
@@ -11918,6 +11923,15 @@ function FashionEditor({ guest = false, designer = false }) {
       {trimsOpen && <TrimsDialog fabrics={documentData.fabricBrushes} onAddFabric={addRuffleFabric}
         template={!selectedImageLocked?selectedClothingTemplate:null}
         garment={selectedImageObject}
+        onTint={(src,tint,base)=>{
+          const target=trimsOpen.target,state=useFashionEditorStore.getState();
+          if(!canCommitTrim(state,target)||selectedImageObject!==target||selectedAccessory?.kind!=="Button")throw Error("Select the unlocked buttons again.");
+          const patch={src,dataUrl:src,source:src,imageSource:src,
+            metadata:{...target.metadata,buttonTint:tint,originalButtons:tint?base:null}};
+          checkFabricEdit(state,{...target,...patch});
+          if(!updateSelectedImage(patch,"Recolour buttons"))throw Error("Unlock the button layer first.");
+          setTrimsOpen(false);
+        }}
         onStudPath={(settings,edge)=>{
           applyFashionBrush(settings,null,false,edge,selectedImageObject);
           if(!edge)showToast(ruffleById(settings.id)?"Draw on the canvas to place the ruffle.":"Draw on the canvas to place studs along your stroke.");

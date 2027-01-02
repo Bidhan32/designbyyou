@@ -171,7 +171,7 @@ export function paintFashion(ctx, points, settings) {
     if (coutureFamily(id)) {
       coutureStamp(ctx,id,color || preset.color,span,index,line,oval,points.length<4);
     } else if (id.startsWith("btn-")) {
-      buttonStamp(ctx,id,color,line,oval);
+      buttonStamp(ctx,id,color,line,oval,settings.buttonDetail);
     } else if (id.startsWith("seam-")) {
       stitchStamp(ctx,id,color,span,index,threadWeight,line,oval);
     } else if (id === "zip" || id === "open") {

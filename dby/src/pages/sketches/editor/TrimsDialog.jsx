@@ -78,9 +78,9 @@ function paintStyle(canvas,settings) {
   canvas.height=2*(length+112);
   const c=canvas.getContext("2d");
   c.scale(2,2);
-  const options={id:style.id,color:colour,size:buttons?68:kind==="Stitch"?28:50,spacing:density,hardware,slider,weight};
+  const options={id:style.id,color:colour,size:buttons?(settings.diameter||68):kind==="Stitch"?28:50,spacing:density,hardware,slider,weight};
   if(buttons) {
-    for(let i=0;i<count;i++) paintFashion(c,[52,56+i*spacing],options);
+    for(let i=0;i<count;i++) paintFashion(c,[52,56+i*spacing],{...options,color:settings.colors?.[i]||colour,buttonDetail:settings.buttonDetail});
   } else {
     paintFashion(c,[52,56,52,56+length],options);
   }
@@ -106,7 +106,7 @@ function line(c,a,b,colour,width){
   c.beginPath();c.moveTo(...a);c.lineTo(...b);
   c.strokeStyle=colour;c.lineWidth=width;c.stroke();
 }
-function paintTrim(canvas,{kind,colour,count,spacing,bend,holes}){
+function paintTrim(canvas,{kind,colour,count,spacing,bend,holes,diameter=68,thread,rim,metallic,colors}){
   const zipper=kind==="Zipper", chain=kind==="Chain", lace=kind==="Lacing";
   const n=zipper ? count*4 : count;
   const step=zipper ? 10 : chain ? 32 : spacing;
@@ -127,12 +127,14 @@ function paintTrim(canvas,{kind,colour,count,spacing,bend,holes}){
     c.translate(Math.sin(t*Math.PI)*curve,i*step);
     const finish=metal(c,colour);
     if(kind==="Button"){
+      c.scale(diameter/68,diameter/68);
       const radius=34;
       ellipse(c,0,2,radius,radius,"#191919");
-      ellipse(c,0,0,radius,radius,finish,"#0005",2);
-      ellipse(c,0,0,26,26,colour,"#0006",2);
+      ellipse(c,0,0,radius,radius,metallic?metal(c,rim):rim,"#0005",2);
+      ellipse(c,0,0,26,26,colors?.[i]||colour,"#0006",2);
       for(const x of [-7,7])for(const y of holes===2?[0]:[-7,7])
         ellipse(c,x,y,3.6,3.6,"#151515","#ffffff90",1.25);
+      for(const y of holes===2?[0]:[-7,7])line(c,[-7,y],[7,y],thread,2.5);
     }else if(chain){
       c.rotate(-Math.atan2(Math.cos(Math.PI*t)*curve*Math.PI,length));
       const w=i%2?6:15;
@@ -203,14 +205,64 @@ function pathPreview(canvas,brush,points){
   paintFashion(ctx,points,brush);
 }
 
-export default function TrimsDialog({fabrics=[],onAddFabric,regions=[],canPin=true,onClose,onInsert,onBrushes,onStudPath,onEditPanel,template,garment,initial,figure,getOutfit,owner}){
+// Early button rows are raster images. Tint the original instead of guessing
+// the number of buttons or replacing an older design with a new preset.
+function ButtonTint({initial,onClose,onTint}){
+  const target=initial.target,dialog=useModalFocus(true,onClose),canvas=useRef(null);
+  const [colour,setColour]=useState(target.metadata.buttonTint||"#bf843d");
+  const [error,setError]=useState(""),[image,setImage]=useState(null);
+  const source=target.metadata.originalButtons||target.src;
+  useEffect(()=>{
+    let live=true;
+    if(!/^data:image\/(png|jpeg|webp);base64,/i.test(source)){setError("This button image cannot be opened.");return;}
+    const img=new Image();
+    img.src=source;
+    img.decode().then(()=>{
+      if(!live)return;
+      if(!img.width||!img.height||img.width*img.height>4000000)return setError("This image is too large to tint.");
+      setImage(img);
+    }).catch(()=>{if(live)setError("The original buttons could not be opened.");});
+    return ()=>{live=false;};
+  },[source]);
+  useEffect(()=>{
+    if(!image)return;
+    const c=canvas.current;c.width=image.width;c.height=image.height;
+    const g=c.getContext("2d");
+    g.drawImage(image,0,0);
+    g.globalCompositeOperation="source-atop";
+    g.fillStyle=colour;g.globalAlpha=.7;g.fillRect(0,0,c.width,c.height);
+  },[colour,image]);
+  function apply(reset){
+    try{onTint(reset?source:canvas.current.toDataURL(),reset?null:colour,source);}
+    catch(e){setError(e.message);}
+  }
+  return <div className="fixed inset-0 z-[215] grid place-items-center bg-black/60 p-3">
+    <section ref={dialog} role="dialog" aria-modal="true" aria-label="Edit button colour" tabIndex={-1}
+      className="max-h-[95dvh] w-full max-w-sm space-y-3 overflow-auto rounded-xl border border-line bg-surface p-4 text-ink">
+      <h2 className="font-semibold">Edit button colour</h2>
+      <p className="text-xs">This older placement is a single image. Tint the whole row or restore its original colours.</p>
+      <canvas ref={canvas} className="mx-auto max-h-[35dvh] max-w-full"/>
+      <label className="flex items-center justify-between">Tint<input type="color" className="size-11" value={colour} onChange={e=>setColour(e.target.value)}/></label>
+      {error&&<p role="alert">{error}</p>}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={control} onClick={onClose}>Cancel</button>
+        <button type="button" className={control} disabled={!image} onClick={()=>apply(true)}>Restore</button>
+        <button type="button" className={control+" bg-action text-on-action"} disabled={!image} onClick={()=>apply(false)}>Apply changes</button>
+      </div>
+    </section>
+  </div>;
+}
+export default function TrimsDialog(props){
+  return props.initial?.tintButtons?<ButtonTint {...props}/>:<TrimControls {...props}/>;
+}
+function TrimControls({fabrics=[],onAddFabric,regions=[],canPin=true,onClose,onInsert,onBrushes,onStudPath,onEditPanel,template,garment,initial,figure,getOutfit,owner}){
   const placed=useMemo(()=>regions.flatMap(region=>{
     const logos=garment?.metadata?.clothingArtworkLayers?.[region.id]?.logos;
     return Array.isArray(logos)?logos.slice(0,24).flatMap(logo=>{
       const recipe=trimRecipe(logo?.trimRecipe);
       if(!recipe||!logo.id)return [];
       const name=recipe.id.startsWith("stud-")?studs.find(s=>"stud-"+s.id===recipe.id).name:
-        ruffleById(recipe.id)?.name || styles.Lacing.find(s=>s.id===recipe.id)?.name;
+        (recipe.id==="button"?"Classic button":styles.Button.find(s=>s.id===recipe.id)?.name) || ruffleById(recipe.id)?.name || styles.Lacing.find(s=>s.id===recipe.id)?.name;
       return [{region,logo,name}];
     }):[];
   }),[garment,regions]);
@@ -251,7 +303,7 @@ export default function TrimsDialog({fabrics=[],onAddFabric,regions=[],canPin=tr
         setStyle(next);
         return;
       }
-      setFolds(ruffleOptions(next.id,null,true));
+      setFolds(ruffleOptions(next.id,{flow:40,variation:32,relief:38},true));
       setRuffleSize(next.size);
       setRuffleReverse(false);
     }
@@ -299,7 +351,14 @@ export default function TrimsDialog({fabrics=[],onAddFabric,regions=[],canPin=tr
   const fixedCount=kind==="Stud"?(mode==="single"?1:Math.max(circle||mode==="curve"?3:1,count)):count;
   const sweepLimit=Math.floor(360*(fixedCount-1)/fixedCount);
   const arc=Math.max(-sweepLimit,Math.min(sweepLimit,sweep));
-  const [holes,setHoles]=useState(4);
+  const [holes,setHoles]=useState(saved?.holes??4);
+  const [colors,setColors]=useState(saved?.colors||[]);
+  const [which,setWhich]=useState(0);
+  const individual=kind==="Button"&&which>0&&which<=count;
+  const [thread,setThread]=useState(saved?.thread??"#ece1cc");
+  const [rim,setRim]=useState(saved?.rim??null);
+  const [diameter,setDiameter]=useState(saved?.diameter??68);
+  const [metallic,setMetallic]=useState(saved?.metal!==false);
   const [region,setRegion]=useState("");
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
@@ -407,9 +466,9 @@ export default function TrimsDialog({fabrics=[],onAddFabric,regions=[],canPin=tr
       }
     }
     else if(kind==="Stud"||lacing)drawFixed(canvas.current,600);
-    else if (style) paintStyle(canvas.current,{kind,style,colour,count,spacing,hardware,slider,weight,density,laceBend});
-    else paintTrim(canvas.current,{kind,colour,count,spacing,bend,holes});
-  },[kind,style,colour,count,spacing,bend,holes,hardware,slider,weight,density,item,accent,mirror,fitting,stud,finishName,surface,inset,studSize,mode,arc,align,fixedCount,pathMode,outline,brush,laceBend,folds,ruffleSize,ruffleReverse,ruffle,print.tile,edgeRuffle]);
+    else if (style) paintStyle(canvas.current,{kind,style,colour,count,spacing,hardware,slider,weight,density,laceBend,diameter,colors,buttonDetail:kind==="Button"?{thread,rim:rim||colour,metal:metallic}:null});
+    else paintTrim(canvas.current,{kind,colour,count,spacing,bend,holes,thread,rim:rim||colour,diameter,metallic,colors});
+  },[kind,style,colour,count,spacing,bend,holes,colors,thread,rim,diameter,metallic,hardware,slider,weight,density,item,accent,mirror,fitting,stud,finishName,surface,inset,studSize,mode,arc,align,fixedCount,pathMode,outline,brush,laceBend,folds,ruffleSize,ruffleReverse,ruffle,print.tile,edgeRuffle]);
   async function insert(){
     if(!ready||busy||pending.current)return;
     pending.current=true;
@@ -427,6 +486,7 @@ export default function TrimsDialog({fabrics=[],onAddFabric,regions=[],canPin=tr
       const recipe=kind==="Stud"?trimRecipe({version:1,id:brush.id,color:surface,studFinish:finishName,
         studAccent:inset,mode,sweep:arc,align,count:fixedCount,gap:spacing,studSize})
         :ruffle?trimRecipe({version:1,id:style.id,ruffle:folds,size:ruffleSize,reverse:ruffleReverse,color:colour,spacing:density,count})
+        :kind==="Button"?trimRecipe({version:1,id:style?.id||"button",color:colour,count,gap:spacing,holes,colors:colors.slice(0,count),diameter,thread,rim:rim||colour,metal:metallic})
         :lacing?trimRecipe({version:1,id:style.id,color:colour,hardware,spacing:density,weight,laceBend,count}):null;
       await onInsert(item && region ? null : await exportArtwork(),region,settings,item?.size,null,item?null:current.key,recipe);
       remember("recent",current.key);
@@ -601,7 +661,7 @@ export default function TrimsDialog({fabrics=[],onAddFabric,regions=[],canPin=tr
             {kind!=="Ruffle" && styles[kind] && <label className="block">Style
               <select aria-label="Accessory style" className={control+" mt-1 w-full bg-surface"} value={style?.id || ""}
                 onChange={e=>selectStyle(styles[kind].find(item=>item.id===e.target.value) || null)}>
-                {kind!=="Stitch" && !saved && <option value="">Classic {kind.toLowerCase()}</option>}
+                {kind!=="Stitch" && (!saved||kind==="Button") && <option value="">Classic {kind.toLowerCase()}</option>}
                 {styles[kind].map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
               </select>
             </label>}
@@ -630,7 +690,7 @@ export default function TrimsDialog({fabrics=[],onAddFabric,regions=[],canPin=tr
               </label></>:<label className="block">Stud size · {Math.round(studSize/42*100)}%
                 <input aria-label="Stud size" type="range" className="block h-11 w-full" min="18" max="54" value={studSize} onChange={e=>setStudSize(+e.target.value)}/>
               </label>}
-            </>:<label className="flex items-center justify-between">Colour<input type="color" value={colour} className="h-10" onChange={e=>setColour(e.target.value)}/></label>}
+            </>:<label className="flex items-center justify-between">Colour<input type="color" value={individual?colors[which-1]||colour:colour} className="h-11" onChange={e=>{const value=e.target.value;if(individual)setColors(Array.from({length:count},(_,i)=>i===which-1?value:colors[i]||null));else {setColour(value);if(kind==="Button")setColors([]);}}}/></label>}
             {item && <>
               <label className="flex items-center justify-between">Accent<input type="color" className="h-10" value={accent} onChange={e=>setAccent(e.target.value)}/></label>
               <button type="button" aria-pressed={mirror} className={control+" w-full min-h-11 aria-pressed:bg-action aria-pressed:text-on-action"} onClick={()=>setMirror(!mirror)}>Mirror</button>
@@ -664,6 +724,18 @@ export default function TrimsDialog({fabrics=[],onAddFabric,regions=[],canPin=tr
             {style && !lacing && !ruffle && kind!=="Button" && !["zip-hidden","zip-sealed"].includes(style.id) && <label className="block">Spacing
               <input type="range" className="block h-9 w-full" min=".55" max="3" step=".05" value={density} onChange={e=>setDensity(+e.target.value)}/>
             </label>}
+            {kind==="Button"&&!item&&<>
+              <label className="block">Button size {diameter}<input type="range" className="block h-11 w-full" min="30" max="76" value={diameter} onChange={e=>setDiameter(+e.target.value)}/></label>
+              {(!style||["btn-wood","btn-heart","btn-square","btn-oval","btn-flower","btn-toggle"].includes(style.id))&&
+                <label className="flex items-center justify-between">Thread colour<input className="size-11" type="color" value={thread} onChange={e=>setThread(e.target.value)}/></label>}
+              {(!style||style.id.startsWith("btn-")&&!["btn-pearl","btn-cloth"].includes(style.id))&&<>
+                <label className="flex items-center justify-between">Border colour<input className="size-11" type="color" value={rim||colour} onChange={e=>setRim(e.target.value)}/></label>
+                <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={metallic} onChange={e=>setMetallic(e.target.checked)}/>Metallic border</label>
+              </>}
+              {count>1&&<label className="block">Apply colour to<select aria-label="Button colour target" className={control+" block w-full bg-surface"} value={individual?which:0} onChange={e=>setWhich(+e.target.value)}>
+                <option value="0">Entire row</option>{Array.from({length:count},(_,i)=><option key={i} value={i+1}>Button {i+1}</option>)}
+              </select></label>}
+            </>}
             {kind==="Button" && !style && <label className="flex justify-between">Holes<select className={control+" bg-surface"} value={holes} onChange={e=>setHoles(+e.target.value)}><option>2</option><option>4</option></select></label>}
             {!item && !lacing && !drawRuffle && !pathMode && !(kind==="Stud"&&mode==="single") && <><label className="block">{["Zipper","Stitch","Ruffle"].includes(kind)?"Length":"Count"} · {fixedCount}<input className="block h-11 w-full" type="range" min={kind==="Stud"&&(circle||mode==="curve")?3:["Lacing","Chain","Zipper"].includes(kind)?2:1} max={kind==="Chain"?32:14} value={fixedCount} onChange={e=>setCount(+e.target.value)}/></label>
             {kind==="Chain" ? <label className="block">Curve<input className="block h-9 w-full" type="range" min={-count*7} max={count*7} value={Math.max(-count*7,Math.min(count*7,bend))} onChange={e=>setBend(+e.target.value)}/></label> :

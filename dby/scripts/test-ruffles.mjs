@@ -71,7 +71,7 @@ test("ruffle placement, flip, bounded controls and saved trim recipes",()=>{
 test("fold controls change rendered pixels independently",()=>{
   const id="ruffle-double",base=render(id);
   render(id,[240,64,245,64],{ruffle:{start:0,end:0}});
-  for(const [key,value] of Object.entries({depth:50,fullness:64,wave:70,tiers:4,start:5,end:5})){
+  for(const [key,value] of Object.entries({flow:90,relief:80,variation:70,depth:50,fullness:64,wave:70,tiers:4,start:5,end:5})){
     assert.notEqual(render(id,undefined,{ruffle:{[key]:value}}),base,key);
   }
 });

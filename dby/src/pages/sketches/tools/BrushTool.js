@@ -1753,6 +1753,7 @@ export function createBrushTool(
     let session =
         null;
 
+    let boundaryEpoch=0;
     let previewFrameId =
         null;
 
@@ -1791,6 +1792,7 @@ export function createBrushTool(
     function renderPreview(
         context
     ) {
+        if(session?.pendingBoundary)return null;
         if (
             !session ||
             !session.engine
@@ -2078,7 +2080,7 @@ export function createBrushTool(
             );
         }
 
-        let clip=null;
+        let clip=null,pendingBoundary=null;
         const automatic=state.fill?.stayInside==="auto";
         if(state.fill?.stayInside&&(!automatic||(!symmetry.enabled&&toolId===EDITOR_TOOLS.BRUSH))){
             if(symmetry.enabled){
@@ -2087,14 +2089,18 @@ export function createBrushTool(
             }
             clip=insideClip(state,firstPoint,context.stage||context.stageRef?.current);
             if(clip?.then){
-                context.onToolHint?.("Finding clothing on this device. Wait for detection before painting.");
-                const currentDocument=state.document.id;
-                clip.then(()=>{
+                context.onToolHint?.("Finding the garment. Your stroke will appear when the boundary is ready.");
+                const epoch=boundaryEpoch;
+                pendingBoundary=clip.then(()=>{
                     const current=getLatestState(context);
-                    if(current?.fill?.stayInside&&current.document?.id===currentDocument&&current.activeTool===toolId)
-                        context.onToolHint?.("Photo analysis finished. Start a new stroke on the fabric.");
-                });
-                return true;
+                    if(epoch!==boundaryEpoch||!current||current.document?.id!==state.document?.id||
+                      current.activeLayerId!==state.activeLayerId||current.activeTool!==state.activeTool||
+                      current.fill?.stayInside!==state.fill.stayInside||current.fill?.insidePhotoMode!==state.fill.insidePhotoMode||
+                      current.fill?.insideGap!==state.fill.insideGap||current.objects!==state.objects)return null;
+                    const resolved=insideClip(current,firstPoint,context.stage||context.stageRef?.current);
+                    return resolved?.rects?resolved:null;
+                }).catch(()=>null);
+                clip=null;
             }
             if(typeof clip==="string"){
                 context.onToolHint?.(clip);
@@ -2176,7 +2182,7 @@ export function createBrushTool(
         }
 
         session = {
-            clip,
+            clip,pendingBoundary,boundaryEpoch,
             objectId,
             strokeSettings,
 
@@ -2229,10 +2235,16 @@ export function createBrushTool(
                 nowMilliseconds()
         };
 
-        renderPreview(
-            context
-        );
-
+        if(pendingBoundary){
+            const current=session;
+            pendingBoundary.then(result=>{
+                if(result&&session===current){
+                    current.clip=result;current.pendingBoundary=null;
+                    renderPreview(context);
+                }
+            });
+        }
+        renderPreview(context);
         return true;
     }
 
@@ -2355,12 +2367,24 @@ export function createBrushTool(
             context
         );
 
-        if (
-            !processedStroke?.valid
-        ) {
+        if (!processedStroke?.valid)return true;
+        if(completedSession.pendingBoundary){
+            completedSession.pendingBoundary.then(result=>{
+                if(completedSession.boundaryEpoch!==boundaryEpoch)return;
+                if(!result){
+                    context.onToolHint?.("Stroke skipped. Check the garment boundary and active layer.");
+                    return;
+                }
+                completedSession.clip=result;
+                completedSession.pendingBoundary=null;
+                commitCompleted(context,processedStroke,completedSession);
+            });
             return true;
         }
+        return commitCompleted(context,processedStroke,completedSession);
+    }
 
+    function commitCompleted(context,processedStroke,completedSession){
         const state =
             getLatestState(
                 context
@@ -2570,6 +2594,7 @@ export function createBrushTool(
         firstArgument,
         secondArgument
     ) {
+        boundaryEpoch++;
         const {
             context
         } =
@@ -2587,6 +2612,7 @@ export function createBrushTool(
         firstArgument,
         secondArgument
     ) {
+        boundaryEpoch++;
         const {
             context
         } =

@@ -210,15 +210,22 @@ export function paintRuffle(ctx,points,style,colour,width,pitch,repeat,raw,tile)
   const sheer={sheer:.52,organza:.67,mesh:.38,lace:.72}[material]??1;
   const alpha=ctx.globalAlpha;
   // Average tangents across shared vertices so adjacent folds meet on a curve.
+  const flow=opts.flow/100,variation=opts.variation/100;
+  // Preserve the seam and sample a wider tangent around tight bends.
+  const neighbour=i=>nodes[closed?(i+nodes.length)%nodes.length:Math.max(0,Math.min(nodes.length-1,i))];
   const edges=nodes.map(({x,y,angle},i)=>{
     const prev=nodes[i-1]||(closed?nodes.at(-1):nodes[i]);
     const next=nodes[i+1]||(closed?nodes[0]:nodes[i]);
-    const dir=next.x===prev.x&&next.y===prev.y?angle:Math.atan2(next.y-prev.y,next.x-prev.x);
+    const far=neighbour(i+2),back=neighbour(i-2);
+    const vx=next.x-prev.x+flow*.32*(far.x-back.x),vy=next.y-prev.y+flow*.32*(far.y-back.y);
+    const dir=vx||vy?Math.atan2(vy,vx):angle;
     const t=i/count;
     const taper=closed?1:Math.min(1,(opts.start/100)+t*2.5,(opts.end/100)+(1-t)*2.5);
     const dx=-Math.sin(dir)*width*drop*taper,dy=Math.cos(dir)*width*drop*taper;
     const wave=1+opts.wave*.003*Math.sin(2*Math.PI*t*Math.max(1,Math.round(count/5)));
-    return {x:x-dx*.46,y:y-dy*.46,dx,dy,depth:wave*fullness(profile,i/count,i)*(angular?1:.957+.043*Math.cos(i*2.4))};
+    const ripple=1+variation*(.14*Math.sin(1.39*i)+.07*Math.cos(3.78*i));
+    const fall=flow*width*drop*taper*(.12+.18*Math.sin(2*Math.PI*t));
+    return {x:x-dx*.46,y:y-dy*.46,dx,dy:dy+fall,depth:ripple*wave*fullness(profile,i/count,i)*(angular?1:.957+.043*Math.cos(i*2.4))};
   });
   for(let tier=0;tier<tiers;tier++){
     const length=1-tier*.82/tiers;
@@ -229,7 +236,7 @@ export function paintRuffle(ctx,points,style,colour,width,pitch,repeat,raw,tile)
         return [(1-t)*(a.x+a.dx*a.depth*z)+t*(b.x+b.dx*b.depth*z),
           (1-t)*(a.y+a.dy*a.depth*z)+t*(b.y+b.dy*b.depth*z)];
       };
-      const spread=opts.fullness/100;
+      const spread=opts.fullness/100*(1+variation*.14*Math.sin(i*2.73+tier));
       const spreadX=u=>.5+(u-.5)*spread;
       const push=(spread-1)*.26;
       const start=point(0,left),end=point(1,right);
@@ -273,6 +280,18 @@ export function paintRuffle(ctx,points,style,colour,width,pitch,repeat,raw,tile)
       shade.addColorStop(0,"#18061988");shade.addColorStop(.31,"#18061900");
       shade.addColorStop(.86,"#fff2dc19");shade.addColorStop(1,"#331a322f");
       ctx.fillStyle=shade;ctx.fill();
+      if(opts.relief&&width>7){
+        const sheen=ctx.createLinearGradient(...point(0,.35),...point(1,.35));
+        const ridge=.5+.16*Math.sin(i*1.86+tier)*variation;
+        sheen.addColorStop(0,"#170b2980");
+        sheen.addColorStop(ridge-.13,"#1a102400");
+        sheen.addColorStop(ridge,material==="satin"?"#fff8eec0":"#fff6ed6e");
+        sheen.addColorStop(ridge+.14,"#ffffff00");
+        sheen.addColorStop(1,"#140d25a0");
+        ctx.globalAlpha=alpha*sheer*opts.relief/100;
+        ctx.fillStyle=sheen;ctx.fill();
+        ctx.globalAlpha=alpha*sheer;
+      }
       // Tapered creases pinch at the seam. Alternate the direction and
       // length to break up cylindrical highlights across a run of gathers.
       if(!angular && width>=8 && opts.depth){
@@ -331,6 +350,8 @@ export function ruffleOptions(id,raw,straight=false){
     path:["straight","curve","freehand","edge"].includes(raw?.path)?raw.path:straight?"straight":"freehand",
     bend:number("bend",-65,65,32),bias:number("bias",10,90,50),
     depth:number("depth",0,150,100),fullness:number("fullness",40,150,100),
+    flow:number("flow",0,100,0),variation:number("variation",0,100,0),
+    relief:number("relief",0,100,0),
     wave:number("wave",0,100,0),tiers:Math.round(number("tiers",1,5,preset?.tiers??1)),
     start:number("start",0,100,100),end:number("end",0,100,100)
   };

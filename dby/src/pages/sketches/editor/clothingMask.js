@@ -16,7 +16,22 @@ async function load(){
 
 // MediaPipe SelfieMulticlass v1. Flat lays without a skin/hair signal
 // use the silhouette instead. Only the model is fetched over the network.
-export async function clothingMask(image){
+const predictions=new WeakMap();
+export function clothingMask(image){
+  // A decoded photo can be shared by the paint and mask tools. Mutable
+  // canvases are cached only by their owning studio for its lifetime.
+  if(image.tagName!=="IMG")return predict(image);
+  const key=image.currentSrc||image.src;
+  const hit=predictions.get(image);
+  if(hit?.key===key)return hit.result;
+  const result=predict(image).catch(error=>{
+    if(predictions.get(image)?.result===result)predictions.delete(image);
+    throw error;
+  });
+  predictions.set(image,{key,result});
+  return result;
+}
+async function predict(image){
   pending??=load().catch(error=>{pending=null;throw error;});
   const segmenter=await pending;
   clearTimeout(idle);

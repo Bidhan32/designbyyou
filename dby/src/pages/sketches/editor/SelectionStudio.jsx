@@ -2,6 +2,7 @@ import React,{useEffect,useMemo,useRef,useState} from "react";
 import useModalFocus from "../../../components/useModalFocus";
 import {readReference,extractPalette,settingsFor,cropReference} from "./inspiration";
 import {selectArea,shape,refine,clip,trim,transform,surface} from "./selectionArt";
+import {photoParts,partMask} from "./detectPhotoParts";
 import {initial,presets,cuts,glitterLayer,drawJewels} from "./glitterArt";
 
 const button="min-h-11 rounded-lg border border-line px-3 text-xs font-semibold hover:bg-subtle aria-pressed:bg-action aria-pressed:text-on-action disabled:opacity-40";
@@ -38,6 +39,7 @@ const empty={ops:[],strokes:[]};
 export default function SelectionStudio({session,onClose,onPlace}){
   const {target,scene,recipe}=session;
   const dialog=useModalFocus(true,onClose),ref=useRef(null),drag=useRef(null),frame=useRef(0);
+  const [regions,setRegions]=useState(null),[tap,setTap]=useState(false);
   const [source,setSource]=useState(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);
   const [tab,setTab]=useState(session.tab),[tool,setTool]=useState("Lasso"),[mode,setMode]=useState("Replace");
   const [history,setHistory]=useState([empty]),[at,setAt]=useState(0),[poly,setPoly]=useState([]);
@@ -56,10 +58,17 @@ export default function SelectionStudio({session,onClose,onPlace}){
       if(recipe){
         const {strokes:list,ops:areas}=recipe;
         if(!Array.isArray(list)||list.length>64||!list.every(validStroke)||!Array.isArray(areas)||areas.length>64||
-          !areas.every(o=>[...masks,"Invert"].includes(o?.tool)&&Array.isArray(o.points)&&o.points.length<=1024&&
+          !areas.every(o=>o?.tool==="Garment"?typeof o.png==="string"&&o.png.startsWith("data:image/png;base64,")&&o.png.length<4000000:[...masks,"Invert"].includes(o?.tool)&&Array.isArray(o.points)&&o.points.length<=1024&&
             o.points.every(p=>Array.isArray(p)&&p.length===2&&p.every(n=>Number.isFinite(n)&&n>=0&&n<=1280))&&
             (o.tool==="Invert"||o.points.length)))throw Error("Cannot reopen these settings. The rendered layer is preserved.");
-        setHistory([{ops:areas,strokes:list}]);setGrow(bounded(recipe.grow,-12,12)|0);setSoft(bounded(recipe.soft,0,12)|0);
+        const restored=[];
+        for(const op of areas){
+          if(op.tool!=="Garment"){restored.push(op);continue;}
+          const saved=(await readReference(op.png)).canvas;
+          if(!live)return;
+          restored.push({...op,saved});
+        }
+        setHistory([{ops:restored,strokes:list}]);setGrow(bounded(recipe.grow,-12,12)|0);setSoft(bounded(recipe.soft,0,12)|0);
         setStay(recipe.stay!==false);
         if(list.length){setStyle(list.at(-1).style);setMethod(list.at(-1).method);}
         setFx({flipX:!!recipe.fx?.flipX,flipY:!!recipe.fx?.flipY,bend:bounded(recipe.fx?.bend,-45,45),perspective:bounded(recipe.fx?.perspective,-80,80)});
@@ -68,6 +77,24 @@ export default function SelectionStudio({session,onClose,onPlace}){
     })().catch(e=>{if(live)setError(e.message);});
     return ()=>{live=false;cancelAnimationFrame(frame.current);};
   },[session]);
+  function useRegion(result,id){
+    const saved=partMask(result,id);
+    const op={tool:"Garment",mode:"Replace",saved,png:saved.toDataURL()};
+    record({ops:[op],strokes});
+    setMode("Add");setTap(false);setStay(true);setPan(false);setPreview(false);
+  }
+  async function detect(){
+    setBusy(true);setError("");setTap(false);setPreview(false);
+    try{
+      const result=await photoParts(source);
+      if(!result)throw Error("No clear garment found. Try Lasso or tap a colour with Wand.");
+      setRegions(result);
+      if(result.parts.some(p=>p.name.includes(" / "))){
+        setTap(true);setPan(false);setError("Several outfits detected. Tap the desired section or select a region below.");
+      }else useRegion(result);
+    }catch(e){setError(e.message||"Detection unavailable. Try Lasso.");}
+    finally{setBusy(false);}
+  }
   function record(next){
     if(next.ops.length>64||next.strokes.length>64)return setError("Place this layer before adding more detail.");
     const updated=[...history.slice(0,at+1),next].slice(-70);
@@ -145,8 +172,14 @@ export default function SelectionStudio({session,onClose,onPlace}){
     return [bounded((e.clientX-r.left)*w/r.width,0,w),bounded((e.clientY-r.top)*h/r.height,0,h)];
   }
   function down(e){
-    if(pan||preview||drag.current||e.button!==0||!source)return;
+    if(busy||pan||preview||drag.current||e.button!==0||!source)return;
     const p=point(e);
+    if(tap&&regions&&!spark){
+      const x=Math.min(regions.w-1,Math.floor(p[0]*regions.w/w)),y=Math.min(regions.h-1,Math.floor(p[1]*regions.h/h));
+      const id=regions.labels[y*regions.w+x];
+      if(id)useRegion(regions,id);else setError("Tap inside a detected section or choose its name.");
+      return;
+    }
     if(!spark&&tool==="Polygon")return setPoly([...poly,p].slice(0,1024));
     if(!spark&&["Wand","Smart"].includes(tool))return add([p]);
     if(spark&&["Outline","Fill","Edge fade"].includes(method))return add([[0,0]]);
@@ -172,7 +205,7 @@ export default function SelectionStudio({session,onClose,onPlace}){
     setBusy(true);
     try{
       const item=await readReference(file);
-      setSource(item.canvas);setOriginal(false);setStay(true);setZoom(1);setPan(false);setHistory([empty]);setAt(0);setPoly([]);setFx(defaults);setPreview(false);setError("");
+      setRegions(null);setTap(false);setSource(item.canvas);setOriginal(false);setStay(true);setZoom(1);setPan(false);setHistory([empty]);setAt(0);setPoly([]);setFx(defaults);setPreview(false);setError("");
     }catch(e){setError(e.message);}finally{setBusy(false);}
   }
   function place(cut=false){
@@ -184,7 +217,7 @@ export default function SelectionStudio({session,onClose,onPlace}){
       const composite=!!recipe?.composite||!original;
       const result=spark?(composite?art:jewels):piece;
       const base=recipe?.base||(original&&target?.src&&target.naturalWidth===w&&target.naturalHeight===h?target.src:source.toDataURL());
-      const data={base,ops,strokes,grow,soft,stay,fx,tab,composite};
+      const data={base,ops:ops.map(({saved,...op})=>op),strokes,grow,soft,stay,fx,tab,composite};
       const swatch=cropReference(result,[],180);
       onPlace({canvas:result,recipe:data,original,rest:cut?clip(source,mask,true):null,
         inspiration:spark?null:{base:result.toDataURL(),settings:settingsFor(),palette:extractPalette(swatch),swatch:swatch.toDataURL(),name:"Cutout"}});
@@ -195,13 +228,13 @@ export default function SelectionStudio({session,onClose,onPlace}){
   const setEffect=patch=>{setFx({...fx,...patch});setPreview(true);};
 
   return <div className="fixed inset-0 z-[220] grid place-items-center bg-black/75 sm:p-3">
-    <section ref={dialog} role="dialog" aria-modal="true" aria-label="Select and embellish" tabIndex={-1}
+    <section aria-busy={busy} ref={dialog} role="dialog" aria-modal="true" aria-label="Select and embellish" tabIndex={-1}
       className="flex h-[96dvh] max-h-[920px] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-line bg-surface text-sm text-ink">
       <header className={row+" justify-between border-b border-line p-2"}>
         {choices(["Select & Crop","Glitter"],tab,t=>{if(t==="Glitter"&&ops.length)setStay(true);setTab(t);setPreview(false);setPoly([]);})}
         <button className={button} onClick={onClose}>Close</button>
       </header>
-      <div className="grid min-h-0 flex-1 grid-rows-[45%_1fr] md:grid-cols-[1fr_340px] md:grid-rows-1">
+      <div inert={busy||undefined} className="grid min-h-0 flex-1 grid-rows-[45%_1fr] md:grid-cols-[1fr_340px] md:grid-rows-1">
         <div className="flex min-h-0 min-w-0 flex-col bg-black/10">
           <div className="min-h-0 flex-1 overflow-auto">
             <div className="grid place-items-center" style={{width:zoom*100+"%",height:zoom*100+"%",containerType:"size"}}>
@@ -226,9 +259,17 @@ export default function SelectionStudio({session,onClose,onPlace}){
             <input className="mt-1 block w-full text-xs" type="file" accept="image/jpeg,image/png,image/webp,image/avif"
               disabled={busy} onChange={e=>upload(e.target.files[0])}/></label>}
           {!spark?<>
+            <button className={button+" w-full bg-action text-on-action"} disabled={!source||busy} onClick={detect}>Detect garment</button>
+            {busy&&<p role="status">Preparing image and selection...</p>}
+            {regions&&<div className={row}>
+              <button className={button} onClick={()=>useRegion(regions)}>All clothing</button>
+              <button className={button} aria-pressed={tap} onClick={()=>{setTap(!tap);setPan(false);setPreview(false);}}>Tap a section</button>
+              {regions.parts.map(part=><button key={part.id} className={button} onClick={()=>useRegion(regions,part.id)}>{part.name}</button>)}
+              <p className="text-xs">{tap?"Tap the area to keep.":"Use Add or Subtract to refine the selection."} {regions.photo?"":"Using a silhouette. Check the edges."}</p>
+            </div>}
 
             <p className="text-xs">{preview?"Choose Trace to edit the selection.":tool==="Smart"||tool==="Wand"?"Tap a colour. Smart stops at abrupt edges. Adjust tolerance before tapping again.":tool==="Polygon"?"Tap each corner and finish the polygon.":"Drag to select. Adjust a rectangle or ellipse using its gold handles."}</p>
-            {choices(masks,tool,t=>{setTool(t);setPoly([]);setPreview(false);})}
+            {choices(masks,tool,t=>{setTap(false);setTool(t);setPoly([]);setPreview(false);})}
             {tool==="Polygon"&&<button className={button} disabled={poly.length<3} onClick={()=>add(poly)}>Finish polygon</button>}
             {["Wand","Smart"].includes(tool)&&<Range name="Tolerance" value={tol} min={1} max={150} change={setTol}/>}
             {choices(["Replace","Add","Subtract"],mode,setMode)}

@@ -48,6 +48,10 @@ export default function RuffleControls({id,options,straight,onChange,allowEdge=f
       bend:Math.round(150*((e.clientY-rect.top)/rect.height-.5))});
   }
   return <div data-guide="ruffle-settings" className="min-w-0 space-y-2 text-xs">
+    <div className="flex flex-wrap gap-1" role="group" aria-label="Ruffle drape">
+      {[["Natural",40,32,38,100],["Flowing",90,58,48,128],["Crisp",12,8,70,88],["Soft sheer",64,42,22,112]].map(([name,flow,variation,relief,fullness])=>
+        <button type="button" key={name} className={control} onClick={()=>change({flow,variation,relief,fullness})}>{name}</button>)}
+    </div>
     {!edgeOnly&&<div className="grid grid-cols-2 gap-1" role="group" aria-label="Ruffle placement">
       {[["straight","Straight"],["curve","Curved"],...(freehand?[["freehand","Freehand"]]:[]),...(allowEdge?[["edge","Follow edge"]]:[])].map(([key,name])=>
         <button type="button" key={key} className={control+" flex-1"} aria-pressed={value.path===key} onClick={()=>change({path:key})}>{name}</button>)}
@@ -99,6 +103,9 @@ export default function RuffleControls({id,options,straight,onChange,allowEdge=f
       </>}
     </div>
     <div className="grid grid-cols-2 gap-x-3">
+      {slider("flow","Drape",0,100)}
+      {slider("variation","Fold variation",0,100)}
+      {slider("relief","Highlight and shadow",0,100)}
       {slider("depth","Fold depth",0,150)}
       {slider("fullness","Fullness",40,150)}
       {slider("wave","Wave amplitude",0,100)}

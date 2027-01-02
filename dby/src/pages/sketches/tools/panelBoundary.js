@@ -94,7 +94,7 @@ export function panelRegion(state, point, painting=false, stage=null) {
   const width=Math.ceil(w*scale),height=Math.ceil(h*scale);
   const index = p => Math.floor(p.y*scale)*width+Math.floor(p.x*scale);
   const photos=painting?objects.filter(o=>o.type==="image"&&o.opacity!==0&&!o.metadata?.panelFill&&
-    !o.metadata?.trimKey&&!o.metadata?.illustrationAccessory&&!o.metadata?.croquis):[];
+    !o.metadata?.trimKey&&o.metadata?.selectionArt?.tab!=="Glitter"&&!o.metadata?.illustrationAccessory&&!o.metadata?.croquis):[];
   const photo=photoAtPoint(stage,photos,point);
   if(photo)photo.mode=state.fill?.insidePhotoMode||"auto";
   const photoKey=photo&&JSON.stringify([photo.mode,photo.matrix,photo.layout,photo.crop,photo.width,photo.height,photo.w,photo.h]);
@@ -142,19 +142,21 @@ let lastRegion=null;
 export function insideClip(state,point,stage){
   const result=panelRegion(state,point,true,stage);
   if(!result||typeof result==="string"||result?.then)return result;
-  if(result.clip)return result.clip;
+  const smooth=state.fill?.insideEdge!=="precise",inset=state.fill?.insideInset===1?1:0;
+  if(result.clip&&result.clip.smooth===smooth&&result.clip.inset===inset)return result.clip;
   const {region,width,scale}=result;
   const {left,top,w,h,seen}=region;
   // Merge matching spans vertically, keeping holes and excluding outline ink.
   // Only the compact rectangles travel with the stroke, never the pixel buffer.
   const rects=[];
+  const allowed=(i)=>seen[i]===1&&(!inset||(i%width>0&&i%width<width-1&&seen[i-1]===1&&seen[i+1]===1&&seen[i-width]===1&&seen[i+width]===1));
   let previous=new Map();
   for(let y=top;y<top+h;y++){
     const row=new Map();
     for(let x=left;x<left+w;){
-      if(seen[y*width+x]!==1){x++;continue;}
+      if(!allowed(y*width+x)){x++;continue;}
       const start=x;
-      while(x<left+w&&seen[y*width+x]===1)x++;
+      while(x<left+w&&allowed(y*width+x))x++;
       const key=start*(width+1)+x;
       let i=previous.get(key);
       if(i===undefined){
@@ -166,8 +168,45 @@ export function insideClip(state,point,stage){
     }
     previous=row;
   }
-  result.clip={rects,scale};
+  if(!rects.length)return "The boundary is too narrow. Turn off the inset.";
+  result.clip={rects,scale,smooth,inset};
   return result.clip;
+}
+
+// Join adjacent scanlines with half-pixel slopes. Do not join across holes
+// or disconnected pieces. Cache the path outside serialized project data.
+const paths=new WeakMap();
+export function smoothPath(clip){
+  const {rects,scale}=clip;
+  if(paths.has(clip))return paths.get(clip);
+  const path=new Path2D(),starts=new Map(),ends=new Map();
+  for(let i=0;i<rects.length;i+=4){
+    const y=rects[i+1],bottom=y+rects[i+3];
+    if(!starts.has(y))starts.set(y,new Set());
+    if(!ends.has(bottom))ends.set(bottom,new Set());
+    for(const x of [rects[i],rects[i]+rects[i+2]]){
+      starts.get(y).add(x);ends.get(bottom).add(x);
+    }
+  }
+  function edge(x,line){
+    if(!line||line.has(x)||line.has(x-1)===line.has(x+1))return x;
+    return x+(line.has(x-1)?-.5:.5);
+  }
+  for(let i=0;i<rects.length;i+=4){
+    const l=rects[i],r=l+rects[i+2],y=rects[i+1],b=y+rects[i+3];
+    const before=ends.get(y),after=starts.get(b);
+    path.moveTo(edge(l,before)/scale,y/scale);
+    path.lineTo(edge(r,before)/scale,y/scale);
+    path.lineTo(r/scale,(y+.5)/scale);
+    path.lineTo(r/scale,(b-.5)/scale);
+    path.lineTo(edge(r,after)/scale,b/scale);
+    path.lineTo(edge(l,after)/scale,b/scale);
+    path.lineTo(l/scale,(b-.5)/scale);
+    path.lineTo(l/scale,(y+.5)/scale);
+    path.closePath();
+  }
+  paths.set(clip,path);
+  return path;
 }
 
 export function panelClipFunction(clip){
@@ -176,6 +215,10 @@ export function panelClipFunction(clip){
   // A damaged saved clip must never expose a full unrestricted stroke.
   if(!Array.isArray(rects)||rects.length%4||rects.length>64000||
      !Number.isFinite(scale)||scale<=0||!rects.every(Number.isFinite))return ()=>{};
+  if(clip.smooth&&typeof Path2D!=="undefined"){
+    const path=smoothPath(clip);
+    return ()=>[path];
+  }
   return ctx=>{
     for(let i=0;i<rects.length;i+=4)
       ctx.rect(rects[i]/scale,rects[i+1]/scale,rects[i+2]/scale,rects[i+3]/scale);

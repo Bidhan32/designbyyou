@@ -314,7 +314,7 @@ test("guest controls require login, then restore the editable design without a g
     assert.equal(window.location.pathname,"/designer/fashion-editor/123");
     const sourceCanvas=document.createElement("canvas");
     sourceCanvas.width=60;sourceCanvas.height=90;
-    sourceCanvas.getContext("2d").fillRect(0,0,60,90);
+    sourceCanvas.getContext("2d").fillRect(6,6,48,78);
     const originalSource=sourceCanvas.toDataURL();
     const browserImage=global.Image;
     global.Image=class extends require("canvas").Image {async decode(){}};
@@ -324,9 +324,19 @@ test("guest controls require login, then restore the editable design without a g
     await detailTool("cutout");
     const detail=()=>document.querySelector('[aria-label="Select and embellish"]');
     const action=async text=>act(async()=>[...detail().querySelectorAll("button")].find(b=>b.textContent===text).click());
+    await action("Detect garment");
+    for(let i=0;i<50&&detail().getAttribute("aria-busy")==="true";i++)await act(async()=>new Promise(r=>setTimeout(r,10)));
+    assert.ok(detail().textContent.includes("All clothing"),detail().textContent);
     await action("Copy & Place");
     const selectedArt=()=>Object.values(store.getState().objects).find(o=>o.metadata?.selectionArt);
     assert.equal(selectedArt().metadata.selectionArt.tab,"Select & Crop");
+    assert.equal(selectedArt().metadata.selectionArt.ops[0].tool,"Garment");
+    const extracted=selectedArt().src;
+    await click("File");
+    await detailTool("cutout");
+    await action("Update layer");
+    assert.equal(selectedArt().src,extracted);
+    await act(async()=>store.getState().undo());
     await act(async()=>{store.getState().undo();store.getState().selectObjects(["inspire"]);});
     await click("File");
     await detailTool("glitter");

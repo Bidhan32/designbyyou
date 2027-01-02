@@ -23,7 +23,7 @@ test("shared trim controls preview, apply and insert new styles", async t => {
       export {normalizeRegionArtworkStack} from "./Garment3DTextures";
       export {editorMaterials} from "../../Creator/editorPackMaterials";
       export {default as Accessories} from "./TrimsDialog";
-      export {accessoryLabel,findAccessories} from "./accessoryCatalog.js";
+      export {styles,accessoryLabel,findAccessories} from "./accessoryCatalog.js";
     `,resolveDir:path.resolve(__dirname,"../src/pages/sketches/editor")},
     bundle:true,platform:"node",packages:"external",jsx:"automatic",write:false,format:"cjs",
     plugins:[{name:"unused-image", setup(b){
@@ -402,6 +402,39 @@ test("shared trim controls preview, apply and insert new styles", async t => {
     await apply();
     assert.equal(inserted.recipe.laceBend??inserted.recipe.sweep,recipe.mode?-60:-.6);
   }
+  for(const id of ["button",...mod.exports.styles.Button.map(style=>style.id)]){
+    const recipe={version:1,id,color:"#223344",count:3,gap:100,holes:2,diameter:60,metal:true,rim:"#ffdd99",thread:"#ddeeff",colors:[]};
+    await act(()=>root.render(h(Accessories,{...trimProps,key:id,initial:{recipe}})));
+    const before=preview();
+    await act(()=>{const el=document.querySelector('[aria-label="Button colour target"]');el.value="2";el.dispatchEvent(new Event("change",{bubbles:true}));});
+    const color=document.querySelector('input[type=color]');
+    await act(()=>{
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set.call(color,"#fc1234");
+      color.dispatchEvent(new Event("input",{bubbles:true}));
+    });
+    assert.notEqual(preview(),before);
+    const after=preview();
+    inserted=null;
+    await act(async()=>{
+      document.querySelector('[data-guide="trim-place"]').click();
+      for(let i=0;i<100&&!inserted;i++)await new Promise(resolve=>setTimeout(resolve,10));
+    });
+    assert.deepEqual(inserted.recipe.colors,[null,"#fc1234",null]);
+    assert.equal(inserted.recipe.color,recipe.color);
+    await act(()=>root.render(h(Accessories,{...trimProps,key:id+"again",initial:{recipe:inserted.recipe}})));
+    assert.equal(preview(),after);
+  }
+  const oldImage=global.Image;
+  global.Image=class extends require("canvas").Image {async decode(){}};
+  let tint;
+  const legacy={src:preview(),metadata:{trimKey:"Button/btn-gold"}};
+  await act(async()=>root.render(h(Accessories,{key:"legacy",initial:{tintButtons:true,target:legacy},onClose(){},onTint:(...args)=>{tint=args;}})));
+  await click("Apply changes");
+  assert.notEqual(tint[0],legacy.src);
+  assert.equal(tint[2],legacy.src);
+  await click("Restore");
+  assert.equal(tint[0],legacy.src);
+  global.Image=oldImage;
   const upload={id:"fabric-test",name:"My red silk",src:"data:image/png;base64,AA=="};
   let custom;
   await act(async()=>root.render(h(Brushes,{owner:"creator:8",fabrics:[upload],initial:{id:"linen",name:"Linen",color:"#ff0000"},

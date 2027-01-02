@@ -51,8 +51,9 @@ function finish(c, colour) {
   return g;
 }
 
-export function buttonStamp(c,id,colour,line,oval) {
-  const metal = finish(c,colour);
+export function buttonStamp(c,id,colour,line,oval,detail) {
+  const metal = detail?.metal===false?detail.rim:finish(c,detail?.rim||colour);
+  const border=detail?metal:shadow;
   const bead = ["btn-shank","btn-pearl","btn-cloth"].includes(id);
   const rim = ["btn-denim","btn-gold","btn-silver"].includes(id);
   const ry = id==="btn-toggle" ? .17 : id==="btn-oval" ? .32 : .46;
@@ -65,11 +66,11 @@ export function buttonStamp(c,id,colour,line,oval) {
       c.bezierCurveTo(-.86,-.14,-.33,-.63,0,-.25);
       c.bezierCurveTo(.33,-.63,.86,-.14,0,.44);
     }
-    c.fillStyle=colour;c.fill();c.strokeStyle=shadow;c.lineWidth=.04;c.stroke();
+    c.fillStyle=colour;c.fill();c.strokeStyle=border;c.lineWidth=.04;c.stroke();
   } else if (id==="btn-flower") {
     for (let i=0;i<6;i++) {
       c.rotate(Math.PI/3);
-      oval(.27,0,.21,.155,colour,shadow,.025);
+      oval(.27,0,.21,.155,colour,border,.025);
       oval(.32,-.05,.08,.03,shine);
     }
     oval(0,0,.2,.2,metal,shadow,.02);
@@ -89,11 +90,11 @@ export function buttonStamp(c,id,colour,line,oval) {
     if (id==="btn-shank") oval(0,0,.41,.41,null,metal,.05);
     return;
   } else {
-    oval(0,.015,.46,ry,rim?metal:colour,shadow,.045);
+    oval(0,.015,.46,ry,rim?metal:colour,border,.045);
     oval(0,0,.39,ry*.85,null,shine,.023);
     if (rim) {
       oval(0,0,.32,.32,null,shadow,.04);
-      oval(0,0,id==="btn-denim" ? .17 : .255,id==="btn-denim" ? .17 : .255,metal,shine,.02);
+      oval(0,0,id==="btn-denim" ? .17 : .255,id==="btn-denim" ? .17 : .255,detail?colour:metal,shine,.02);
       if (id==="btn-denim") for(let i=0;i<12;i++) {
         c.rotate(Math.PI/6); oval(.385,0,.023,.023,shadow);
       }
@@ -108,7 +109,7 @@ export function buttonStamp(c,id,colour,line,oval) {
   for(const x of [-.105,.105]) {
     oval(x,0,.057,.057,"#18141b",shine,.018);
   }
-  if(id==="btn-toggle") line(-.105,0,.105,0,"#efe1c5",.046);
+  if(detail||id==="btn-toggle") line(-.105,0,.105,0,detail?.thread||"#efe1c5",.046);
 }
 
 export function stitchStamp(c,id,col,span,index,weight,line,oval) {
